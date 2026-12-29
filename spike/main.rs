@@ -9,7 +9,7 @@ static ALLOCATOR: luau_vm::CountingAllocator = luau_vm::CountingAllocator;
 
 struct Allow(String);
 impl Permissions for Allow {
-    fn is_allowed(&self, name: &str) -> bool {
+    fn is_allowed(&self, name: &str, _: Option<&str>) -> bool {
         self.0
             .split(',')
             .map(str::trim)

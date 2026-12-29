@@ -1732,6 +1732,7 @@ dependencies = [
  "rust-std",
  "rustix",
  "serde_json",
+ "sha2",
  "socket2",
  "tempfile",
  "tokio",
@@ -1775,12 +1776,16 @@ name = "neoc-module"
 version = "0.0.1"
 dependencies = [
  "globset",
+ "heck",
  "ignore",
 ]
 
 [[package]]
 name = "neoc-packages"
 version = "0.0.1"
+dependencies = [
+ "jsonc-parser",
+]
 
 [[package]]
 name = "neoc-spike"
@@ -2020,6 +2025,22 @@ dependencies = [
  "openssl-src",
  "pkg-config",
  "vcpkg",
+]
+
+[[package]]
+name = "orchard"
+version = "0.0.1"
+
+[[package]]
+name = "orchard-native"
+version = "0.0.1"
+dependencies = [
+ "libloading",
+ "luau-vm",
+ "neoc-disk",
+ "neoc-module",
+ "orchard",
+ "tempfile",
 ]
 
 [[package]]
@@ -2646,13 +2667,6 @@ dependencies = [
  "lute",
  "neoc-module",
  "tokio",
-]
-
-[[package]]
-name = "spike-std"
-version = "0.0.0"
-dependencies = [
- "neoc-module",
 ]
 
 [[package]]

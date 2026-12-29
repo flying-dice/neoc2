@@ -22,6 +22,10 @@ use github::{GitHub, archive};
 const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
 /// `target`, where cargo puts its `tmp`.
 const TARGET: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/..");
+const TYPES_OF_ORCHARD: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../orchard-native/generated/native.luau"
+);
 const MY_SYSTEM: &str = env!("SYSTEM");
 const MANIFEST: &str = "loom.config.luau";
 const OTHER_SYSTEM: &str = "z80-sharp-mz700";
@@ -327,12 +331,40 @@ fn has_released_several(world: &mut World, repository: String, a: String, b: Str
 
 /// The files that a release has for them.
 fn native_modules() -> [(String, Vec<u8>); 2] {
-    let mine = format!("debug/examples/{DLL_PREFIX}pears{DLL_SUFFIX}");
-    let mine = fs::read(Path::new(TARGET).join(mine)).unwrap();
+    release_files_of(&format!("debug/examples/{DLL_PREFIX}pears{DLL_SUFFIX}"))
+}
+
+/// The library for my system is this file in `TARGET`.
+fn release_files_of(library: &str) -> [(String, Vec<u8>); 2] {
+    let mine = fs::read(Path::new(TARGET).join(library)).unwrap();
     [
         (format!("native-{MY_SYSTEM}{DLL_SUFFIX}"), mine),
         (format!("native-{OTHER_SYSTEM}.so"), b"for the other".into()),
     ]
+}
+
+/// The crate is `orchard`, and `orchard-native` has what the bindgen has made of it.
+#[given(
+    regex = "^`(.+)` has released `(.+)` with the native module that `module-bindgen` has made of a crate$"
+)]
+fn has_released_generated_module(world: &mut World, repository: String, tag: String) {
+    let name = repository.rsplit('/').next().unwrap();
+    let manifest = format!(
+        "return {{ package = {{ name = \"{name}\" }}, native = {{ systems = {{ \"{MY_SYSTEM}\", \"{OTHER_SYSTEM}\" }} }} }}"
+    );
+    let types = fs::read_to_string(TYPES_OF_ORCHARD).unwrap();
+    let files = [
+        ("init.luau", "return require(\"@self/native\")".to_owned()),
+        ("native.luau", types),
+        (MANIFEST, manifest),
+    ];
+    let files = files.map(|(path, text)| (path.to_owned(), text));
+    release(world, &repository, &tag, files.into());
+    let library = format!("debug/{DLL_PREFIX}orchard_native{DLL_SUFFIX}");
+    let modules = release_files_of(&library);
+    world
+        .github
+        .add_assets(&repository, &tag, &modules, <[u8]>::to_vec);
 }
 
 /// The example `pears` of `neoc-module` is that native module.
@@ -737,8 +769,17 @@ fn build_programs() {
             "neoc-module",
             "--package",
             "luau-analyze",
+            "--package",
+            "orchard-native",
         ])
-        .args(["--bins", "--example", "pears", "--target-dir", TARGET])
+        .args([
+            "--bins",
+            "--lib",
+            "--example",
+            "pears",
+            "--target-dir",
+            TARGET,
+        ])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .status()
         .unwrap();

@@ -297,7 +297,7 @@ fn a_type_has_no_loops_before_the_script_has_its_module() {
     /// Allows a module inside another one once the script reads it.
     struct WhenAsked;
     impl Permissions for WhenAsked {
-        fn is_allowed(&self, module: &str) -> bool {
+        fn is_allowed(&self, module: &str, _: Option<&str>) -> bool {
             module == "@rust/shop"
         }
 

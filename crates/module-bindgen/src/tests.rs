@@ -22,6 +22,7 @@ fn plan(os: &str, modules: &[&str], functions: &[&str]) -> Plan {
             result: nothing.clone(),
             error: None,
             source: format!("::{path}"),
+            native: None,
         }])
     };
     let modules = modules.iter().map(|path| (*path, Offer::Table(None)));
@@ -648,6 +649,7 @@ fn loop_over(luau: LuauType) -> Loop {
         },
         error: None,
         source: "WITH_LOOP".to_owned(),
+        native: None,
     }))
 }
 

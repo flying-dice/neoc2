@@ -80,7 +80,7 @@ fn refuse_client() -> Result<(), TextError> {
 pub struct Allowed;
 
 impl Permissions for Allowed {
-    fn is_allowed(&self, module: &str) -> bool {
+    fn is_allowed(&self, module: &str, _: Option<&str>) -> bool {
         let module = &*name_to_allow(module);
         // The first brings the client too, which is only there to say that it is refused.
         [

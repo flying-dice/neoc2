@@ -1,0 +1,27 @@
+[package]
+name = "orchard-native"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# `module-bindgen --native generated orchard` writes the source, and `ACCEPT=1 cargo test -p module-bindgen --test committed` too.
+[lib]
+crate-type = ["cdylib"]
+path = "generated/native.rs"
+test = false
+doctest = false
+
+# The source uses `orchard` and `neoc-module` only. `luau-vm` is there for `module-bindgen`.
+[lints.cargo]
+unused_dependencies = "allow"
+
+[dependencies]
+# `module-bindgen` needs `luau-vm` to plan.
+luau-vm = { path = "../luau-vm" }
+neoc-module = { path = "../neoc-module" }
+orchard = { path = "../orchard" }
+
+[dev-dependencies]
+libloading = "0.9"
+neoc-disk = { path = "../neoc-disk" }
+tempfile = "3"

@@ -15,8 +15,9 @@
 /// [`Module`]: crate::Module
 pub trait Permissions {
     /// Whether scripts have this module without [`Self::ask`]. A loop over a [`Module`](crate::Module) finds only what
-    /// is inside it and allowed when it is loaded.
-    fn is_allowed(&self, module: &str) -> bool;
+    /// is inside it and allowed when it is loaded. `origin` is as for [`Self::ask`]: a host can allow a native module from
+    /// one place and not another one with the same name.
+    fn is_allowed(&self, module: &str, origin: Option<&str>) -> bool;
 
     /// Called when a script uses a module that was not allowed, and again if it was refused and the script tries once
     /// more. `origin` is what [`NativeLibrary::origin`](crate::NativeLibrary::origin) says, for a native module only. `place` is where the script asks, such
@@ -35,7 +36,7 @@ pub trait Permissions {
 pub struct Everything;
 
 impl Permissions for Everything {
-    fn is_allowed(&self, _: &str) -> bool {
+    fn is_allowed(&self, _: &str, _: Option<&str>) -> bool {
         true
     }
 

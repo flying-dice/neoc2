@@ -3,7 +3,7 @@
 
 use std::{env, ffi::CString, fs, path::Path, process::Command};
 
-use luau_vm::{Permissions, Vm};
+use luau_vm::{Files, Permissions, Vm};
 use neoc_disk::{Disk, NativeOrigins, StartDirectory};
 use tempfile::TempDir;
 
@@ -44,7 +44,7 @@ fn write(file: impl AsRef<Path>, text: &str) {
 struct Grants(&'static str);
 
 impl Permissions for Grants {
-    fn is_allowed(&self, module: &str) -> bool {
+    fn is_allowed(&self, module: &str, _: Option<&str>) -> bool {
         self.0.split(',').any(|name| name.trim() == module)
     }
 
@@ -277,5 +277,36 @@ fn a_native_module_is_not_loaded_without_a_grant() {
         if cfg!(target_os = "linux") {
             assert!(is_loaded(&library));
         }
+    });
+}
+
+/// The sources of the modules `pears` in these two packages, as a host sees them that has found both.
+fn sources_of(packages: [&str; 2]) -> [Vec<u8>; 2] {
+    let origins = NativeOrigins::default();
+    let disk = Disk::new(StartDirectory::of_process(), origins.clone());
+    let shown = packages.map(|package| {
+        let folder = Path::new("neoc_packages").join(package).join("pears");
+        write(folder.join("native.luau"), "return {}");
+        write(folder.join(neoc_module::files::library()), "");
+        let types = folder.join("native.luau").canonicalize().unwrap();
+        disk.native_library(&types).unwrap().unwrap().origin
+    });
+    shown.map(|shown| origins.source_of("pears", &shown).unwrap())
+}
+
+#[test]
+fn a_host_can_tell_the_sources_of_one_name() {
+    const TEST: &str = "a_host_can_tell_the_sources_of_one_name";
+    in_a_process(TEST, |_| {
+        let [one, other] = sources_of([
+            "github.com/example/pears@v1.2.0",
+            "github.com/example/pears@v1.3.0",
+        ]);
+        assert_eq!(one, other);
+        let [one, other] = sources_of([
+            "other/pears/pears@0123456789abcdef",
+            "other/pears/pears@fedcba9876543210",
+        ]);
+        assert_ne!(one, other);
     });
 }

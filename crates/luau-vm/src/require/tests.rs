@@ -111,7 +111,7 @@ struct Host {
 }
 
 impl Permissions for Host {
-    fn is_allowed(&self, module: &str) -> bool {
+    fn is_allowed(&self, module: &str, _: Option<&str>) -> bool {
         self.allows.contains(&module)
     }
 

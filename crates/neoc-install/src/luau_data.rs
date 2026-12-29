@@ -7,6 +7,8 @@ use std::{collections::BTreeMap, ops::Range};
 
 use crate::Error;
 
+pub use neoc_packages::check_parsable;
+
 pub use edit::{apply, insert, key, remove, replace};
 pub use requires::required_names;
 
@@ -15,8 +17,6 @@ mod requires;
 
 /// Enough for any file that a person writes. A file without a limit could use up the stack.
 const DEEPEST: usize = 32;
-/// In bytes. A larger file could use up the memory, because each `1,` in it becomes a value.
-const LARGEST: usize = 1 << 20;
 
 const KEYWORDS: [&str; 21] = [
     "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in", "local",
@@ -107,14 +107,6 @@ pub fn parse(file: &str) -> Result<Table, Error> {
         let line = file[..at].matches('\n').count() + 1;
         format!("line {line}: {what}")
     })
-}
-
-/// Refuses a file that is too large to be parsed. JSON needs the same limit, because each `1,` becomes a value there too.
-pub fn check_parsable(file: &str) -> Result<(), Error> {
-    if file.len() > LARGEST {
-        return Err(format!("it is larger than {LARGEST} bytes"));
-    }
-    Ok(())
 }
 
 struct Mistake {
@@ -495,6 +487,8 @@ impl<'a> Reader<'a> {
 
 #[cfg(test)]
 mod tests {
+    use neoc_packages::LARGEST;
+
     use super::*;
 
     fn error(file: &str) -> Error {

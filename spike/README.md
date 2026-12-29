@@ -7,11 +7,13 @@ It only implements the script, install and `NEOC_ALLOW` paths needed by this exp
 ## Reproduce in the dev container
 
 ```sh
-cargo build --release -p neoc-cli -p neoc-install -p neoc-spike -p spike-std -p spike-lute -p spike-counter
+cargo build -p module-bindgen --bins
+(cd spike && "$CARGO_TARGET_DIR/debug/module-bindgen" --native std std)
+cargo build --release --manifest-path spike/std/Cargo.toml
+cargo build --release -p neoc-cli -p neoc-install -p neoc-spike -p spike-lute -p spike-counter
 python3 spike/check.py
 cargo test -p neoc-spike --doc
 cargo test -p neocloud --bin neocloud host_selects_packages
-cargo test -p module-bindgen --test committed std_is_up_to_date
 cargo tree -p neoc-spike --edges normal
 stat -c '%n %s' "$CARGO_TARGET_DIR"/release/neoc*
 ```
@@ -48,7 +50,7 @@ The project alias `@std` is also used by Lute's support library today. Keep Lute
 
 ## What crosses v1
 
-- The bindgen plan emits a nested native table for string min and max. A borrowed result becomes an owned String. The committed test compares the emitted Rust and the existing generated files.
+- The host project supplies the dependencies for !132's native generator. Build the resulting Linux std module separately. Its Rust source, Luau declarations and omission report are local outputs in spike/std. The matrix exercises borrowed string min and max.
 - `@lute/fs` calls the existing Rust async implementation of `exists`. A v1 worker drives a module-owned Tokio runtime per call. This demonstrates a wait, with no general cancellation protocol or full Lute argument and error compatibility.
 - A third-party counter keeps two independent objects and callbacks in Luau. Rust sees only a number. The compile-fail tests exercise the four signatures that v1 cannot directly carry.
 - The host uses the VM’s opt-in Files::has_bare_packages from !125. Existing hosts stay unchanged. With !129 the test analyser can use the same aliases via `--bare-packages`, and typeofModule follows the host setting.
@@ -57,7 +59,7 @@ The project alias `@std` is also used by Lute's support library today. Keep Lute
 ## Implementation sequence from a fresh main
 
 1. **Separate the host from its providers.** Reuse neoc-disk. Extract prompt and grant handling from Lute-specific input, embedded files and name mappings. Retain the native origin check before loading. Use the shared runtime and checker alias rules from #46, including package boundaries and type stubs. Remove the installer special case for `@rust/std` types when migrating consumers.
-2. **Generate v1 packages.** Emit functions, nested tables, declarations and rejection reports from one bindgen plan. Use a typed conversion for owned results in place of this spike's string substitution. Compare generated outputs on every supported target. Package the supported subset through existing versioned releases.
+2. **Generate v1 packages.** Use the native generator from !132. Compare generated outputs on every supported target. Package the supported subset through existing versioned releases.
 3. **Prove the remaining ABI needs separately.** Start with a file object whose destructor runs exactly once on close, GC or VM teardown. Then test cancellable waits, callbacks on the owning VM thread and child VM lifecycle. Keep v1 loadable. Specify versioned operations only for cases that cannot live in Luau or ordinary workers. Do not expose raw VM pointers or Rust layouts.
 4. **Migrate Lute and std independently.** Move compatibility sources, task and VM APIs, I/O, process, crypto and time implementations out of the host. Keep generic execution and lifecycle machinery. Inventory the remaining Luau checker and vendor Lute code in luau-sys and the VM. Preserve granular grants by separating native capabilities where needed. A single unrestricted package grant cannot reproduce today's per-module permissions.
 5. **Provision NeoCloud from trusted artifacts.** Pin its restricted providers at deployment. Preserve app-local database routing, request limits and network restrictions. Never load libraries from uploaded apps. Exercise the existing hosted scenarios before removing embedded providers.

@@ -6,7 +6,13 @@ publish = false
 
 [lib]
 crate-type = ["cdylib"]
-path = "lib.rs"
+path = "native.rs"
 
 [dependencies]
 neoc-module = { path = "../../crates/neoc-module" }
+
+[workspace]
+
+[profile.release]
+lto = "fat"
+codegen-units = 1

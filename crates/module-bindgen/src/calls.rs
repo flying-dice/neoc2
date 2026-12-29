@@ -57,6 +57,14 @@ pub struct Calls<'tcx> {
     /// The types that the crate has a public name for, also those of other crates.
     paths_of_types: HashMap<DefId, String>,
     system: System,
+    /// `None` if no native module is planned.
+    native: Option<NativeTraits>,
+}
+
+/// The traits of `neoc-module` that say what a native module can take and give.
+struct NativeTraits {
+    argument: DefId,
+    value: DefId,
 }
 
 /// Functions of Rust itself that abort the program: a type by whose name rustc knows the crate, and the path in that crate.
@@ -112,14 +120,23 @@ impl<'tcx> Calls<'tcx> {
     pub fn new(
         tcx: TyCtxt<'tcx>,
         luau_vm: CrateNum,
+        neoc_module: Option<CrateNum>,
         paths_of_types: HashMap<DefId, String>,
         system: System,
     ) -> Result<Self, String> {
-        let find = |name: &str| {
-            let mut traits = tcx.traits(luau_vm).iter().copied();
+        let find_in = |krate: CrateNum, name: &str| {
+            let mut traits = tcx.traits(krate).iter().copied();
             let found = traits.find(|&id| tcx.item_name(id).as_str() == name);
-            found.ok_or_else(|| format!("the crate `luau_vm` has no trait `{name}`"))
+            let of_crate = tcx.crate_name(krate);
+            found.ok_or_else(|| format!("the crate `{of_crate}` has no trait `{name}`"))
         };
+        let find = |name: &str| find_in(luau_vm, name);
+        let native = neoc_module.map(|krate| {
+            Ok::<_, String>(NativeTraits {
+                argument: find_in(krate, "Argument")?,
+                value: find_in(krate, "Value")?,
+            })
+        });
         let find_struct = |name: &str| {
             let mut all = tcx.module_children(luau_vm.as_def_id()).iter();
             let found = all.find_map(|child| match child.res {
@@ -144,6 +161,7 @@ impl<'tcx> Calls<'tcx> {
             without_order: Ty::new_adt(tcx, find_struct("Object")?, of_item),
             paths_of_types,
             system,
+            native: native.transpose()?,
         })
     }
 
@@ -534,10 +552,24 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             self.check_inferred(arguments)?;
         }
         let (result, result_in_source) = self.result(value, written_value)?;
+        let room = self.room(signature.inputs(), &parameters, value);
+        let native = self.calls.native.as_ref().map(|traits| {
+            if is_async {
+                return Err("a native module cannot run an `async` function".to_owned());
+            }
+            self.native_arguments(traits, signature, written, &parameters)?;
+            self.native_result(traits, value, written_value, &result_in_source)?;
+            if room.is_some() {
+                let reason = "a native module cannot ask for the memory that the call needs";
+                return Err(reason.to_owned());
+            }
+            Ok(())
+        });
         let fitting = Fitting {
             function: self.tcx.def_path_hash(self.id),
             path: self.path,
-            room: self.room(signature.inputs(), &parameters, value),
+            room,
+            native,
             parameters,
             result_in_source,
             result,
@@ -557,6 +589,69 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             return refused(reason.to_owned());
         }
         Ok(fitting.bindings())
+    }
+
+    /// Why a native module cannot take the arguments, if it cannot.
+    fn native_arguments(
+        &self,
+        traits: &NativeTraits,
+        signature: FnSig<'tcx>,
+        written: FnSig<'tcx>,
+        parameters: &[(Parameter, Passed)],
+    ) -> Result<(), String> {
+        let inputs = signature.inputs().iter().zip(written.inputs());
+        for ((&input, &written), (_, passed)) in inputs.zip(parameters) {
+            let is_as_it_is = matches!(passed, Passed::AsItIs(_));
+            if !(is_as_it_is && self.implements(traits.argument, input)) {
+                let of = self.short(input, written);
+                return Err(format!("a native module cannot take `{of}`"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Why a native module cannot return what the function gives, if it cannot.
+    fn native_result(
+        &self,
+        traits: &NativeTraits,
+        value: Ty<'tcx>,
+        written: Ty<'tcx>,
+        returns: &Returns,
+    ) -> Result<(), String> {
+        let given = self.native_type(value, returns);
+        if given.is_some_and(|given| self.implements(traits.value, given)) {
+            return Ok(());
+        }
+        let of = self.short(value, written);
+        Err(format!("a native module cannot return `{of}`"))
+    }
+
+    /// The type that a binding for a native module returns for this value. `None` for what has none, such as an object.
+    fn native_type(&self, value: Ty<'tcx>, returns: &Returns) -> Option<Ty<'tcx>> {
+        match returns {
+            Returns::Never => Some(self.tcx.types.unit),
+            Returns::Text => self.owned_type(value.builtin_deref(true)?),
+            Returns::AsItIs(_) => Some(value),
+            Returns::Borrowed(inside) => self.native_type(value.builtin_deref(true)?, inside),
+            Returns::Optional(inside) => {
+                let inside = self.native_type(self.inside_option(value)?, inside)?;
+                Some(Ty::new_option(self.tcx, inside))
+            }
+            Returns::Object(_) | Returns::Pair(_) => None,
+        }
+    }
+
+    /// What `ToOwned` makes of a borrowed value of this type.
+    fn owned_type(&self, of: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        let to_owned = self.tcx.get_diagnostic_item(Symbol::intern("ToOwned"))?;
+        let mut inside = self.tcx.associated_item_def_ids(to_owned).iter();
+        let owned = inside.find(|&&id| self.tcx.item_name(id).as_str() == "Owned")?;
+        let owned = Ty::new_projection(self.tcx, ty::IsRigid::No, *owned, [of]);
+        let owned = ty::Unnormalized::new_wip(owned);
+        let owned = self.ocx.normalize(&self.cause, self.env, owned);
+        self.check_no_errors(self.ocx.try_evaluate_obligations())
+            .ok()?;
+        Some(self.infcx.deeply_resolve_ignoring_regions(owned))
     }
 
     /// With the chosen types, if they fit the bounds.
@@ -863,6 +958,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 result: self.in_both_languages(entry, written, luau),
                 error: None,
                 source: returns.for_entries_of(&of),
+                // A native module has no loops.
+                native: None,
             },
             otherwise: None,
         }))

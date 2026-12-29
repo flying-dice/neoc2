@@ -201,7 +201,7 @@ fn with_slashes(path: PathBuf) -> PathBuf {
 }
 
 /// `None` also for an empty or relative `HOME`, which would lead into the current directory.
-fn home_folder() -> Option<PathBuf> {
+pub fn home_folder() -> Option<PathBuf> {
     env::home_dir().filter(|home| home.is_absolute())
 }
 
