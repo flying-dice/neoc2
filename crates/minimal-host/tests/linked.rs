@@ -5,6 +5,7 @@
 use std::{
     env::consts::{DLL_PREFIX, DLL_SUFFIX},
     fs,
+    path::Path,
     process::{Command, Output},
 };
 
@@ -67,10 +68,9 @@ fn run(program: &str, script: &str) -> Output {
     fs::create_dir(&nursery).unwrap();
     // The library takes the place of this file.
     fs::write(nursery.join("native.luau"), "").unwrap();
-    let library = format!(
-        "{}/../debug/examples/{DLL_PREFIX}nursery{DLL_SUFFIX}",
-        env!("CARGO_TARGET_TMPDIR")
-    );
+    // Next to the programs, also if Cargo is set to build for a named target.
+    let library =
+        Path::new(FULL).with_file_name(format!("examples/{DLL_PREFIX}nursery{DLL_SUFFIX}"));
     fs::copy(library, nursery.join(format!("native{DLL_SUFFIX}"))).unwrap();
     fs::write(folder.path().join("main.luau"), script).unwrap();
     Command::new(program)
@@ -87,6 +87,8 @@ fn build_nursery() {
         let status = Command::new(env!("CARGO"))
             .args(["build", "--package", "neoc-module", "--example", "nursery"])
             .args(["--target-dir", concat!(env!("CARGO_TARGET_TMPDIR"), "/..")])
+            // As the programs.
+            .args((!cfg!(debug_assertions)).then_some("--release"))
             .current_dir(env!("CARGO_MANIFEST_DIR"))
             .status()
             .unwrap();
