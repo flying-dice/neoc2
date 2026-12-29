@@ -1,0 +1,12 @@
+[package]
+name = "spike-std"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "lib.rs"
+
+[dependencies]
+neoc-module = { path = "../../crates/neoc-module" }

@@ -2622,6 +2622,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "spike-std"
+version = "0.0.0"
+dependencies = [
+ "neoc-module",
+]
+
+[[package]]
 name = "sqlx"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
