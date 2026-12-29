@@ -167,10 +167,50 @@ neoc_module::export!(|| Module::new().function("open", open));
 - An object stays on the thread of the script. So a function on another thread cannot have one, and a method cannot run there. **A slow method holds up the whole script,** and no limit can end it.
   For what takes long, offer a function with `function_on_thread` that opens what it needs itself and returns plain data. If it needs something that
   stays open, see [below](#wait-for-something-that-stays-open).
-- A function cannot take or return an `Option` of an object, scripts cannot loop over one, and two functions that share a name with `Either` cannot have one. A function that takes an `Object<T>` cannot also have an
+- A function can return an `Option<Object<T>>`, and a `Result` of one: a script gets `nil` for a `None`. It cannot take one. Two functions that share a name with `Either` cannot have objects. A function that takes an `Object<T>` cannot also have an
   argument that is an `Option` or a list of texts: `neoc` has given the object away when these are checked, so a wrong value would destroy it.
-- An object of one library is no object to another, also if both have the same Rust type.
-- A `neoc` that does not know objects refuses the whole module: "'open' needs a newer version of neoc".
+- A `neoc` that does not know objects, or what a module does with them, refuses the whole module: "'open' needs a newer version of neoc".
+
+#### Loops
+
+For `for name in database do`, implement Rust's `IntoIterator` for a reference to the type, and name in `methods` what a script gets from each entry:
+
+```rust
+impl<'a> IntoIterator for &'a Database {
+    type Item = &'a String;
+    type IntoIter = std::slice::Iter<'a, String>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+fn methods(methods: Methods<Self>) -> Methods<Self> {
+    methods.iterable(String::clone)
+}
+```
+
+- The function cannot capture anything. It returns what a function can return, also an `Object`, with two exceptions. Nothing borrowed: return a `String` or `Vec<u8>` instead of a `&str` or `&[u8]`.
+  And nothing that can be `nil`, where Luau would end the loop: no `Option`, `Data` or `()`.
+  If it returns a `Result`, an `Err` is an error at the `for`, with its code.
+- A type can be iterable in one way only.
+- During a loop, functions can read the object. One that changes or takes it ends the loop: the next step is an error that names it, such as
+  "'add' ended this loop, because it can change the Database".
+- Each step is a call into the library.
+
+#### Objects of another library
+
+An object of one library is no object to another, also if both have the same Rust type, as each library was built apart. A function that gets one says so:
+"this Duration is of another module, which has a type of its own". Convert it by its value, with functions that both libraries offer for it:
+
+```luau
+timer.wait_ms(timer.Duration.from_secs_f64(theirs:as_secs_f64()))
+```
+
+So a library that hands over a type that others have too should offer a function that reads it and one that makes it, as
+[`clock`](../crates/neoc-module/examples/clock.rs) and [`timer`](../crates/neoc-module/examples/timer.rs) do.
+
+`==` compares which object it is, not its value: two `Duration`s of 2 seconds are not equal, and `a:as_secs_f64() == b:as_secs_f64()` compares what they hold.
 
 ### Wait for something that stays open
 
@@ -240,6 +280,18 @@ return (nil :: any) :: {
 }
 ```
 
+For a type that scripts can [loop over](#loops), Luau's checker needs the type of a value with a metatable. Its `__iter` says what a loop gives, with a `?`
+for its end, and the methods are behind `__index`. The checker then knows that `name` in `for name in database do` is a `string`:
+
+```luau
+export type Database = typeof(setmetatable({} :: {}, {} :: {
+    __iter: (Database) -> () -> string?,
+    __index: {
+        count: (self: Database) -> number,
+    },
+}))
+```
+
 To try it, put the library next to that file as `native.so`, `native.dylib` or `native.dll`. In the same folder, a script `main.luau` with
 `local pears = require("./native")` can use it. If that folder is called `pears`, run it with `neoc --allow pears main.luau`. Do not commit the library: `neoc install` refuses a package that has one among its files.
 
@@ -275,7 +327,14 @@ crate, run it again. The diff then shows each function that has come, changed or
 
 Scripts hold values of the crate's types as [objects](#objects), if the crate has a public name for the type and each of its type
 parameters has a default. Their methods are the functions in the table of the type that take such a value first, so `shop.Basket.count(basket)` and
-`basket:count()` are the same. Once one function takes or returns an object, the module needs a `neoc` that knows objects: an older one refuses
+`basket:count()` are the same. A function can return an `Option` of one, which `native.luau` types as `Basket?`.
+
+Scripts can [loop over](#loops) such a value if Rust can loop over a reference to it, and `native.luau` says what each entry is. The entries are what the
+bindings give, so a text or a value that Rust copies is a copy, and an object is the script's own. An entry has to be one value that the library can give:
+`native.md` says why a type has no loop, such as for the pairs of a map. A system can have another loop than the next, or none. A `for` there
+is Luau's own error then.
+
+Once one function takes or returns an object, the module needs a `neoc` that knows objects: an older one refuses
 the whole module, also its other functions.
 
 Without `--target`, the files are for the system on which the command ran, and a crate can offer other functions on others.
@@ -302,7 +361,7 @@ The command builds no library. What is still yours to do:
   [above](#write-a-native-module).
 - Run the command again with the same `--target`s after an update of the crate.
 
-`native.md` says at its end what a native module cannot carry. Two results and optional 64-bit integers are among it, since
-no `neoc` takes those from a native module yet.
+`native.md` says at its end what a native module cannot carry. Two results, also as the entries of a loop, and optional 64-bit integers are among it,
+since no `neoc` takes those from a native module yet.
 
 Each function holds up the script until it returns. Write a module by hand for one that can take long, with `function_on_thread`.

@@ -85,7 +85,7 @@ fn a_function_of_neoc_that_has_more_than_its_name_is_refused() {
             ..right
         },
         Shape {
-            flags: flag::FROM_NEOC | 4,
+            flags: flag::FROM_NEOC | 32,
             ..right
         },
     ];

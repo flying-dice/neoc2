@@ -316,11 +316,11 @@ fn can_ask_is_only_for_a_function_on_another_thread() {
         flag::CAN_ASK,
         flag::CAN_ASK | flag::FROM_NEOC,
         flag::CAN_ASK | flag::FROM_NEOC | flag::ON_THREAD,
-        4,
-        8,
         32,
-        flag::ON_THREAD | 4,
-        right.flags | 8,
+        64,
+        128,
+        flag::ON_THREAD | 32,
+        right.flags | 64,
     ];
     for flags in wrong {
         let shape = Shape { flags, ..right };

@@ -564,6 +564,8 @@ fn build_programs() {
         .args(["--package", "neoc-module", "--example", "pears"])
         .args(["--package", "neoc-module", "--example", "glob"])
         .args(["--package", "neoc-module", "--example", "shelf"])
+        .args(["--package", "neoc-module", "--example", "clock"])
+        .args(["--package", "neoc-module", "--example", "timer"])
         .args(["--package", "neoc-module", "--example", "oven"])
         .args(["--package", "neoc-module", "--example", "nursery"])
         .args(["--package", "neoc-module", "--example", "no_module"])
