@@ -27,7 +27,6 @@ use installer::{checksum, luau_data, system};
 use neoc_module::files;
 use serde::{Deserialize, Serialize};
 
-pub use library::{KNOWN_FLAGS, NEWEST_KIND};
 pub use report::{Outcome, Results, report};
 pub use system::{THIS, asset};
 
@@ -50,8 +49,8 @@ pub struct Record {
     pub types_sha256: String,
     /// Whether it has objects, which only a `neoc` with the second interface can have.
     pub needs_v2: bool,
-    /// The highest [kind](neoc_module::interface::kind) of its functions. Kinds inside of plain data are only seen in a call.
-    pub highest_kind: u32,
+    /// The [kinds](neoc_module::interface::kind) of its functions. Those inside of plain data are only seen in a call.
+    pub kinds: BTreeSet<u32>,
     /// All [flags](neoc_module::interface::flag) of its functions together.
     pub flags: u32,
     /// The oldest glibc that loads it, such as `2.34`. Only for Linux with glibc.
@@ -151,8 +150,8 @@ pub fn record(
         sha256: checksum::of(&content),
         types_sha256: checksum::of(&package.types),
         needs_v2: uses.has_objects(),
-        highest_kind: uses.highest_kind(),
         flags: uses.flags,
+        kinds: uses.kinds,
         glibc,
     };
     let json = serde_json::to_vec_pretty(&record).map_err(|error| error.to_string())?;
@@ -177,8 +176,9 @@ pub struct Staged {
 /// Writes the files of the package and of its release into `output`, which must not be there yet. It writes all of it or
 /// nothing. With `allow_missing`, the manifest only names the systems that have an asset.
 ///
-/// Limits: `needs_v2`, `highest_kind` and `flags` are taken from the record, since only the system of a library can load it. A
-/// Windows library for MinGW is not told apart from one for MSVC.
+/// Limits: `needs_v2`, `kinds` and `flags` are taken from the record, since only the system of a library can load it. They
+/// say what its `neoc` must know, which only a `neoc` that loads it checks. A Windows library for MinGW is not told apart
+/// from one for MSVC.
 pub fn stage(
     package: &Path,
     assets: &Path,
@@ -277,18 +277,6 @@ fn checked(
             "its record says glibc {}, and it needs {}",
             shown(&record.glibc),
             shown(&glibc)
-        ));
-    }
-    if record.highest_kind > NEWEST_KIND {
-        return Err(format!(
-            "it has the kind {}, and the newest that this neoc knows is {NEWEST_KIND}",
-            record.highest_kind
-        ));
-    }
-    if record.flags & !KNOWN_FLAGS != 0 {
-        return Err(format!(
-            "it has the flags {:#b}, and this neoc knows {KNOWN_FLAGS:#b}",
-            record.flags
         ));
     }
     Ok((record, library))

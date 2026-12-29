@@ -8,9 +8,7 @@ use std::{
     process::Command,
 };
 
-use native_release::{
-    KNOWN_FLAGS, NEWEST_KIND, Outcome, Package, Record, Results, THIS, asset, report, stage,
-};
+use native_release::{Outcome, Package, Record, Results, THIS, asset, report, stage};
 use neoc_module::interface::kind;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -130,8 +128,8 @@ impl Folders {
             sha256: checksum(library),
             types_sha256: checksum(b"return nil\n"),
             needs_v2: false,
-            highest_kind: NEWEST_KIND,
-            flags: KNOWN_FLAGS,
+            kinds: BTreeSet::new(),
+            flags: 0,
             glibc: None,
         };
         change(&mut record);
@@ -236,11 +234,6 @@ fn what_is_not_as_recorded_is_refused() {
         "its record is for",
     );
     refused(
-        |record| record.highest_kind = NEWEST_KIND + 1,
-        "it has the kind",
-    );
-    refused(|record| record.flags = KNOWN_FLAGS + 1, "it has the flags");
-    refused(
         |record| record.glibc = Some("2.0".to_owned()),
         "its record says glibc 2.0, and it needs none",
     );
@@ -343,7 +336,7 @@ fn a_library_that_cargo_built_is_recorded_and_staged() {
     let record: Record = serde_json::from_slice(&record).unwrap();
     // `orchard` has objects, and a method that takes one for itself.
     assert!(record.needs_v2);
-    assert!((kind::OBJECT_TO_TAKE..=NEWEST_KIND).contains(&record.highest_kind));
+    assert!(record.kinds.contains(&kind::OBJECT_TO_TAKE));
     assert_eq!(
         record.glibc.is_some(),
         THIS.ends_with("-linux-gnu"),
@@ -378,27 +371,6 @@ fn a_library_that_cargo_built_is_recorded_and_staged() {
         "{table}"
     );
     assert!(!native_release(&["report", ORCHARD, SOURCE, &results, "--require-all"]).0);
-}
-
-#[test]
-fn the_newest_kind_and_the_flags_are_those_of_neoc_module() {
-    let numbers = |module: &str| {
-        let interface = include_str!("../../neoc-module/src/interface.rs");
-        let (_, inside) = interface.split_once(module).unwrap();
-        let (inside, _) = inside.split_once("\n}").unwrap();
-        let constants = inside.lines().filter_map(|line| {
-            let line = line.trim().strip_prefix("pub const ")?;
-            let (_, number) = line.split_once("u32 = ")?;
-            Some(number.strip_suffix(';')?.parse::<u32>().unwrap())
-        });
-        constants.collect::<Vec<_>>()
-    };
-    assert_eq!(
-        numbers("pub mod kind {").into_iter().max(),
-        Some(NEWEST_KIND)
-    );
-    let flags = numbers("pub mod flag {");
-    assert_eq!(flags.iter().fold(0, |all, flag| all | flag), KNOWN_FLAGS);
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! How cargo makes a library, what it is, from its file, and what its functions take and give, from loading it.
 
 use std::{
+    collections::BTreeSet,
     env,
     error::Error as _,
     ffi::OsStr,
@@ -10,32 +11,23 @@ use std::{
 };
 
 use libloading::Library;
-use neoc_module::interface::{DEEPEST_MODULE, ENTRY, Entry, Module, flag, kind, v2};
+use neoc_module::interface::{DEEPEST_MODULE, ENTRY, Entry, Module, kind, v2};
 use object::{
     Architecture, Endianness, File, Object, ObjectKind, elf::DT_NEEDED, read::elf::ElfFile64,
 };
 use serde_json::Value;
 
-/// The newest kind that `neoc-module` has. A test compares it with its source.
-pub const NEWEST_KIND: u32 = kind::OBJECT_TO_TAKE;
-/// The flags of functions that `neoc-module` has. A test compares them with its source too.
-pub const KNOWN_FLAGS: u32 = flag::ON_THREAD | flag::FROM_NEOC;
-
-/// What the functions of a library use of the interface.
+/// What the functions of a library use of the interface. A `neoc` that lacks one of them refuses the library.
 #[derive(Default)]
 pub struct Uses {
-    kinds: Vec<u32>,
+    pub kinds: BTreeSet<u32>,
     pub flags: u32,
 }
 
 impl Uses {
     pub fn has_objects(&self) -> bool {
-        let objects = kind::OBJECT..=kind::OBJECT_TO_TAKE;
-        self.kinds.iter().any(|kind| objects.contains(kind))
-    }
-
-    pub fn highest_kind(&self) -> u32 {
-        self.kinds.iter().copied().max().unwrap_or(kind::NOTHING)
+        let mut objects = self.kinds.range(kind::OBJECT..=kind::OBJECT_TO_TAKE);
+        objects.next().is_some()
     }
 }
 
@@ -254,8 +246,8 @@ unsafe fn first_interface(module: &Module, depth: usize, uses: &mut Uses) -> Res
     // SAFETY: as above, so the lists are there.
     unsafe {
         for function in module.functions.items() {
-            uses.kinds.extend_from_slice(function.parameters.items());
-            uses.kinds.push(function.result);
+            uses.kinds.extend(function.parameters.items());
+            uses.kinds.insert(function.result);
             uses.flags |= function.flags;
         }
         for inner in module.modules.items() {
@@ -292,7 +284,7 @@ unsafe fn values(functions: &[v2::Function], uses: &mut Uses) {
         // SAFETY: as above.
         let parameters = unsafe { function.parameters.items() };
         uses.kinds.extend(parameters.iter().map(|value| value.kind));
-        uses.kinds.push(function.result.kind);
+        uses.kinds.insert(function.result.kind);
         uses.flags |= function.flags;
     }
 }
