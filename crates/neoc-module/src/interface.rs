@@ -19,7 +19,7 @@
 //!
 //! [`v2`] adds objects. What is here stays as it is beside it, so that a library has both and every `neoc` can load it.
 
-use std::ffi::c_void;
+use std::{ffi::c_void, sync::atomic::AtomicU32};
 
 /// The symbol of a library, an [`Entry`]. [`export`](crate::export) must define a function with this name.
 pub const ENTRY: &str = "neoc_module_v1";
@@ -79,11 +79,33 @@ pub struct Function {
     /// The [flags](flag) that hold for it, added up. `neoc` refuses a bit that it does not know, so one can also say that `call` is a
     /// function of another type.
     pub flags: u32,
+    /// With [`flag::CAN_ASK`] it is a [`CallThatCanAsk`], cast to this type. Whoever calls it casts it back first.
     pub call: Call,
 }
 
 /// Gets as many arguments as the function has parameters, each of the kind for its place, and fills in the result.
 pub type Call = unsafe extern "C" fn(arguments: *const Payload, result: *mut Returned);
+
+/// What `call` of a function with [`flag::CAN_ASK`] is, in both interfaces. It gets what a [`Call`] gets, and first where to read whether
+/// anybody still waits. That is there until it returns, and no longer.
+pub type CallThatCanAsk =
+    unsafe extern "C" fn(waiting: *const Waiting, arguments: *const Payload, result: *mut Returned);
+
+/// Says whether anybody still waits for the result of one call. It is `neoc`'s: a module only reads it, through the pointer that it got, and
+/// never writes, copies or makes one. No member can be added without a new flag, because a module built before would not know of it, and
+/// one built after could get one without it.
+#[repr(C)]
+pub struct Waiting {
+    /// 0 while somebody waits, and 1 once nobody does. It never goes back to 0. Read it atomically with acquire order, from any thread,
+    /// until `call` returns.
+    ///
+    /// It is 1 from the moment `neoc` drops the call. It does so when a limit stops the request of the call, when a limit or its host ends
+    /// the script, when the script fails for good, such as for lack of memory, and when a module fails while `vm.create` loads it. A script
+    /// that only closes the coroutine drops nothing: `neoc` keeps that call until it has returned, so this stays 0.
+    ///
+    /// Nothing is woken when it changes. A function that blocks in the system stays there, and reads it when it is back.
+    pub is_over: AtomicU32,
+}
 
 #[repr(C)]
 pub struct Returned {
@@ -141,6 +163,10 @@ pub mod flag {
     /// not be null: a stub that returns [`kind::PANIC`](super::kind::PANIC) will do. The meaning of a name never changes: a behaviour that is
     /// changed gets a new name.
     pub const FROM_NEOC: u32 = 2;
+    /// Only with [`ON_THREAD`]. The function can ask whether anybody still waits for its result, so its `call` is a
+    /// [`CallThatCanAsk`](super::CallThatCanAsk). A `neoc` from before this refuses the library. Without [`ON_THREAD`] `neoc` refuses the
+    /// function: a call that holds up the script is never dropped while it runs.
+    pub const CAN_ASK: u32 = 16;
 }
 
 /// What a value is. A number that has a meaning here keeps it.
@@ -256,6 +282,7 @@ pub mod v2 {
         pub result: Value,
         /// As [`super::Function::flags`].
         pub flags: u32,
+        /// As [`super::Function::call`].
         pub call: Call,
     }
 

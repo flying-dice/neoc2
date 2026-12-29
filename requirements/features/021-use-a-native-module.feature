@@ -617,6 +617,7 @@ Feature: Use a native module
         function grow_each(names, milliseconds, on_tree)         // calls `on_tree` after each one
         function run_source(name, source, ...): ...any           // compiles, loads and runs
         spawn, defer, delay, wait, create_vm, resolve_module, type_of_module    // those of `native.neoc`, as they are
+        tend(milliseconds)                                       // `native.tend`, as it is
 
         -- native, the library
         mod neoc { spawn, defer, delay, wait, create_vm, compile, load, resolve_module, type_of_module }    // of neoc
@@ -624,6 +625,10 @@ Feature: Use a native module
         fn wait(ticket: &str) -> Result<Option<String>, NurseryError>              // can take long
         fn running() -> u32                                                        // how many seedlings grow
         fn canceled() -> u32
+        fn tend(milliseconds: u32)                                                 // can take long, and stops early once nobody waits for it
+        fn tending() -> u32                                                        // how many calls of `tend` run
+        fn tended() -> u32                                                         // how many did all their time
+        fn abandoned() -> u32                                                      // how many stopped early
         impl Seedling {
             fn ticket(&self) -> &str
             fn cancel(self)
@@ -860,6 +865,49 @@ Feature: Use a native module
       When I run `neoc --allow nursery main.luau`
       Then it exits with status 1
       And stderr contains "permission denied for module `pears`"
+
+    Scenario: A function stops early once the module that waited for it has failed
+      The module fails while `create_vm` loads it, so nobody waits for what it has started. Without a word from `neoc`, `tend` would
+      go on for ten minutes.
+
+      Given a file `kitchen.luau` containing:
+        """
+        local nursery = require("./nursery")
+        local native = require("./nursery/native")
+        nursery.spawn(nursery.tend, 600000)
+        -- A module cannot wait while it loads.
+        while native.tending() == 0 do end
+        error("burnt")
+        """
+      And a file `main.luau` containing:
+        """
+        local nursery = require("./nursery")
+        local native = require("./nursery/native")
+        print((pcall(function() nursery.create_vm("./kitchen") end)))
+        while native.tending() > 0 do nursery.wait(0.001) end
+        print(native.abandoned())
+        """
+      When I run `neoc --allow nursery main.luau`
+      Then stdout is:
+        """
+        false
+        1
+        """
+
+    Scenario: A function goes on if the script only closes the coroutine that waits for it
+      Given a file `main.luau` containing:
+        """
+        local nursery = require("./nursery")
+        local native = require("./nursery/native")
+        coroutine.close(nursery.spawn(nursery.tend, 50))
+        while native.tended() + native.abandoned() == 0 do nursery.wait(0.001) end
+        print(native.tended(), native.abandoned())
+        """
+      When I run `neoc --allow nursery main.luau`
+      Then stdout is:
+        """
+        1	0
+        """
 
     Scenario: A module that fails to load in another VM is an error of the script
       Given a file `kitchen.luau` containing:
