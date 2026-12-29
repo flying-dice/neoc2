@@ -5,11 +5,45 @@ use crate::{Error, source::Source};
 /// What a project or a package calls the packages that it uses, as in `require("@pears")`.
 pub type Dependencies = BTreeMap<String, Source>;
 
-/// The aliases that neoc and Luau have themselves. `@batteries` is not one: neoc has them only for Lute's own library.
-const TAKEN: [&str; 5] = ["lute", "neoc", "rust", "self", "std"];
+/// Luau has this alias itself, whatever the host has.
+const OF_LUAU: &str = "self";
 
-pub fn is_taken(name: &str) -> bool {
-    TAKEN.iter().any(|taken| taken.eq_ignore_ascii_case(name))
+/// The aliases that the host and Luau have themselves.
+pub struct ReservedAliases(Vec<String>);
+
+impl ReservedAliases {
+    /// Reads names as [a host gives them](neoc_packages::installer::RESERVED_ALIASES).
+    pub fn parse(names: &str) -> Result<Self, Error> {
+        let of_host = names.split(',').filter(|_| !names.is_empty());
+        let reserved = of_host.chain([OF_LUAU]).map(|name| {
+            if !is_valid(name) {
+                return Err(cannot_be(name));
+            }
+            Ok(name.to_owned())
+        });
+        reserved.collect::<Result<_, _>>().map(Self)
+    }
+
+    /// In upper or lower case.
+    pub fn has(&self, name: &str) -> bool {
+        let Self(reserved) = self;
+        reserved
+            .iter()
+            .any(|reserved| reserved.eq_ignore_ascii_case(name))
+    }
+
+    /// For a name that neoc chooses, which must become an alias.
+    pub fn check_free(&self, name: &str) -> Result<(), Error> {
+        if !is_valid(name) {
+            return Err(cannot_be(name));
+        }
+        if self.has(name) {
+            return Err(format!(
+                "`{name}` cannot be the name of a package, because neoc has an `@{name}` itself"
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Whether Luau can find something by this name.
@@ -46,8 +80,8 @@ fn is_device(name: &str) -> bool {
 /// Checks names that somebody has chosen for packages, and puts those together. `Err` if a name is not valid, or is there twice in upper or lower
 /// case.
 ///
-/// A name can be [taken](is_taken), because packages for Lute do that. Then the package gets no alias, and `@lute` stays the
-/// one of neoc. Only the [types of `@rust/std`](crate::rust_types) get one.
+/// A name can be [reserved](ReservedAliases), because packages for Lute do that. Then the package gets no alias, and `@lute`
+/// stays the one of neoc. Only the [types of `@rust/std`](crate::rust_types) get one.
 pub fn checked_dependencies<'a>(
     named: impl Iterator<Item = Result<(&'a str, Source), Error>>,
 ) -> Result<Dependencies, Error> {
@@ -73,19 +107,6 @@ fn cannot_be(name: &str) -> Error {
     )
 }
 
-/// For a name that neoc chooses, which must become an alias.
-pub fn check_free(name: &str) -> Result<(), Error> {
-    if !is_valid(name) {
-        return Err(cannot_be(name));
-    }
-    if is_taken(name) {
-        return Err(format!(
-            "`{name}` cannot be the name of a package, because neoc has an `@{name}` itself"
-        ));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,8 +123,10 @@ mod tests {
         assert!(collect(&["Lute", "lute"]).unwrap_err().contains("twice"));
         let error = collect(&["my pears"]).unwrap_err();
         assert!(error.contains("cannot be the name"));
+        let reserved = ReservedAliases::parse(neoc_packages::installer::NEOC_ALIASES).unwrap();
         assert!(
-            check_free("std")
+            reserved
+                .check_free("std")
                 .unwrap_err()
                 .contains("neoc has an `@std` itself")
         );

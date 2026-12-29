@@ -8,7 +8,9 @@ use jsonc_parser::{
 use crate::{
     Error,
     luau_data::{self, Field, Table},
-    manifest, rust_types,
+    manifest,
+    names::ReservedAliases,
+    rust_types,
 };
 
 /// Where Luau looks for aliases. It takes no folder that has both.
@@ -38,10 +40,12 @@ impl ConfigurationFile {
         text: &str,
         folder: &str,
         aliases: &Aliases,
+        reserved: &ReservedAliases,
     ) -> Result<String, Error> {
+        let wanted = Wanted::new(folder, aliases, reserved);
         let changed = match self {
-            Self::Json => replace_in_json(text, folder, aliases),
-            Self::Luau => replace_in_luau(text, folder, aliases),
+            Self::Json => replace_in_json(text, wanted),
+            Self::Luau => replace_in_luau(text, wanted),
         }?;
         // Or else the next run would refuse it.
         luau_data::check_parsable(&changed)?;
@@ -69,16 +73,15 @@ impl ConfigurationFile {
 /// Names, without the `@`, and the paths that they stand for.
 pub type Aliases = BTreeMap<String, String>;
 
-fn replace_in_json(text: &str, folder: &str, aliases: &Aliases) -> Result<String, Error> {
+fn replace_in_json(text: &str, mut wanted: Wanted) -> Result<String, Error> {
     let root = parse(text)?;
     let object = root.object_value_or_create().ok_or("it is not an object")?;
-    if object.get("aliases").is_none() && aliases.is_empty() {
+    if object.get("aliases").is_none() && wanted.aliases.is_empty() {
         return Ok(text.to_owned());
     }
     let table = object
         .object_value_or_create("aliases")
         .ok_or("its `aliases` are not an object")?;
-    let mut wanted = Wanted::new(folder, aliases);
     for property in table.properties() {
         match wanted.visit(&name_of(&property), path_of(&property).as_deref())? {
             Change::Nothing => {}
@@ -96,8 +99,7 @@ fn replace_in_json(text: &str, folder: &str, aliases: &Aliases) -> Result<String
     Ok(changed)
 }
 
-fn replace_in_luau(text: &str, folder: &str, aliases: &Aliases) -> Result<String, Error> {
-    let mut wanted = Wanted::new(folder, aliases);
+fn replace_in_luau(text: &str, mut wanted: Wanted) -> Result<String, Error> {
     let mut edits = Vec::new();
     let file = luau_data::parse(text)?;
     for field in aliases_in(&file)? {
@@ -158,6 +160,7 @@ fn table_in<'a>(table: &'a Table, name: &str) -> Result<Option<&'a Table>, Error
 struct Wanted<'a> {
     folder: &'a str,
     aliases: &'a Aliases,
+    reserved: &'a ReservedAliases,
     /// The names as they are in `aliases`, by what Luau takes for the same.
     names: BTreeMap<String, &'a str>,
     /// Those that the file has.
@@ -172,11 +175,12 @@ enum Change<'a> {
 }
 
 impl<'a> Wanted<'a> {
-    fn new(folder: &'a str, aliases: &'a Aliases) -> Self {
+    fn new(folder: &'a str, aliases: &'a Aliases, reserved: &'a ReservedAliases) -> Self {
         let names = aliases.keys();
         Self {
             folder,
             aliases,
+            reserved,
             names: names
                 .map(|name| (name.to_ascii_lowercase(), name.as_str()))
                 .collect(),
@@ -191,7 +195,7 @@ impl<'a> Wanted<'a> {
         let wanted = self.names.get(&name.to_ascii_lowercase()).copied();
         Ok(match wanted {
             Some(wanted) if !is_ours => {
-                let advice = if rust_types::is_named(wanted) {
+                let advice = if rust_types::is_named(wanted, self.reserved) {
                     "Remove it to use these types".to_owned()
                 } else {
                     format!(
@@ -275,6 +279,14 @@ fn without_detours(path: &str) -> Vec<&str> {
 mod tests {
     use super::*;
 
+    fn of_neoc() -> ReservedAliases {
+        ReservedAliases::parse(neoc_packages::installer::NEOC_ALIASES).unwrap()
+    }
+
+    fn replace(file: ConfigurationFile, text: &str, aliases: &Aliases) -> Result<String, Error> {
+        file.replace_aliases(text, "./p/", aliases, &of_neoc())
+    }
+
     /// Or else the next run would refuse what this one has written.
     #[test]
     fn a_file_does_not_become_too_large() {
@@ -286,11 +298,12 @@ mod tests {
             let text = |length| format!("{start}{}", "x".repeat(length));
             let fits = text((1 << 20) - 200);
             assert!(
-                file.replace_aliases(&fits, "./neoc_packages/", &aliases)
+                file.replace_aliases(&fits, "./neoc_packages/", &aliases, &of_neoc())
                     .is_ok()
             );
             let nearly_too_large = text((1 << 20) - start.len());
-            let error = file.replace_aliases(&nearly_too_large, "./neoc_packages/", &aliases);
+            let error =
+                file.replace_aliases(&nearly_too_large, "./neoc_packages/", &aliases, &of_neoc());
             assert!(error.unwrap_err().contains("larger than"));
         }
     }
@@ -314,7 +327,7 @@ mod tests {
                 r#"return { luau = { aliases = { a = "./a" }, aliases = { b = "./b" } } }"#,
             ),
         ] {
-            let error = file.replace_aliases(text, "./neoc_packages/", &Aliases::new());
+            let error = file.replace_aliases(text, "./neoc_packages/", &Aliases::new(), &of_neoc());
             assert!(error.unwrap_err().contains("twice"));
             assert!(file.alias_names(text).unwrap_err().contains("twice"));
         }
@@ -322,7 +335,12 @@ mod tests {
 
     #[test]
     fn a_new_file_has_only_the_aliases() {
-        let text = replace_in_json("", "./p/", &aliases(&[("pears", "./p/pears")])).unwrap();
+        let text = replace(
+            ConfigurationFile::Json,
+            "",
+            &aliases(&[("pears", "./p/pears")]),
+        )
+        .unwrap();
         assert_eq!(
             text,
             "{\n  \"aliases\": {\n    \"pears\": \"./p/pears\"\n  }\n}\n"
@@ -343,9 +361,9 @@ mod tests {
     }
 }
 "#;
-        let after = replace_in_json(
+        let after = replace(
+            ConfigurationFile::Json,
             before,
-            "./p/",
             &aliases(&[("pears", "./p/pears2"), ("figs", "./p/figs")]),
         )
         .unwrap();
@@ -382,14 +400,17 @@ return {
             "pears1\",\n",
             "pears2\",\n\t\t\t[\"my-figs\"] = \"./p/figs\",\n",
         );
-        assert_eq!(replace_in_luau(before, "./p/", &wanted).unwrap(), expected);
+        assert_eq!(
+            replace(ConfigurationFile::Luau, before, &wanted).unwrap(),
+            expected
+        );
 
-        let new = replace_in_luau("return {}", "./p/", &wanted).unwrap();
+        let new = replace(ConfigurationFile::Luau, "return {}", &wanted).unwrap();
         assert!(new.contains("pears = \"./p/pears2\""), "{new}");
-        let same = replace_in_luau("return {}", "./p/", &Aliases::new()).unwrap();
+        let same = replace(ConfigurationFile::Luau, "return {}", &Aliases::new()).unwrap();
         assert_eq!(same, "return {}");
         let taken = aliases(&[("Shop", "./p/shop")]);
-        let error = replace_in_luau(before, "./p/", &taken).unwrap_err();
+        let error = replace(ConfigurationFile::Luau, before, &taken).unwrap_err();
         assert!(error.contains("already has an alias `shop`"));
     }
 
@@ -397,7 +418,7 @@ return {
     fn nothing_changes_without_a_reason() {
         for text in ["", "{}", "{ \"aliases\": { \"a\": \"./a\" } }"] {
             assert_eq!(
-                replace_in_json(text, "./p/", &Aliases::new()).unwrap(),
+                replace(ConfigurationFile::Json, text, &Aliases::new()).unwrap(),
                 text
             );
         }
@@ -405,9 +426,9 @@ return {
 
     #[test]
     fn an_alias_of_the_project_is_not_replaced() {
-        let error = replace_in_json(
+        let error = replace(
+            ConfigurationFile::Json,
             r#"{"aliases": {"Pears": "./mine"}}"#,
-            "./p/",
             &aliases(&[("pears", "./p/pears")]),
         );
         assert!(error.unwrap_err().contains("already has an alias `Pears`"));
@@ -417,7 +438,7 @@ return {
     fn a_broken_file_is_an_error() {
         for text in ["{", "[]", r#"{"aliases": 1}"#] {
             assert!(
-                replace_in_json(text, "./p/", &aliases(&[("a", "./p/a")])).is_err(),
+                replace(ConfigurationFile::Json, text, &aliases(&[("a", "./p/a")])).is_err(),
                 "{text}"
             );
         }

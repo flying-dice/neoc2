@@ -11,7 +11,8 @@ use crate::{
     archive::Files,
     layout::FROM_PROJECT,
     lock::Package,
-    luau_data, names,
+    luau_data,
+    names::ReservedAliases,
     shown::start_of,
 };
 
@@ -29,12 +30,16 @@ pub struct Configuration<'a> {
 /// would hide the ones that neoc writes for the package, so they are left out, also of a `.LUAURC`, which some systems find by both
 /// names. A broken file stays, and
 /// Luau says so when it needs it. One that computes its aliases stays too, and Luau takes those before the ones of neoc.
-pub fn configurations_without_aliases_of_author(files: &Files) -> Vec<Configuration<'_>> {
+pub fn configurations_without_aliases_of_author<'a>(
+    files: &'a Files,
+    reserved: &ReservedAliases,
+) -> Vec<Configuration<'a>> {
     let mut configurations = Vec::new();
     for file in ConfigurationFile::ALL {
         for (path, text) in files.named(file.name()) {
-            let without =
-                |text: &str, packages| file.replace_aliases(text, packages, &Aliases::new());
+            let without = |text: &str, packages| {
+                file.replace_aliases(text, packages, &Aliases::new(), reserved)
+            };
             // The author's packages are next to this file, or at the top of the repository.
             let mut changed = without(text, FROM_PROJECT);
             let depth = path.matches('/').count();
@@ -58,6 +63,7 @@ pub fn warnings_for_names(
     package: &Package,
     files: &Files,
     configurations: &[Configuration<'_>],
+    reserved: &ReservedAliases,
 ) -> Vec<String> {
     let declared: BTreeSet<_> = package
         .dependencies
@@ -77,7 +83,7 @@ pub fn warnings_for_names(
         };
         for name in luau_data::required_names(text) {
             let key = lower_case(&name);
-            let is_known = names::is_taken(&name)
+            let is_known = reserved.has(&name)
                 || declared.contains(&key)
                 || explained.iter().any(|names| names.contains(&key));
             if is_known || !unknown.insert(key) {
