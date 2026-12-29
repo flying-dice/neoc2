@@ -17,7 +17,7 @@ A full build can occupy more than 6 GB.
 | Start the container | `devcontainer up --workspace-folder .` |
 | Execute a command in the container | `devcontainer exec --workspace-folder . COMMAND` |
 | Release build | `cargo build --release` |
-| Run a script | `target/release/neoc main.luau` |
+| Run a script | `cargo run --release -p neoc-cli --bin neoc -- main.luau` |
 | Formatting | `cargo fmt` |
 | Lint a crate | `cargo clippy -p CRATE --all-targets -- -D warnings` |
 
