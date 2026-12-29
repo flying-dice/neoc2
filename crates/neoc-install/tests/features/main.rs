@@ -1,5 +1,6 @@
-//! Runs the feature about packages against the real programs and a GitHub of its own.
+//! Runs the features about packages and editors against the real programs and a GitHub of its own.
 
+mod editor;
 mod git;
 mod github;
 
@@ -25,6 +26,7 @@ use jsonc_parser::{ParseOptions, cst::CstRootNode};
 use neoc_packages::installer;
 use tempfile::TempDir;
 
+use editor::Editor;
 use git::Repositories;
 use github::{GitHub, archive};
 
@@ -45,11 +47,27 @@ const TYPES_OF_STD: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../rust-std/generated/std.luau"
 );
+const LUTE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../vendor/lute");
+/// Where `lute setup` writes the types, by the version in `vendor/lute/CMakeBuild/get_version.cmake`.
+const TYPES_OF_LUTE: &str = ".lute/typedefs/1.0.0";
+
+/// What an editor shows.
+#[derive(Debug)]
+enum Told {
+    Completions(Vec<String>),
+    Text(String),
+    /// Each with its line.
+    Errors(Vec<(u64, String)>),
+}
 
 #[derive(Debug, cucumber::World)]
 #[world(init = Self::new)]
 struct World {
     project: TempDir,
+    /// The home folder that `neoc` and the language server see.
+    home: TempDir,
+    /// The last that the editor was told.
+    told: Option<Told>,
     github: GitHub,
     repositories: Repositories,
     /// Where `neoc` looks for GitHub.
@@ -77,6 +95,8 @@ impl World {
         }
         Self {
             project,
+            home: TempDir::new().unwrap(),
+            told: None,
             url: github.url.clone(),
             github,
             repositories: Repositories::new(),
@@ -142,9 +162,29 @@ impl World {
         let mut command = Command::new(program);
         command
             .current_dir(self.project.path())
+            .env("HOME", self.home.path())
             .env("NEOC_GITHUB_URL", &self.url);
         Repositories::answer_ssh(&mut command);
         command
+    }
+
+    fn editor(&self) -> Editor {
+        let project = self.project.path().canonicalize().unwrap();
+        Editor::open(&project, self.home.path())
+    }
+
+    fn completions(&self) -> &[String] {
+        match &self.told {
+            Some(Told::Completions(names)) => names,
+            other => panic!("the editor was not asked what can follow: {other:?}"),
+        }
+    }
+
+    fn errors(&self) -> &[(u64, String)] {
+        match &self.told {
+            Some(Told::Errors(errors)) => errors,
+            other => panic!("the editor has not checked a file: {other:?}"),
+        }
     }
 
     fn output(&self) -> &Output {
@@ -615,9 +655,14 @@ fn exits_with(world: &mut World, status: i32) {
     assert_eq!(world.output().status.code(), Some(status), "{world:?}");
 }
 
+/// A step is one line, so it writes these as Rust does.
+fn with_escapes(text: &str) -> String {
+    text.replace("\\n", "\n").replace("\\t", "\t")
+}
+
 #[then(regex = "^stdout is \"(.+)\"$")]
 fn stdout_is(world: &mut World, expected: String) {
-    let expected = world.fill_in(&expected);
+    let expected = world.fill_in(&with_escapes(&expected));
     assert_eq!(world.stdout().trim_end(), expected, "{world:?}");
 }
 
@@ -897,6 +942,103 @@ fn file_is_as_it_was(world: &mut World, file: String) {
 #[then("my project is as it was")]
 fn is_as_it_was(world: &mut World) {
     assert_eq!(files_in(world.project.path()), world.before);
+}
+
+/// As `lute setup` puts them together. `vendor/lute/tools/luthier.luau` says which folder goes where.
+#[given("my home folder has the types that `lute setup` writes")]
+fn has_types_of_lute(world: &mut World) {
+    let lute = Path::new(LUTE);
+    let types = world.home.path().join(TYPES_OF_LUTE);
+    copy_folder(&lute.join("definitions"), &types.join("lute"));
+    copy_folder(&lute.join("lute/std/libs"), &types.join("std"));
+    let lint = types.join("lint");
+    fs::create_dir(&lint).unwrap();
+    let of_lint = lute.join("lute/cli/commands/lint/types.luau");
+    fs::copy(of_lint, lint.join("types.luau")).unwrap();
+    fs::write(types.join(".luaurc"), settings_for_lute()).unwrap();
+}
+
+fn copy_folder(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let copy = to.join(path.file_name().unwrap());
+        if path.is_dir() {
+            copy_folder(&path, &copy);
+        } else {
+            fs::copy(path, copy).unwrap();
+        }
+    }
+}
+
+/// The `.luaurc` in `vendor/lute/lute/cli/commands/lib/typedefs.luau`.
+fn settings_for_lute() -> String {
+    let alias = |name| format!("\"{name}\": \"~/{TYPES_OF_LUTE}/{name}\"");
+    let aliases = ["lint", "lute", "std"].map(alias).join(", ");
+    format!("{{ \"aliases\": {{ {aliases} }} }}")
+}
+
+#[given("a file `.luaurc` as `lute setup --with-luaurc` writes it")]
+fn has_settings_for_lute(world: &mut World) {
+    fs::write(world.path(".luaurc"), settings_for_lute()).unwrap();
+}
+
+#[when("I ask my editor what can follow in:")]
+fn i_ask_what_can_follow(world: &mut World, step: &Step) {
+    let names = world.editor().completions(text(step));
+    world.told = Some(Told::Completions(names));
+}
+
+#[when("I point my editor at the cursor in:")]
+fn i_point_at(world: &mut World, step: &Step) {
+    let explanation = world.editor().hover(text(step));
+    world.told = Some(Told::Text(explanation));
+}
+
+#[when("I ask my editor for the parameters at the cursor in:")]
+fn i_ask_for_parameters(world: &mut World, step: &Step) {
+    let signature = world.editor().signature(text(step));
+    world.told = Some(Told::Text(signature));
+}
+
+#[when(regex = "^my editor checks `(.+)`$")]
+fn my_editor_checks(world: &mut World, file: String) {
+    let errors = world.editor().errors(&file, &world.read(&file));
+    world.told = Some(Told::Errors(errors));
+}
+
+#[then(regex = "^it offers \"(.+)\"$")]
+fn it_offers(world: &mut World, name: String) {
+    let names = world.completions();
+    assert!(names.contains(&name), "{names:?}");
+}
+
+#[then(regex = "^it does not offer \"(.+)\"$")]
+fn it_does_not_offer(world: &mut World, name: String) {
+    let names = world.completions();
+    assert!(!names.contains(&name), "{names:?}");
+}
+
+#[then(regex = "^it shows \"(.+)\"$")]
+fn it_shows(world: &mut World, expected: String) {
+    let Some(Told::Text(shown)) = &world.told else {
+        panic!("the editor was not asked for a text: {:?}", world.told);
+    };
+    assert!(shown.contains(&expected), "{shown}");
+}
+
+#[then("it finds no mistake")]
+fn it_finds_no_mistake(world: &mut World) {
+    assert_eq!(world.errors(), []);
+}
+
+/// The server may report one mistake twice, for ranges that overlap.
+#[then(regex = "^it reports a mistake only in line ([0-9]+), with \"(.+)\"$")]
+fn it_reports_a_mistake(world: &mut World, line: u64, message: String) {
+    let errors = world.errors();
+    assert!(errors.iter().all(|(other, _)| *other == line), "{errors:?}");
+    let is_there = errors.iter().any(|(_, error)| error.contains(&message));
+    assert!(is_there, "{errors:?}");
 }
 
 fn build_programs() {
