@@ -53,7 +53,9 @@ impl ScriptObject for Shelf {
             .add("put", Self::put)
             .add("count", Self::count)
             .add("pour", Self::pour)
+            .add("copy", Self::copy)
             .add("close", close)
+            .iterable(String::clone)
     }
 }
 
@@ -68,6 +70,26 @@ impl Shelf {
 
     fn pour(&mut self, other: Object<Self>) {
         self.fruit.append(&mut other.into_inner().fruit);
+    }
+
+    /// Another shelf with the same fruit, or none for an empty one.
+    fn copy(&self) -> Option<Object<Self>> {
+        // Only made if there is fruit: a shelf counts when it is freed.
+        (!self.fruit.is_empty()).then(|| {
+            let mut shelf = Self::default();
+            shelf.fruit.clone_from(&self.fruit);
+            Object::new(shelf)
+        })
+    }
+}
+
+/// What a loop over a shelf goes through.
+impl<'a> IntoIterator for &'a Shelf {
+    type Item = &'a String;
+    type IntoIter = std::slice::Iter<'a, String>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.fruit.iter()
     }
 }
 

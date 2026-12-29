@@ -149,7 +149,7 @@ pub fn record(
         source: source.to_owned(),
         sha256: checksum::of(&content),
         types_sha256: checksum::of(&package.types),
-        needs_v2: uses.has_objects(),
+        needs_v2: uses.has_objects,
         flags: uses.flags,
         kinds: uses.kinds,
         glibc,

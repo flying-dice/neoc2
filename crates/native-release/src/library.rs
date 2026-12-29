@@ -11,7 +11,7 @@ use std::{
 };
 
 use libloading::Library;
-use neoc_module::interface::{DEEPEST_MODULE, ENTRY, Entry, Module, kind, v2};
+use neoc_module::interface::{DEEPEST_MODULE, ENTRY, Entry, Module, v2};
 use object::{
     Architecture, Endianness, File, Object, ObjectKind, elf::DT_NEEDED, read::elf::ElfFile64,
 };
@@ -22,13 +22,8 @@ use serde_json::Value;
 pub struct Uses {
     pub kinds: BTreeSet<u32>,
     pub flags: u32,
-}
-
-impl Uses {
-    pub fn has_objects(&self) -> bool {
-        let mut objects = self.kinds.range(kind::OBJECT..=kind::OBJECT_TO_TAKE);
-        objects.next().is_some()
-    }
+    /// Whether it has types of objects, which only the second interface has.
+    pub has_objects: bool,
 }
 
 /// Builds the library of the package in `folder`, and returns its path, which cargo says.
@@ -203,7 +198,9 @@ pub fn uses(path: &Path) -> Result<Uses, String> {
         if let Ok(entry) = library.get::<v2::Entry>(v2::ENTRY) {
             let second = entry().as_ref().ok_or("its module is null")?;
             second_interface(&second.module, 1, &mut uses)?;
-            for of in second.types.items() {
+            let types = second.types.items();
+            uses.has_objects = !types.is_empty();
+            for of in types {
                 values(of.methods.items(), &mut uses);
             }
         }

@@ -9,7 +9,7 @@ use std::{
 };
 
 use native_release::{Outcome, Package, Record, Results, THIS, asset, report, stage};
-use neoc_module::interface::kind;
+use neoc_module::interface::{flag, kind};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
@@ -334,9 +334,13 @@ fn a_library_that_cargo_built_is_recorded_and_staged() {
     assert!(recorded.0, "{recorded:?}");
     let record = fs::read(Path::new(&assets).join(format!("{THIS}.json"))).unwrap();
     let record: Record = serde_json::from_slice(&record).unwrap();
-    // `orchard` has objects, and a method that takes one for itself.
+    // `orchard` has objects, a function that may give none, and a loop, whose two methods only the types have.
     assert!(record.needs_v2);
-    assert!(record.kinds.contains(&kind::OBJECT_TO_TAKE));
+    for kind in [kind::OBJECT_TO_TAKE, kind::OPTIONAL_OBJECT] {
+        assert!(record.kinds.contains(&kind), "{record:?}");
+    }
+    let of_loops = flag::STARTS_LOOP | flag::NEXT;
+    assert_eq!(record.flags & of_loops, of_loops, "{record:?}");
     assert_eq!(
         record.glibc.is_some(),
         THIS.ends_with("-linux-gnu"),
