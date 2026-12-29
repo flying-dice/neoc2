@@ -2,10 +2,13 @@
 
 use std::{
     ffi::{CString, c_int, c_void},
-    io,
+    io, mem,
     pin::Pin,
     ptr,
-    sync::{Arc, LazyLock, Mutex, PoisonError},
+    sync::{
+        Arc, LazyLock, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU32, Ordering},
+    },
     task::{Context, Poll},
 };
 
@@ -20,8 +23,9 @@ use luau_sys::*;
 use neoc_module::{
     KeptData, NeocFunction,
     interface::{
-        self, DEEPEST_MODULE, Function, List, MAX_PARAMETERS, MOST_FUNCTIONS_AND_MODULES,
-        MOST_NAME_BYTES, Module, NamedData, Payload, Returned, Text, flag, kind,
+        self, CallThatCanAsk, DEEPEST_MODULE, Function, List, MAX_PARAMETERS,
+        MOST_FUNCTIONS_AND_MODULES, MOST_NAME_BYTES, Module, NamedData, Payload, Returned, Text,
+        flag, kind,
         v2::{self, ObjectType, Value as Signature},
     },
 };
@@ -134,7 +138,7 @@ kinds! {
     ISIZE, isize, |value| Payload { signed: value as i64 }, |payload: &Payload| payload.signed as isize;
 }
 
-const KNOWN_FLAGS: u32 = flag::ON_THREAD | flag::FROM_NEOC;
+const KNOWN_FLAGS: u32 = flag::ON_THREAD | flag::FROM_NEOC | flag::CAN_ASK;
 
 /// What a function with [`flag::FROM_NEOC`] is in Luau: what the module of neoc that offers it has. Nothing for a name that this program does
 /// not know.
@@ -422,7 +426,9 @@ impl Check {
             || F::CAN_HAVE_OBJECTS && result.kind == kind::OBJECT)
             // For other kinds, a newer interface could give the number a meaning.
             && values.all(|value| value.object == 0 || is_object_kind(value.kind))
-            && function.flags() & !KNOWN_FLAGS == 0;
+            && function.flags() & !KNOWN_FLAGS == 0
+            // Only a call on another thread can be dropped while it runs.
+            && (function.flags() & flag::CAN_ASK == 0 || function.flags() & flag::ON_THREAD != 0);
         // It has only its name, and one that this program knows.
         let is_known = is_known
             && (function.flags() & flag::FROM_NEOC == 0
@@ -645,13 +651,19 @@ fn call_on_thread<F: Callee>(state: &State<'_>) -> Call {
     })
 }
 
-/// The arguments of a call. The thread that runs the function takes them, or its end takes them back. A canceled task
-/// of tokio would keep them until a thread is free.
-type NotStarted = Arc<Mutex<Option<OwnArguments>>>;
+/// What a call on another thread and the thread that runs it have together.
+struct Shared {
+    /// Whether `neoc` has dropped the call. A function with [`flag::CAN_ASK`] reads it. It changes only while `not_started` is locked.
+    waiting: interface::Waiting,
+    /// The arguments of the call. The thread that runs the function takes them, or the end of the call takes them back. A canceled task
+    /// of tokio would keep them until a thread is free.
+    not_started: Mutex<Option<OwnArguments>>,
+}
 
-/// If the script ends before the function has started, it is not called any more. One that runs already goes on.
+/// If the script ends before the function has started, it is not called any more. One that runs already goes on, and can ask whether
+/// this has been dropped.
 struct CanceledWithCall {
-    not_started: NotStarted,
+    shared: Arc<Shared>,
     task: JoinHandle<Option<Answer<OwnArguments>>>,
 }
 
@@ -663,22 +675,39 @@ impl CanceledWithCall {
         // Dropped when the function has returned.
         thread: impl Send + 'static,
     ) -> Self {
-        let not_started = NotStarted::new(Mutex::new(Some(arguments)));
-        let to_start = not_started.clone();
+        let shared = Arc::new(Shared {
+            waiting: interface::Waiting {
+                is_over: AtomicU32::new(0),
+            },
+            not_started: Mutex::new(Some(arguments)),
+        });
+        let of_thread = shared.clone();
         let task = threads.spawn_blocking(move || {
             // Until the function returns, also if the script has ended before that. A canceled call has it until tokio is done with this
             // task, or a script could make more and more of them.
             let _thread = thread;
-            Some(take(&to_start)?.pass_to(function))
+            let arguments = of_thread.not_started().take()?;
+            Some(arguments.pass_to(function, &of_thread.waiting))
         });
-        Self { not_started, task }
+        Self { shared, task }
     }
 }
 
-fn take(not_started: &NotStarted) -> Option<OwnArguments> {
-    // Nothing panics while it is locked.
-    let mut not_started = not_started.lock().unwrap_or_else(PoisonError::into_inner);
-    not_started.take()
+impl Shared {
+    fn not_started(&self) -> MutexGuard<'_, Option<OwnArguments>> {
+        // Nothing panics while it is locked.
+        self.not_started
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Says that nobody waits any more, and gives back the arguments of a function that has not started. Both in one lock, so that none
+    /// starts after it was said.
+    fn cancel(&self) -> Option<OwnArguments> {
+        let mut not_started = self.not_started();
+        self.waiting.is_over.store(1, Ordering::Release);
+        not_started.take()
+    }
 }
 
 impl Future for CanceledWithCall {
@@ -691,7 +720,8 @@ impl Future for CanceledWithCall {
 
 impl Drop for CanceledWithCall {
     fn drop(&mut self) {
-        drop(take(&self.not_started));
+        // Also after the function has returned, when nobody asks.
+        drop(self.shared.cancel());
     }
 }
 
@@ -743,15 +773,38 @@ impl<O> Arguments<O> {
 
     /// The result can point into these.
     fn returned_by(&self, function: &impl Callee) -> Returned {
-        let mut returned = Returned {
-            kind: kind::NOTHING,
-            payload: Payload { unsigned: 0 },
-            free: None,
-            owner: std::ptr::null_mut::<c_void>(),
-        };
+        let mut returned = nothing();
         // SAFETY: the arguments are of the kinds that the function asks for.
         unsafe { (function.call())(self.payloads.as_ptr(), &mut returned) };
         returned
+    }
+
+    /// As [`Self::returned_by`], for a function with [`flag::CAN_ASK`].
+    ///
+    /// # Safety
+    /// The function must have that flag.
+    unsafe fn returned_by_asking(
+        &self,
+        function: &impl Callee,
+        waiting: &interface::Waiting,
+    ) -> Returned {
+        let mut returned = nothing();
+        // SAFETY: the flag says that this is what `call` is. The rest is as above.
+        unsafe {
+            let call = mem::transmute::<interface::Call, CallThatCanAsk>(function.call());
+            call(waiting, self.payloads.as_ptr(), &mut returned);
+        }
+        returned
+    }
+}
+
+/// What a function gets to fill in.
+fn nothing() -> Returned {
+    Returned {
+        kind: kind::NOTHING,
+        payload: Payload { unsigned: 0 },
+        free: None,
+        owner: std::ptr::null_mut::<c_void>(),
     }
 }
 
@@ -831,10 +884,16 @@ impl OwnArguments {
         })
     }
 
-    /// As [`Arguments::pass_to`].
-    fn pass_to(self, function: &impl Callee) -> Answer<Self> {
+    /// As [`Arguments::pass_to`]. A function with [`flag::CAN_ASK`] gets `waiting` too.
+    fn pass_to(self, function: &impl Callee, waiting: &interface::Waiting) -> Answer<Self> {
+        let returned = if function.flags() & flag::CAN_ASK == 0 {
+            self.arguments.returned_by(function)
+        } else {
+            // SAFETY: it has the flag.
+            unsafe { self.arguments.returned_by_asking(function, waiting) }
+        };
         Answer {
-            returned: self.arguments.returned_by(function),
+            returned,
             _arguments: self,
         }
     }

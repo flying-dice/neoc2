@@ -74,6 +74,7 @@ return table.freeze({
 	yield = yield,
 	grow = grow,
 	grow_each = grow_each,
+	tend = native.tend,
 	run_source = run_source,
 	-- As it is, so that a relative path starts at the file of the script. A function around it would make it start here.
 	create_vm = neoc.create_vm,
