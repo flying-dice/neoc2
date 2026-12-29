@@ -94,6 +94,8 @@ pub struct Binding {
     /// longer recommends. So a file of bindings begins with an attribute that allows them. It has no `use`, which
     /// could bring a trait with a `kind()` of its own, and so another code for an error.
     pub source: String,
+    /// The source for a native module, or why none can have this. `None` if none is planned.
+    pub(crate) native: Option<Result<String, String>>,
 }
 
 impl Binding {

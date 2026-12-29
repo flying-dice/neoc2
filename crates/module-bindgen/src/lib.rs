@@ -26,6 +26,7 @@ mod build;
 mod calls;
 pub mod cargo;
 mod names;
+mod native;
 pub mod plan;
 mod report;
 mod rustc;
@@ -48,31 +49,63 @@ use rustc_resolve::rustdoc;
 
 use calls::Calls;
 use names::{Named, Target};
+pub use native::NativePlan;
 use plan::{Answer, Binding, Item, Loop, Offer, Plan, System, Systems};
 use rustc::Rustc;
 use source::Alternatives;
 
 const LUAU_VM: &str = "luau_vm";
+const NEOC_MODULE: &str = "neoc_module";
 
 /// Plans the module of a compiled crate. The arguments are for rustc, which must find the crate,
 /// `luau_vm`, and those that they use. They also say for which system.
 pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dyn Error>> {
+    plan_for(crate_name, rustc_arguments, false)
+}
+
+/// Plans a native module of a compiled crate, for the system that the arguments say. As [`plan`], and rustc must find
+/// `neoc_module` too.
+pub fn native_plan(
+    crate_name: &str,
+    rustc_arguments: &[String],
+) -> Result<NativePlan, Box<dyn Error>> {
+    plan_for(crate_name, rustc_arguments, true).map(NativePlan::of)
+}
+
+/// With `has_native_module`, each binding also says what a native module gets for it.
+fn plan_for(
+    crate_name: &str,
+    rustc_arguments: &[String],
+    has_native_module: bool,
+) -> Result<Plan, Box<dyn Error>> {
     if !rustc_lexer::is_ident(crate_name) {
         return Err(format!("`{crate_name}` cannot be the name of a crate").into());
     }
     let rustc = Rustc {
         arguments: rustc_arguments,
     };
+    if has_native_module {
+        // Asked on its own, so that the error names what the package lacks.
+        let alone = format!("extern crate r#{NEOC_MODULE};");
+        rustc.analyze(&alone, |_| ()).map_err(|error| {
+            format!("a native module needs the package to use `neoc-module`: {error}")
+        })?;
+    }
     // rustc sorts crates so that each comes after those that it uses, and otherwise as the source names them.
     // So what comes before this crate is all that it uses, which `names::public_items` relies on. The last name
     // is for reasons with `String` in them, and not `alloc::string::String`.
-    let names = FxIndexSet::from_iter([crate_name, LUAU_VM, "std"]);
+    let mut names = FxIndexSet::from_iter([crate_name, LUAU_VM]);
+    names.extend(has_native_module.then_some(NEOC_MODULE));
+    names.insert("std");
     let crates: String = names
         .iter()
         .map(|name| format!("extern crate r#{name};"))
         .collect();
-    let unbuilt = rustc.analyze(&crates, |tcx| find_items(tcx, crate_name))??;
-    let mut built = build::build(&rustc, &crates, unbuilt.calls)?.into_iter();
+    let unbuilt = rustc.analyze(&crates, |tcx| {
+        find_items(tcx, crate_name, has_native_module)
+    })??;
+    let built = build::build(&rustc, &crates, unbuilt.calls, has_native_module)?;
+    let mut built = built.into_iter();
     let systems = Systems::from([unbuilt.system]);
     let items = unbuilt.items.into_iter().map(|item| Item {
         path: item.path,
@@ -172,7 +205,11 @@ fn check_crates(tcx: TyCtxt<'_>) -> Result<(), String> {
     Ok(())
 }
 
-fn find_items(tcx: TyCtxt<'_>, crate_name: &str) -> Result<Unbuilt, String> {
+fn find_items(
+    tcx: TyCtxt<'_>,
+    crate_name: &str,
+    has_native_module: bool,
+) -> Result<Unbuilt, String> {
     check_crates(tcx)?;
     let krate = find_crate(tcx, crate_name)?;
     let public_items = names::public_items(tcx, krate, crate_name);
@@ -182,9 +219,11 @@ fn find_items(tcx: TyCtxt<'_>, crate_name: &str) -> Result<Unbuilt, String> {
         os: target.os.desc_symbol().to_string(),
         arch: target.arch.desc_symbol().to_string(),
     };
+    let neoc_module = has_native_module.then(|| find_crate(tcx, NEOC_MODULE));
     let calls = Calls::new(
         tcx,
         find_crate(tcx, LUAU_VM)?,
+        neoc_module.transpose()?,
         paths_of_types,
         system.clone(),
     )?;

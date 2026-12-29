@@ -192,6 +192,51 @@ fn a_package_with_another_name(world: &mut World, name: String, renamed: String)
     world.write("package/.cargo/config.toml", "[net]\noffline = true\n");
 }
 
+#[given(regex = r"^a package that uses `(\w+)`, `luau-vm` and `neoc-module`$")]
+fn a_package_with_neoc_module(world: &mut World, name: String) {
+    a_package(world, name);
+    let neoc_module = format!("{REPOSITORY}/crates/neoc-module");
+    let dependency = format!("neoc-module = {{ path = {neoc_module:?} }}\n");
+    world.append("package/Cargo.toml", &dependency);
+}
+
+#[given(regex = r"^the package has a folder `(\w+)`$")]
+fn a_folder_in_the_package(world: &mut World, folder: String) {
+    fs::create_dir(world.dir.path().join("package").join(folder)).unwrap();
+}
+
+/// Of a folder of the package.
+fn files_in(world: &World, folder: &str) -> Vec<String> {
+    let files = fs::read_dir(world.dir.path().join("package").join(folder)).unwrap();
+    let names = files.map(|file| file.unwrap().file_name().into_string().unwrap());
+    let mut names: Vec<_> = names.collect();
+    names.sort();
+    names
+}
+
+#[then(regex = r"^it writes `(.+)`, `(.+)` and `(.+)` into `(\w+)`$")]
+fn it_writes(world: &mut World, one: String, two: String, three: String, folder: String) {
+    assert_eq!(world.printed(), "");
+    assert_eq!(files_in(world, &folder), [one, two, three]);
+}
+
+#[then(regex = r"^the folder `(\w+)` is empty$")]
+fn the_folder_is_empty(world: &mut World, folder: String) {
+    assert_eq!(files_in(world, &folder), [""; 0]);
+}
+
+#[then(regex = "^it says on stderr \"(.+)\"$")]
+fn it_says(world: &mut World, text: String) {
+    let stderr = String::from_utf8_lossy(&world.output().stderr);
+    assert!(stderr.contains(&text), "{world:?}");
+}
+
+#[then(regex = "^`(out/.+)` has the line \"(.+)\"$")]
+fn a_file_has_the_line(world: &mut World, file: String, line: String) {
+    let text = fs::read_to_string(world.dir.path().join("package").join(file)).unwrap();
+    assert!(text.lines().any(|other| other == line), "{text}");
+}
+
 /// Of the package that the program runs in. Other dependencies can follow.
 fn manifest_of_uses(members: &[&str], dependencies: &str) -> String {
     let package = manifest("uses");
@@ -501,7 +546,7 @@ fn the_report_has_the_line(world: &mut World, line: String) {
     assert!(report.lines().any(|other| other == line), "{report}");
 }
 
-#[then(regex = "^the (?:report does|types do) not mention \"(.+)\"$")]
+#[then(regex = "^the (?:report does|types do|bindings do) not mention \"(.+)\"$")]
 fn it_does_not_mention(world: &mut World, text: String) {
     let printed = world.printed();
     assert!(!printed.contains(&text), "{printed}");

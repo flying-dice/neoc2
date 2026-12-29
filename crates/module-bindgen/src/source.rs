@@ -13,6 +13,32 @@ pub struct Alternatives {
     pub otherwise: Option<Binding>,
 }
 
+/// What calls the function: `luau-vm` in the program, or `neoc` with a native module.
+#[derive(Clone, Copy)]
+enum Host {
+    Embedded,
+    Native,
+}
+
+impl Host {
+    /// What makes of a borrowed text one that the result can be.
+    fn copy_of_text(self) -> &'static str {
+        match self {
+            Self::Embedded => "::luau_vm::copied",
+            // A result of a native module cannot point into what the function borrows from elsewhere, so it owns it.
+            Self::Native => "::std::borrow::ToOwned::to_owned",
+        }
+    }
+
+    /// The error with a code.
+    fn coded(self) -> &'static str {
+        match self {
+            Self::Embedded => "::luau_vm::Coded",
+            Self::Native => "::neoc_module::Coded",
+        }
+    }
+}
+
 /// A call whose types `luau-vm` takes and gives.
 pub struct Fitting<'a> {
     pub function: DefPathHash,
@@ -27,6 +53,8 @@ pub struct Fitting<'a> {
     /// Whether its caller chooses types.
     pub is_generic: bool,
     pub is_async: bool,
+    /// Whether a native module can have the call too, or why not. `None` if none is planned.
+    pub native: Option<Result<(), String>>,
 }
 
 /// What a function needs memory for. The binding asks for it before the call, so that a script gets an error without it.
@@ -196,21 +224,21 @@ impl Returns {
 
     /// What makes the value of an expression one for `luau-vm`. [`Self::Never`] is only a whole result, for which
     /// `for_plain_result` does not come here.
-    fn converted(&self, value: &str) -> String {
+    fn converted(&self, value: &str, host: Host) -> String {
         match self {
             _ if self.is_as_it_is() => value.to_owned(),
             Self::Optional(inside) => {
-                let converter = inside.converter();
+                let converter = inside.converter(host);
                 format!("::std::option::Option::map({value}, {converter})")
             }
             Self::Pair(both) => {
                 let [one, other] = &**both;
-                let (one, other) = (one.converted("one"), other.converted("other"));
+                let (one, other) = (one.converted("one", host), other.converted("other", host));
                 format!("{{ let (one, other) = {value}; ({one}, {other}) }}")
             }
-            Self::Borrowed(inside) => inside.converted(&format!("{CLONE}({value})")),
+            Self::Borrowed(inside) => inside.converted(&format!("{CLONE}({value})"), host),
             Self::Never | Self::Text | Self::Object(_) | Self::AsItIs(_) => {
-                format!("{}({value})", self.converter())
+                format!("{}({value})", self.converter(host))
             }
         }
     }
@@ -220,19 +248,19 @@ impl Returns {
         format!(
             "::luau_vm::ObjectType::of_iterable::<{}, _, _>({})",
             of.in_source(),
-            self.converter()
+            self.converter(Host::Embedded)
         )
     }
 
     /// The same as a function.
-    fn converter(&self) -> String {
+    fn converter(&self, host: Host) -> String {
         match self {
             Self::Never => "|never| -> () { never }".to_owned(),
-            Self::Text => "::luau_vm::copied".to_owned(),
+            Self::Text => host.copy_of_text().to_owned(),
             Self::Object(of) => format!("::luau_vm::Object::<{of}>::new"),
             Self::Borrowed(inside) if inside.is_as_it_is() => CLONE.to_owned(),
             Self::Borrowed(_) | Self::Optional(_) | Self::Pair(_) | Self::AsItIs(_) => {
-                format!("|result| {}", self.converted("result"))
+                format!("|result| {}", self.converted("result", host))
             }
         }
     }
@@ -265,24 +293,29 @@ impl Fitting<'_> {
     }
 
     fn for_plain_result(&self, parameters: &str, call: &str) -> Alternatives {
-        let returns = &self.result_in_source;
-        let closure = if let Some(result) = returns.as_it_is() {
-            format!("{parameters} -> {result} {{ {call} }}")
-        } else if let Returns::Never = returns {
-            format!("{parameters} -> () {{ {call} }}")
-        } else {
-            format!("{parameters} {}", returns.converted(call))
-        };
+        let [closure, native] =
+            [Host::Embedded, Host::Native].map(|host| self.plain_closure(parameters, call, host));
         let mut passed = self.parameters.iter().map(|(_, passed)| passed);
         let needs_closure = self.is_generic
             || self.result_in_source.has_object()
             || passed.any(|passed| !matches!(passed, Passed::AsItIs(_)));
-        let closure = self.binding(None, closure);
+        let closure = self.binding(None, closure, native.clone());
         if needs_closure {
             return self.alternatives(closure, None);
         }
-        let itself = self.binding(None, format!("::{}", self.path));
+        let itself = self.binding(None, format!("::{}", self.path), native);
         self.alternatives(itself, Some(closure))
+    }
+
+    fn plain_closure(&self, parameters: &str, call: &str, host: Host) -> String {
+        let returns = &self.result_in_source;
+        if let Some(result) = returns.as_it_is() {
+            format!("{parameters} -> {result} {{ {call} }}")
+        } else if let Returns::Never = returns {
+            format!("{parameters} -> () {{ {call} }}")
+        } else {
+            format!("{parameters} {}", returns.converted(call, host))
+        }
     }
 
     fn alternatives(&self, best: Binding, otherwise: Option<Binding>) -> Alternatives {
@@ -296,30 +329,46 @@ impl Fitting<'_> {
     /// Only some errors have a `kind()` that a binding can call and print. The binding names `Result`, so that
     /// rustc refuses it if the path leads to something else, such as a variant that hides the function.
     fn for_fallible_result(&self, parameters: &str, call: &str, code: &str) -> Alternatives {
+        let [[by_kind, by_type], [native_by_kind, native_by_type]] = [Host::Embedded, Host::Native]
+            .map(|host| self.fallible_closures(parameters, call, code, host));
+        let kind = CodeSource::Kind {
+            otherwise: code.to_owned(),
+        };
+        let fixed = CodeSource::Fixed(code.to_owned());
+        let by_type = self.binding(Some(fixed), by_type, native_by_type);
+        let by_kind = self.binding(Some(kind), by_kind, native_by_kind);
+        self.alternatives(by_kind, Some(by_type))
+    }
+
+    /// The closure that takes the code from the error's kind, and the one that takes it from its type.
+    fn fallible_closures(
+        &self,
+        parameters: &str,
+        call: &str,
+        code: &str,
+        host: Host,
+    ) -> [String; 2] {
         let returns = &self.result_in_source;
         let call = if returns.is_as_it_is() {
             call.to_owned()
         } else {
             format!(
                 "::std::result::Result::map({call}, {})",
-                returns.converter()
+                returns.converter(host)
             )
         };
-        let [by_kind, by_type] = [
+        let coded = host.coded();
+        [
             format!(
-                "|mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), {code:?})"
+                "|mut error| {coded}::of_kind(::std::string::ToString::to_string(&error), &error.kind(), {code:?})"
             ),
-            format!("|error| ::luau_vm::Coded::new(&error, {code:?})"),
+            format!("|error| {coded}::new(&error, {code:?})"),
         ]
-        .map(|coded| format!("{parameters} ::std::result::Result::map_err({call}, {coded})"));
-        let kind = CodeSource::Kind {
-            otherwise: code.to_owned(),
-        };
-        let by_type = self.binding(Some(CodeSource::Fixed(code.to_owned())), by_type);
-        self.alternatives(self.binding(Some(kind), by_kind), Some(by_type))
+        .map(|coded| format!("{parameters} ::std::result::Result::map_err({call}, {coded})"))
     }
 
-    fn binding(&self, error: Option<CodeSource>, source: String) -> Binding {
+    /// `native` is the source for a native module, which only counts if one can have the call.
+    fn binding(&self, error: Option<CodeSource>, source: String, native: String) -> Binding {
         let parameters = self.parameters.iter().map(|(parameter, _)| parameter);
         let mut result = self.result.clone();
         // No argument tells the checker what the script chooses here, as in `BTreeMap::new()`. With `any`, the result fits the
@@ -337,6 +386,7 @@ impl Fitting<'_> {
             error,
             is_async: self.is_async,
             source,
+            native: self.native.clone().map(|fits| fits.map(|()| native)),
         }
     }
 }

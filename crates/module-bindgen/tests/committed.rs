@@ -19,7 +19,7 @@ use std::{
     thread,
 };
 
-use module_bindgen::plan::Plan;
+use module_bindgen::{cargo, plan::Plan};
 use serde_json::Value;
 
 use files::check_file;
@@ -96,6 +96,20 @@ fn std_is_up_to_date() {
     check_file(&folder.join("bindings.rs"), &plan.bindings());
     check_file(&folder.join("std.luau"), &plan.luau_types());
     check_file(&folder.join("report.md"), &plan.to_string());
+}
+
+#[test]
+fn orchard_is_up_to_date() {
+    // The crate is the same on every system, so its files are made for the one that runs the test.
+    let package = Path::new(REPOSITORY).join("crates/orchard-native");
+    let arguments = cargo::rustc_arguments(&package).unwrap();
+    let folder = package.join("generated");
+    let plan = module_bindgen::plan("orchard", &arguments).unwrap();
+    check_file(&folder.join("bindings.rs"), &plan.bindings());
+    let native = module_bindgen::native_plan("orchard", &arguments).unwrap();
+    for (name, text) in native.files() {
+        check_file(&folder.join(name), &text);
+    }
 }
 
 /// Those that the toolchain has a std for.
