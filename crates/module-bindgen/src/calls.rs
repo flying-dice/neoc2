@@ -656,7 +656,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         self.parameters_in(own).into_iter().any(|parameter| {
             let chosen = known.type_at(parameter as usize);
             let mut others = self.other_sort(chosen).into_iter();
-            others.any(|other| self.fits_bounds(parameter, other, arguments))
+            others.any(|other| self.fits_bounds(parameter, other))
         })
     }
 
@@ -1383,8 +1383,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
 
     fn needs_order_or_hash(&self, parameter: u32, arguments: GenericArgsRef<'tcx>) -> bool {
         let with = self.calls.without_order;
-        let keep_all = |_| false;
-        let is_needed = self.with_type_for(parameter, with, arguments, keep_all, |call| {
+        let is_needed = self.with_type_for(parameter, with, Some(arguments), |call| {
             let errors = call.ocx.try_evaluate_obligations();
             errors.into_iter().any(|error| {
                 let bound = error.obligation.predicate.as_trait_clause();
@@ -1398,11 +1397,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         is_needed.unwrap_or(true)
     }
 
-    /// Whether the bounds of the function can hold with this type for one type parameter. Another parameter that is a number or a
-    /// text can then be another type, as in `A: PartialOrd<B>`, so rustc is left to find one. A bound that it cannot decide holds.
-    fn fits_bounds(&self, parameter: u32, of: Ty<'tcx>, arguments: GenericArgsRef<'tcx>) -> bool {
-        let is_number_or_text = |known| !self.other_sort(known).is_empty();
-        let fits = self.with_type_for(parameter, of, arguments, is_number_or_text, |call| {
+    /// Whether the bounds of the function can hold with this type for one type parameter. The others can then differ from what was
+    /// chosen, such as a result that depends on this one, so rustc infers them all. A bound that it cannot decide holds.
+    fn fits_bounds(&self, parameter: u32, of: Ty<'tcx>) -> bool {
+        let fits = self.with_type_for(parameter, of, None, |call| {
             let errors = call.ocx.try_evaluate_obligations();
             errors.into_iter().next().is_none()
         });
@@ -1410,30 +1408,28 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         fits.unwrap_or(true)
     }
 
-    /// What `look` finds out about the bounds of the function with this type for one type parameter. Of the others, rustc infers
-    /// those that it does not know yet and those that `is_left_open` says. `None` if rustc gives up.
+    /// What `look` finds out about the bounds of the function with this type for one type parameter. The others are
+    /// as in `known`, and rustc infers what is not known. `None` if it gives up.
     fn with_type_for<T>(
         &self,
         parameter: u32,
         of: Ty<'tcx>,
-        arguments: GenericArgsRef<'tcx>,
-        is_left_open: impl Fn(Ty<'tcx>) -> bool,
+        known: Option<GenericArgsRef<'tcx>>,
         look: impl Fn(&Call<'_, 'tcx>) -> T,
     ) -> Option<T> {
-        let arguments = self.infcx.deeply_resolve_ignoring_regions(arguments);
-        let arguments = self.tcx.erase_and_anonymize_regions(arguments);
+        let known = known.map(|known| {
+            let known = self.infcx.deeply_resolve_ignoring_regions(known);
+            self.tcx.erase_and_anonymize_regions(known)
+        });
         solve(self.tcx, |infcx| {
             let call = Call::new(self.calls, infcx, self.id, self.path);
             let open = infcx.fresh_args_for_item(DUMMY_SP, self.id);
-            let arguments = arguments.iter().zip(open).enumerate();
-            let arguments = arguments.map(|(place, (known, open))| {
+            let arguments = open.iter().enumerate().map(|(place, open)| {
                 if place == parameter as usize {
-                    of.into()
-                } else if known.has_infer() || known.as_type().is_some_and(&is_left_open) {
-                    open
-                } else {
-                    known
+                    return of.into();
                 }
+                let known = known.map(|known| known[place]);
+                known.filter(|known| !known.has_infer()).unwrap_or(open)
             });
             call.register_bounds(self.tcx.mk_args_from_iter(arguments));
             look(&call)

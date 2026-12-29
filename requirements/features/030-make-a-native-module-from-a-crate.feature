@@ -87,6 +87,10 @@ Feature: Make a native module from a crate
       impl Caption for &str { fn caption(self) -> String { self.to_owned() } }
       impl Caption for f32 { fn caption(self) -> String { "a number".to_owned() } }
       pub fn caption<T: Caption>(value: T) -> String { value.caption() }
+      pub trait Inspect { type Found; fn inspect(self) -> Self::Found; }
+      impl Inspect for &str { type Found = bool; fn inspect(self) -> bool { true } }
+      impl Inspect for f64 { type Found = (u32, bool); fn inspect(self) -> (u32, bool) { (1, true) } }
+      pub fn inspect<T: Inspect<Found = R>, R>(value: T) -> R { value.inspect() }
       pub fn parsed<T: std::str::FromStr + std::fmt::Display>(value: T) -> String { value.to_string() }
       """
 
@@ -95,7 +99,7 @@ Feature: Make a native module from a crate
     And the package has a folder `out`
     When I run `module-bindgen --native out shop` in this folder
     Then it writes `native.luau`, `native.md` and `native.rs` into `out`
-    And it says on stderr "functions of `shop` in the native module: 24, not in it: 12."
+    And it says on stderr "functions of `shop` in the native module: 25, not in it: 13."
     And `out/native.rs` has the line "::neoc_module::export!(|| ::neoc_module::Module::new()"
 
   Scenario: The report says why a native module does not have an item
@@ -155,6 +159,8 @@ Feature: Make a native module from a crate
       try(shop.digest, 12)
       try(shop.caption, 12)
       try(shop.caption, "12")
+      try(shop.inspect, 12)
+      try(shop.inspect, "12")
       try(shop.parsed, "0012")
       try(shop.parsed, 12)
       """
@@ -182,6 +188,8 @@ Feature: Make a native module from a crate
       number	1
       string	caption: invalid argument #1 (string expected, got number)
       string	12
+      string	inspect: invalid argument #1 (string expected, got number)
+      boolean	true
       string	parsed: invalid argument #1 (number expected, got string)
       string	12
       """
