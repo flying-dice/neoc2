@@ -152,6 +152,22 @@ pub mod optional_and_lists {
     /// Numbers do not come in a list yet.
     pub fn any_list<T>(_: Vec<T>) {}
 
+    pub fn list_then_one<T>(_: Vec<T>, _: T) {}
+
+    pub fn one_then_list<T>(_: T, _: Vec<T>) {}
+
+    pub fn list_then_borrowed<T>(_: Vec<T>, _: &T) {}
+
+    pub fn borrowed_then_list<T>(_: &T, _: Vec<T>) {}
+
+    pub fn list_then_optional<T>(_: Vec<T>, _: Option<T>) {}
+
+    pub fn optional_then_list<T>(_: Option<T>, _: Vec<T>) {}
+
+    pub fn list_then_other<T, U: PartialOrd>(_: Vec<T>, _: U, _: U) {}
+
+    pub fn other_then_list<T, U: PartialOrd>(_: U, _: U, _: Vec<T>) {}
+
     pub fn any_or<T>(value: Option<T>, otherwise: T) -> T {
         value.unwrap_or(otherwise)
     }
