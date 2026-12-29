@@ -129,7 +129,8 @@ Feature: Open an app at a URL
   Scenario: A request that is too large is refused
     When I run `neocloud dev hello`
     Then `POST /apps/hello/sent` with a body of 9 MiB answers 413
-    And `GET /apps/hello/` with a query of 5 KiB answers 414
+    And `GET /apps/hello/` with a query that makes its URL 4096 bytes long answers 200
+    And `GET /apps/hello/` with a query that makes its URL 4097 bytes long answers 414
 
   Scenario Outline: An app only gets modules that reach nothing else
     Given a file `reach/main.luau` containing:

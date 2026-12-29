@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use flate2::read::GzDecoder;
+use flate2::bufread::GzDecoder;
 use tar::Archive;
 
 /// The file that runs first.
@@ -126,7 +126,7 @@ impl AppFiles {
     /// Unpacks a `.tar.gz`.
     fn read_archive(archive: &[u8]) -> Result<Self, String> {
         // One more byte shows that it is too large.
-        let mut unpacked = GzDecoder::new(archive).take(LARGEST_ARCHIVE + 1);
+        let mut unpacked = Members(GzDecoder::new(archive)).take(LARGEST_ARCHIVE + 1);
         let mut files = Self::default();
         let added = files.add_archive(&mut unpacked);
         if unpacked.limit() == 0 {
@@ -214,6 +214,23 @@ impl AppFiles {
     }
 }
 
+/// What is in all members of a `.gz`, one after the other. Zeros may follow the last one, since some `tar`s pad what they write to a pipe.
+struct Members<'a>(GzDecoder<&'a [u8]>);
+
+impl Read for Members<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        loop {
+            let size = self.0.read(buffer)?;
+            let rest = *self.0.get_ref();
+            // Nothing is read at the end of each member, and an empty one can be before others.
+            if size > 0 || buffer.is_empty() || rest.iter().all(|&byte| byte == 0) {
+                return Ok(size);
+            }
+            self.0 = GzDecoder::new(rest);
+        }
+    }
+}
+
 impl From<BTreeMap<String, Vec<u8>>> for AppFiles {
     /// Of an app that was checked before.
     fn from(contents: BTreeMap<String, Vec<u8>>) -> Self {
@@ -273,7 +290,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use flate2::{Compression, write::GzEncoder};
+    use flate2::{Compression, read, write::GzEncoder};
     use tar::{Builder, EntryType, Header};
 
     use super::*;
@@ -319,6 +336,52 @@ mod tests {
         let archive = pack(&[main]);
         let part = &archive[..archive.len() - 4];
         assert!(AppFiles::read_archive(part).is_err());
+    }
+
+    /// The same as [`pack`], with the tar in gzip members that part at these places.
+    fn pack_in_members(files: &[(&str, EntryType, &[u8])], splits: &[usize]) -> Vec<u8> {
+        let mut tar = Vec::new();
+        io::copy(&mut read::GzDecoder::new(&pack(files)[..]), &mut tar).unwrap();
+        let mut members = GzEncoder::new(Vec::new(), Compression::fast());
+        let mut start = 0;
+        for &end in splits {
+            io::copy(&mut &tar[start..end], &mut members).unwrap();
+            let done = members.finish().unwrap();
+            members = GzEncoder::new(done, Compression::fast());
+            start = end;
+        }
+        io::copy(&mut &tar[start..], &mut members).unwrap();
+        members.finish().unwrap()
+    }
+
+    #[test]
+    fn an_archive_in_several_gzip_members_is_read_to_its_end() {
+        let main = (MAIN, EntryType::Regular, &b"1"[..]);
+        let other = ("a.luau", EntryType::Regular, &b"2"[..]);
+        let expected: [(&str, &[u8]); 2] = [("a.luau", b"2"), (MAIN, b"1")];
+        // Behind the head and the content of `main.luau`. Twice makes an empty member.
+        for splits in [&[1024][..], &[1024, 1024]] {
+            let archive = pack_in_members(&[main, other], splits);
+            let files = AppFiles::read_archive(&archive).unwrap();
+            assert_eq!(files.iter().collect::<Vec<_>>(), expected, "{splits:?}");
+        }
+        let archive = pack_in_members(&[main, other], &[1024]);
+        assert!(AppFiles::read_archive(&archive[..archive.len() - 4]).is_err());
+        // Each member alone is within the limit.
+        let zeros = vec![0; LARGEST_ARCHIVE as usize];
+        let zeros = ("zeros", EntryType::Regular, &zeros[..]);
+        let archive = pack_in_members(&[main, zeros], &[zeros.2.len() / 2]);
+        let files = AppFiles::read_archive(&archive);
+        assert!(files.is_err_and(|problem| problem.contains("64 MiB")));
+    }
+
+    #[test]
+    fn only_zeros_may_follow_an_archive() {
+        let archive = pack(&[(MAIN, EntryType::Regular, b"1")]);
+        let followed_by = |more: &[u8]| AppFiles::read_archive(&[&archive, more].concat());
+        assert!(followed_by(&[0; 10_000]).is_ok());
+        assert!(followed_by(b"pears").is_err());
+        assert!(followed_by(b"\0\0pears").is_err());
     }
 
     #[test]

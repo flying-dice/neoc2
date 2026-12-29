@@ -250,10 +250,10 @@ fn refuses_body(world: &mut World, path: String, size: usize, status: u16) {
     world.check("POST", &path, &head, "", status);
 }
 
-#[then(regex = "^`GET (.+)` with a query of ([0-9]+) KiB answers ([0-9]+)$")]
-fn refuses_query(world: &mut World, path: String, size: usize, status: u16) {
-    let path = format!("{path}?{}", "a".repeat(size << 10));
-    world.check("GET", &path, "", "", status);
+#[then(regex = "^`GET (.+)` with a query that makes its URL ([0-9]+) bytes long answers ([0-9]+)$")]
+fn long_url(world: &mut World, path: String, length: usize, status: u16) {
+    let query = "a".repeat(length - path.len() - "?".len());
+    world.check("GET", &format!("{path}?{query}"), "", "", status);
 }
 
 #[then(regex = "^that answer has the header `(.+)`$")]

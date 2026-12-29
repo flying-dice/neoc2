@@ -95,13 +95,13 @@ async fn answer(State(apps): State<Arc<Apps>>, request: Request) -> Response {
 async fn answer_from_app(apps: &Apps, request: Request) -> Result<Response, Refusal> {
     let not_found = |problem| (StatusCode::NOT_FOUND, problem);
     let (parts, body) = request.into_parts();
-    let query = parts.uri.query();
-    let path = parts.uri.path();
-    if path.len() + query.map_or(0, str::len) > LONGEST_URL {
+    // As it was sent, with the `?`.
+    let target = parts.uri.path_and_query();
+    if target.map_or(0, |target| target.as_str().len()) > LONGEST_URL {
         let problem = format!("the URL has more than {} KiB", LONGEST_URL >> 10);
         return Err((StatusCode::URI_TOO_LONG, problem));
     }
-    let Some(path) = path.strip_prefix(APPS) else {
+    let Some(path) = parts.uri.path().strip_prefix(APPS) else {
         return Err(not_found(format!("apps are at `{APPS}NAME/`")));
     };
     // The path goes to the app as it was sent, so nothing decodes it here.
@@ -114,6 +114,7 @@ async fn answer_from_app(apps: &Apps, request: Request) -> Result<Response, Refu
         (StatusCode::SERVICE_UNAVAILABLE, problem)
     })?;
     let app = app.ok_or_else(no_app)?;
+    let query = parts.uri.query();
     let query = query.map_or_else(String::new, |query| format!("?{query}"));
     if path.is_empty() {
         // Otherwise the relative links of its page would lead out of the app.
