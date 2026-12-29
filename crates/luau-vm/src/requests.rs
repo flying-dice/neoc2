@@ -482,15 +482,8 @@ impl Requests {
         }
     }
 
-    /// The number of the new request, which has what is left of `limit` after `waited`, see [`Number`]. None if its time is later than an `Instant` can be, which is never.
-    fn open(
-        &self,
-        limit: Duration,
-        waited: Duration,
-        root: Coroutine,
-        reference: c_int,
-    ) -> Option<Number> {
-        let mut end = Instant::now().checked_add(limit.saturating_sub(waited))?;
+    /// The number of the new request. It ends at `end`, or later: see [`Number`].
+    fn open(&self, mut end: Instant, root: Coroutine, reference: c_int) -> Number {
         if let Some((_, last)) = self.open.borrow().last_key_value() {
             end = end.max(last.end);
         }
@@ -505,7 +498,7 @@ impl Requests {
             stopped: None,
         };
         self.open.borrow_mut().insert(number, request);
-        Some(number)
+        number
     }
 
     /// Makes a coroutine part of this request, and no longer of the one that it was in.
@@ -661,6 +654,8 @@ unsafe extern "C-unwind" fn spawn_request(l: *mut lua_State) -> c_int {
             lua_settop(l, 1);
             return spawn(l);
         };
+        // Before anything is made here, which can take a collection. That is part of the time too.
+        let end = Instant::now().checked_add(limit.saturating_sub(waited));
         lua_createtable(l, ON_STOPPED_IN_TABLE, 0);
         let coroutine = lua_newthread(l);
         lua_pushvalue(l, -1);
@@ -669,8 +664,12 @@ unsafe extern "C-unwind" fn spawn_request(l: *mut lua_State) -> c_int {
         lua_rawseti(l, -3, ON_STOPPED_IN_TABLE);
         let reference = lua_ref(l, -2);
         lua_xpush(l, coroutine, 1);
-        match limiter.requests.open(limit, waited, coroutine, reference) {
-            Some(number) => limiter.requests.join(coroutine, number),
+        match end {
+            Some(end) => {
+                let number = limiter.requests.open(end, coroutine, reference);
+                limiter.requests.join(coroutine, number);
+            }
+            // Later than an `Instant` can be, which is never.
             None => {
                 lua_unref(l, reference);
             }
