@@ -667,17 +667,31 @@ fn it_finds_nothing(world: &mut World) {
 /// Each mistake begins with `./main.luau(3,1): `, and can have more lines.
 #[then(regex = "^it reports line ([0-9]+), and no other$")]
 fn it_reports_only_the_line(world: &mut World, line: usize) {
+    assert_eq!(reported_lines(world), [line]);
+}
+
+#[then(regex = "^it reports the lines ([0-9, and]+), and no other$")]
+fn it_reports_only_the_lines(world: &mut World, lines: String) {
+    let lines = lines.split([',', ' ']).filter_map(|word| word.parse().ok());
+    assert_eq!(reported_lines(world), lines.collect::<Vec<usize>>());
+}
+
+/// Those of `main.luau` with a mistake, each once. A mistake begins with `./main.luau(3,1): `, and can have more lines.
+fn reported_lines(world: &World) -> Vec<usize> {
     assert_eq!(world.output().status.code(), Some(1), "{world:?}");
     let reported = str::from_utf8(&world.output().stderr).unwrap();
-    let start = format!("./main.luau({line},");
-    let mut lines = reported.lines();
-    let first = lines.next();
-    assert!(
-        first.is_some_and(|first| first.starts_with(&start)),
-        "{reported}"
-    );
-    let mut others = lines.filter(|line| line.starts_with("./"));
-    assert!(others.all(|other| other.starts_with(&start)), "{reported}");
+    assert!(reported.starts_with("./main.luau("), "{reported}");
+    let mistakes = reported.lines().filter(|line| line.starts_with("./"));
+    let lines = mistakes.map(|mistake| {
+        let line = mistake.strip_prefix("./main.luau(").expect(mistake);
+        line.split(',')
+            .next()
+            .and_then(|line| line.parse().ok())
+            .expect(mistake)
+    });
+    let mut lines: Vec<usize> = lines.collect();
+    lines.dedup();
+    lines
 }
 
 #[then("it prints:")]

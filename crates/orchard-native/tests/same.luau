@@ -74,7 +74,7 @@ local calls = {
     function(m) return m.joined({ "ripe", "pears" }) end,
     function(m) return m.joined({}) end,
     function(m) return m.joined({ name = "pear" }) end,
-    function(m) return m.packed({ "\xff", "\0" }) end,
+    function(m) return m.glued({ "\xff", "\0" }) end,
     function(m) return m.labels() end,
     function(m) return m.labels({ "a", "b" }, { "\xff" }) end,
     function(m) return m.labels({}) end,
@@ -82,8 +82,8 @@ local calls = {
     function(m) return m.lines("") end,
     function(m) return m.tail("\xffpears") end,
     function(m) return m.tail("") end,
-    function(m) return m.stamp("é") end,
-    function(m) return m.stamp("") end,
+    function(m) return m.inked("é") end,
+    function(m) return m.inked("") end,
     -- Arguments that the function does not take.
     function(m) return m.greeting(1) end,
     function(m) return m.greeting() end,
@@ -98,9 +98,81 @@ local calls = {
     -- Windows has another signature, so one of these is wrong on each system.
     function(m) return m.store(1) end,
     function(m) return m.store("top") end,
+    -- Objects, with their methods on them and in the table of their type.
+    function(m)
+        local basket = m.Basket.new()
+        basket:put("pear")
+        m.Basket.put(basket, "fig")
+        return basket, basket:count(), m.Basket.count(basket), basket:top(), m.Basket.top(basket)
+    end,
+    function(m)
+        local one, other = m.Basket.new(), m.Basket.new()
+        one:put("pear")
+        other:put("fig")
+        one:add_all(other)
+        m.Basket.add_all(one, other)
+        return one:count(), other:count(), one:top()
+    end,
+    function(m) return m.packed("plum"):count() end,
+    function(m) return m.packed("rotten") end,
+    function(m) return m.stamp() end,
+    function(m) return m.season(3), m.season(3):name(), m.season(9):name(), m.Season.name(m.season(1)) end,
+    -- Two types that give each other.
+    function(m)
+        local seed = m.Seed.new()
+        local tree = seed:sprout()
+        return tree, tree:seed(), tree:seed():generation(), tree:seed():sprout():seed():generation(), pcall(seed.generation, seed)
+    end,
+    -- Rust copies the type, so a function that takes it leaves it to the script.
+    function(m)
+        local ripeness = m.Ripeness.new(3)
+        local days = ripeness:days()
+        ripeness:ripen()
+        return days, m.Ripeness.days(ripeness), ripeness:days()
+    end,
+    -- A clone of what the function only lends.
+    function(m)
+        local tree = m.Seed.new():sprout()
+        local ripeness = tree:ripeness()
+        ripeness:ripen()
+        return ripeness, ripeness:days(), tree:ripeness():days()
+    end,
+    -- A function that takes an object ends its use.
+    function(m)
+        local basket = m.Basket.new()
+        basket:put("pear")
+        local fruits = basket:into_fruits()
+        return fruits, pcall(basket.count, basket)
+    end,
+    function(m)
+        local basket = m.Basket.new()
+        m.Basket.into_fruits(basket)
+        return basket:into_fruits()
+    end,
+    function(m)
+        local basket, other = m.Basket.new(), m.Basket.new()
+        m.Basket.into_fruits(other)
+        return basket:add_all(other)
+    end,
+    -- One object twice in a call that changes it.
+    function(m)
+        local basket = m.Basket.new()
+        return basket:add_all(basket)
+    end,
+    -- Arguments that are no object of the type.
+    function(m) return m.Basket.count(m.Seed.new()) end,
+    function(m) return m.Basket.count("pear") end,
+    function(m) return m.Basket.count() end,
+    function(m) return m.Basket.new():add_all(m.stamp()) end,
+    function(m) return m.Basket.new():put(1) end,
+    function(m) return m.Basket.new().put("pear") end,
 }
 
 local function show(value)
+    -- An object shows as its address, which differs. A 64-bit integer shows as its digits.
+    if type(value) == "userdata" and typeof(value) ~= "u64" and typeof(value) ~= "i64" then
+        return typeof(value)
+    end
     if type(value) ~= "table" then
         return `{typeof(value)} {value}`
     end
@@ -136,10 +208,22 @@ end
 
 -- What only some systems have. Where the bindings have it, both give the same. Elsewhere, a call of the native module says where
 -- it is.
+local function filled(module)
+    local basket = module.Basket.new()
+    basket:put("pear")
+    basket:put("fig")
+    return basket
+end
+
 local of_some = {
     { function(m) return m.drive_of("c:pears") end, "drive_of: scripts only get it on windows" },
     { function(m) return m.graft("pear") end, "graft: scripts only get it on linux and macos" },
     { function(m) return m.pond.frogs() end, "frogs: scripts only get it on linux" },
+    -- Methods of an object, on it and in the table of its type.
+    { function(m) return filled(m):shake() end, "shake: scripts only get it on linux and macos" },
+    { function(m) return m.Basket.shake(filled(m)) end, "shake: scripts only get it on linux and macos" },
+    { function(m) return filled(m):lid() end, "lid: scripts only get it on windows" },
+    { function(m) return m.Basket.lid(filled(m)) end, "lid: scripts only get it on windows" },
 }
 
 local absent = 0
@@ -264,10 +348,36 @@ assert(tostring(native.most_seeds()) == "18446744073709551615")
 assert(select(2, pcall(native.weigh, 0)).code == "rotten")
 assert(select(2, pcall(native.count_trees, "twelve")).code == "invalid_digit")
 
--- What a native module cannot carry is not there, and the bindings have it.
-for _, name in { "halves", "seconds", "ripen" } do
-    assert(bound[name] ~= nil, name)
+local basket = native.Basket.new()
+basket:put("pear")
+assert(typeof(basket) == "Basket" and basket:count() == 1)
+assert(string.find(select(2, pcall(basket.add_all, basket, basket)), "this call uses the Basket already", 1, true))
+assert(table.concat(basket:into_fruits()) == "pear")
+assert(string.find(select(2, pcall(basket.count, basket)), "the Basket is gone, 'into_fruits' took it", 1, true))
+assert(select(2, pcall(native.packed, "rotten")).code == "rotten")
+assert(native.Ripeness.new(3):days() == 3 and native.Seed.new():sprout():seed():generation() == 1)
+
+-- An object of the bindings is no object to the library, and the other way round.
+local ours, theirs = bound.Basket.new(), native.Basket.new()
+local refused = "invalid argument #1 to 'count' (Basket expected, got Basket)"
+for _, call in { { native.Basket.count, ours }, { bound.Basket.count, theirs } } do
+    local ok, error = pcall(call[1], call[2])
+    assert(not ok and string.find(error, refused, 1, true), error)
 end
-for _, name in { "halves", "seconds", "ripen", "Basket" } do
+
+-- An object of the library has its methods only, and no loop.
+assert(ours.new ~= nil and theirs.new == nil)
+ours:put("pear")
+for fruit in ours do
+    assert(fruit == "pear")
+end
+assert(not pcall(function()
+    for _ in theirs do
+    end
+end))
+
+-- What a native module cannot carry is not there, and the bindings have it.
+for _, name in { "halves", "seconds", "ripen", "pick", "worm", "Stock" } do
+    assert(bound[name] ~= nil, name)
     assert(native[name] == nil, name)
 end

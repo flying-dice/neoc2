@@ -13,7 +13,7 @@ use crate::{
 
 /// What the summary of the gaps says for each. `Other` is the last one of the enum, so its place gives the length.
 const NEEDS: [(Needs, &str); Needs::Other as usize + 1] = [
-    (Needs::Objects, "objects"),
+    (Needs::Objects, "what it cannot do with objects"),
     (Needs::SeveralResults, "several results"),
     (
         Needs::OptionalLargeInteger,

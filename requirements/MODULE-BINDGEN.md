@@ -78,7 +78,8 @@ trait `luau_vm::Permissions`, which says which modules they get. [Why it is by m
 
 For users of `neoc`, this writes [a native module](../docs/publish-a-package.md#generate-one-from-a-crate) into a folder that is there, for
 a package that also uses `neoc-module`: `native.rs`, the source of the library, its `native.luau`, and the report `native.md`. A native module
-carries less than bindings do, and the report says why for each item and each signature that it does not have:
+carries less than bindings do, and the report says why for each item and each signature that it does not have. Scripts hold values of the
+crate's types as objects, with their methods, if the type has a public name and each type parameter has a default:
 
     module-bindgen --native generated shop
 
@@ -88,7 +89,7 @@ With `--target`, once for each system, one module is for those systems, such as 
 
 rustc needs the std of each, which `rustup target add` installs. For a system other than the one you run it on, it needs
 no C++ compiler, since nothing is linked. The plans become one, as for std below: `native.rs` has a `#[cfg(..)]` where the
-systems differ, and a name that only some have is on the others a function whose call is an error that says where it is.
+systems differ, and a name that only some have, also a method, is on the others a function whose call is an error that says where it is.
 `native.md` ends with each signature that the bindings have and the module has not, with the reason, after how many there
 are and what they would need.
 

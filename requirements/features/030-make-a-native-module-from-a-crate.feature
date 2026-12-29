@@ -10,6 +10,9 @@ Feature: Make a native module from a crate
   module carries less than bindings do, and the report says for each item why it is not there. Nothing gets the type
   `any` in its place.
 
+  Scripts hold values of the crate's types as objects, as with bindings, if the crate has a public name for the type and each of its
+  type parameters has a default. Their methods are the functions in the table of the type that take such a value first.
+
   Background:
     Given a Rust crate `shop` containing:
       """
@@ -43,7 +46,7 @@ Feature: Make a native module from a crate
     And the package has a folder `out`
     When I run `module-bindgen --native out shop` in this folder
     Then it writes `native.luau`, `native.md` and `native.rs` into `out`
-    And it says on stderr "functions of `shop` in the native module: 6, not in it: 8."
+    And it says on stderr "functions of `shop` in the native module: 8, not in it: 6."
     And `out/native.rs` has the line "::neoc_module::export!(|| ::neoc_module::Module::new()"
 
   Scenario: The report says why a native module does not have an item
@@ -51,9 +54,9 @@ Feature: Make a native module from a crate
     And the package has a folder `out`
     When I run `module-bindgen --native out shop` in this folder
     Then `out/native.md` has the line "- function `shop::label`: offered as `(&str) -> &str`"
-    And `out/native.md` has the line "- struct `shop::Basket`: not available: a native module has no function in it"
-    And `out/native.md` has the line "- associated function `shop::Basket::new`: not available: a native module cannot return `Basket`"
-    And `out/native.md` has the line "- method `shop::Basket::count`: not available: a native module cannot take `&Basket`"
+    And `out/native.md` has the line "- struct `shop::Basket`: a table"
+    And `out/native.md` has the line "- associated function `shop::Basket::new`: offered as `() -> Basket`"
+    And `out/native.md` has the line "- method `shop::Basket::count`: offered as `(&Basket) -> usize`"
     And `out/native.md` has the line "- function `shop::halves`: not available: a native module cannot return `(&str, &str)`"
     And `out/native.md` has the line "- function `shop::seconds`: not available: a native module cannot return `Option<u64>`"
     And `out/native.md` has the line "- function `shop::ripen`: not available: a native module cannot run an `async` function"
@@ -107,6 +110,125 @@ Feature: Make a native module from a crate
     Then it finds nothing
     When I check `main.luau` with Luau's type checker
     Then it reports line 3, and no other
+
+  Scenario: Scripts hold an object of a crate
+    Given a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    And the Luau types of `shop` are in my project
+    And a file `right.luau` containing:
+      """
+      --!strict
+      local shop = require("./package/out/native")
+      local basket: shop.Basket = shop.Basket.new()
+      local count: number = basket:count() + shop.Basket.count(basket)
+      print(count)
+      """
+    And a file `main.luau` containing:
+      """
+      --!strict
+      local shop = require("./package/out/native")
+      local bound = require("@rust/shop")
+      local basket = shop.Basket.new()
+      basket.new()
+      shop.Basket.count(bound.Basket.new())
+      bound.Basket.count(basket)
+      """
+    When I run `module-bindgen --native out shop` in this folder
+    And I check `right.luau` with Luau's type checker
+    Then it finds nothing
+    When I check `main.luau` with Luau's type checker
+    Then it reports the lines 5, 6 and 7, and no other
+    And the package builds with `out/native.rs` as its library
+
+  Scenario: The report says which values a native module cannot hold
+    Given a Rust crate `stall` containing:
+      """
+      mod back {
+          pub struct Crate;
+      }
+      pub fn unpacked() -> back::Crate { back::Crate }
+      pub struct Basket;
+      pub fn pick() -> Option<Basket> { None }
+      pub struct Stamp;
+      pub fn stamp() -> Stamp { Stamp }
+      pub struct Bag<S = u8>(S);
+      impl Bag { pub fn new() -> Self { Bag(0) } }
+      pub fn large_bag() -> Bag<u16> { Bag(0) }
+      pub struct Stock<T>(Vec<T>);
+      impl<T> Stock<T> {
+          pub fn size(&self) -> usize { self.0.len() }
+      }
+      pub fn empty(basket: Basket, limit: Option<u32>) {}
+      pub fn mark(stamp: &Stamp, with: impl ToString) -> String { with.to_string() }
+      """
+    And a package that uses `stall`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out stall` in this folder
+    Then `out/native.md` has the line "- struct `stall::Basket`: not available: a native module has no function in it"
+    And `out/native.md` has the line "- struct `stall::Stamp`: not available: a native module has no function in it, but scripts can hold its values"
+    And `out/native.md` has the line "- function `stall::pick`: not available: a native module cannot return `Option<Basket>`"
+    And `out/native.md` has the line "- associated function `stall::Bag::new`: offered as `() -> Bag`"
+    And `out/native.md` has the line "- function `stall::large_bag`: not available: it gives `Bag<u16>`"
+    And `out/native.md` has the line "- method `stall::Stock::size`: not available: a native module cannot take `&Stock<T>`: what is in it has a type of `luau-vm`, which no library has"
+    And `out/native.md` has the line "- function `stall::unpacked`: not available: a native module cannot return `stall::back::Crate`: the crate has no public name for the type"
+    And `out/native.md` has the line "- function `stall::empty`: not available: a native module cannot take `Basket` for itself beside `Option<u32>`: a wrong value there would destroy the object"
+    And `out/native.md` has the line "- function `stall::mark`: not available: a native module cannot have several signatures with objects"
+    And `out/native.md` has the line "| not in it, for what it cannot do with objects | 6 |"
+    And the package builds with `out/native.rs` as its library
+
+  Scenario: Objects and their methods can differ between systems
+    Given a Rust crate `depot` containing:
+      """
+      mod store {
+          #[cfg(not(windows))]
+          pub struct Crate;
+          #[cfg(windows)]
+          pub struct Pallet;
+      }
+      #[cfg(not(windows))]
+      pub use store::Crate as Load;
+      #[cfg(windows)]
+      pub use store::Pallet as Load;
+      impl Load {
+          pub fn new() -> Self { Self }
+          #[cfg(target_os = "linux")]
+          pub fn lid(&self) -> u32 { 1 }
+      }
+      #[cfg(target_os = "linux")]
+      pub struct Frog;
+      #[cfg(target_os = "linux")]
+      impl Frog {
+          pub fn new() -> Self { Frog }
+          pub fn jumps(&self) -> u32 { 2 }
+      }
+      """
+    And a package that uses `depot`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-msvc depot` in this folder
+    Then `out/native.rs` has the line "    const NAME: &'static str = "Crate";"
+    And `out/native.rs` has the line "    const NAME: &'static str = "Pallet";"
+    And `out/native.rs` has the line "        #[cfg(target_os = "linux")] let methods = methods.add("lid", |a0: &Held<::depot::Load>| -> u32 { ::depot::Load::lid(&a0.0) });"
+    And `out/native.rs` has the line "        #[cfg(target_os = "windows")] let methods = methods.add("lid", |_: &Held<::depot::Load>| ::neoc_module::Refusal("scripts only get it on linux"));"
+    And `out/native.rs` has the line "impl ::neoc_module::ScriptObject for Held<::depot::Frog> {"
+    And the package builds with `out/native.rs` as its library
+
+  Scenario: The library of a crate with the name of its wrapper compiles
+    Given a Rust crate `Held` containing:
+      """
+      pub fn count() -> u32 { 1 }
+      pub struct Basket;
+      impl Basket {
+          pub fn new() -> Self { Basket }
+          pub fn into_count(self) -> u32 { 1 }
+          pub fn is_empty(&self) -> bool { true }
+      }
+      """
+    And a package that uses `Held`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out Held` in this folder
+    Then `out/native.md` has the line "- function `Held::count`: offered as `() -> u32`"
+    And `out/native.md` has the line "- method `Held::Basket::into_count`: offered as `(Basket) -> u32`"
+    And the package builds with `out/native.rs` as its library
 
   Scenario: The standard library of Rust is planned as any other crate
     Given a package that uses `shop`, `luau-vm` and `neoc-module`

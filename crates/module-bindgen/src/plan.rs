@@ -49,7 +49,32 @@ pub(crate) struct Missing {
     pub needs: Needs,
 }
 
-/// What a native module would have to carry for a signature, by its types. The first that holds, in this order.
+/// Why no native module can have a signature.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct NotNative {
+    pub reason: String,
+    /// Whether it is because of what the signature does with an object.
+    pub for_object: bool,
+}
+
+impl NotNative {
+    pub fn new(reason: impl Into<String>) -> Self {
+        Self {
+            reason: reason.into(),
+            for_object: false,
+        }
+    }
+
+    pub fn for_object(reason: impl Into<String>) -> Self {
+        Self {
+            for_object: true,
+            ..Self::new(reason)
+        }
+    }
+}
+
+/// What a native module would have to carry for a signature, by why it does not have it and by its types. The first that
+/// holds, in this order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Needs {
     Async,
@@ -122,7 +147,7 @@ pub struct Binding {
     /// could bring a trait with a `kind()` of its own, and so another code for an error.
     pub source: String,
     /// The source for a native module, or why none can have this. `None` if none is planned.
-    pub(crate) native: Option<Result<String, String>>,
+    pub(crate) native: Option<Result<String, NotNative>>,
 }
 
 impl Binding {
@@ -327,6 +352,23 @@ impl HeldType {
         }
         let items = vec!["::luau_vm::Item"; self.parameters.len()];
         format!("::{path}<{}>", items.join(", "))
+    }
+
+    /// The names in the definitions on these systems, which `typeof` gives, whatever path leads to the type. Each system can
+    /// define it elsewhere, under another name.
+    pub(crate) fn names_in_definitions(&self, on: &Systems) -> BTreeMap<&str, Systems> {
+        let mut names: BTreeMap<_, Systems> = BTreeMap::new();
+        for (definition, systems) in &self.definitions {
+            let path = &definition.path;
+            let name = path.rsplit("::").next().unwrap_or(path);
+            // rustc numbers what has the same name in one place, as in `::{impl#0}::Name#1`.
+            let name = name.split_once('#').map_or(name, |(name, _)| name);
+            let systems: Systems = systems.intersection(on).cloned().collect();
+            if !systems.is_empty() {
+                names.entry(name).or_default().extend(systems);
+            }
+        }
+        names
     }
 
     /// Those of these systems where the path leads to the type.

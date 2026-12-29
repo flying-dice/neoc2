@@ -12,14 +12,14 @@ use std::{
     io::{self, ErrorKind},
     mem::ManuallyDrop,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Output},
     sync::LazyLock,
 };
 
 use libloading::Library;
 use luau_vm::{ErrorCode, Everything, Vm};
 use neoc_disk::{Disk, NativeOrigins, StartDirectory};
-use neoc_module::interface::{ENTRY, Entry, Module, kind};
+use neoc_module::interface::{ENTRY, Entry, Module, kind, v2};
 use tempfile::TempDir;
 
 const TYPES: &str = include_str!("../generated/native.luau");
@@ -41,26 +41,30 @@ static LIBRARY: LazyLock<PathBuf> = LazyLock::new(|| {
     Path::new(target).join(format!("debug/{DLL_PREFIX}orchard_native{DLL_SUFFIX}"))
 });
 
-fn entry() -> Entry {
-    // SAFETY: it is the library of this package, which is never unloaded.
+/// An [`Entry`] or a [`v2::Entry`] of the library, by its name.
+fn entry<T: Copy>(name: &str) -> T {
+    // SAFETY: it is the library of this package, which is never unloaded, and each name is asked for with its type.
     unsafe {
         let library = ManuallyDrop::new(Library::new(&*LIBRARY).unwrap());
-        *library.get::<Entry>(ENTRY).unwrap()
+        *library.get::<T>(name).unwrap()
     }
 }
 
-/// Runs a script that has the bindings as `bound` and the native module as `native`, which it finds on the disk as with `neoc`.
-fn run(script: &str) {
+/// A folder with the native module as a package has it: `orchard/native`, with its types.
+fn folder_with_module() -> TempDir {
     let folder = TempDir::new().unwrap();
     let package = folder.path().join("orchard");
     fs::create_dir(&package).unwrap();
     fs::write(package.join("native.luau"), TYPES).unwrap();
     fs::copy(&*LIBRARY, package.join(format!("native{DLL_SUFFIX}"))).unwrap();
+    folder
+}
+
+/// Runs a script that finds the native module on the disk as with `neoc`, and has the bindings as `@rust/orchard`.
+fn execute(script: &str) {
+    let folder = folder_with_module();
     let file = folder.path().join("main.luau");
-    let script = format!(
-        "local bound = require(\"@rust/orchard\")\nlocal native = require(\"./orchard/native\")\n{script}"
-    );
-    fs::write(&file, &script).unwrap();
+    fs::write(&file, script).unwrap();
 
     let disk = Disk::new(StartDirectory::of_process(), NativeOrigins::default());
     let name = disk.name_of_script(&file).unwrap();
@@ -69,6 +73,47 @@ fn run(script: &str) {
     vm.add_require(disk, &[bindings::MODULE], Everything)
         .unwrap();
     vm.run(&name, script.as_bytes()).unwrap();
+}
+
+/// Runs a script that has the bindings as `bound` and the native module as `native`.
+fn run(script: &str) {
+    execute(&format!(
+        "local bound = require(\"@rust/orchard\")\nlocal native = require(\"./orchard/native\")\n{script}"
+    ));
+}
+
+/// What Luau's type checker says about a script beside the native module.
+fn check_types(script: &str) -> Output {
+    let folder = folder_with_module();
+    fs::write(folder.path().join("main.luau"), script).unwrap();
+    let mut checker = Command::new(env!("CARGO"));
+    checker.args(["run", "--quiet", "--locked", "--package=luau-analyze"]);
+    checker.arg("--manifest-path");
+    checker.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml"));
+    checker.args(["--", "main.luau"]).current_dir(folder.path());
+    checker.output().unwrap()
+}
+
+#[test]
+fn the_types_of_objects_say_what_the_library_does() {
+    let script = include_str!("typed.luau");
+    let output = check_types(script);
+    assert!(output.status.success(), "{output:?}");
+    execute(script);
+}
+
+#[test]
+fn the_checker_refuses_what_an_object_does_not_have() {
+    let output = check_types(include_str!("wrong.luau"));
+    assert!(!output.status.success(), "{output:?}");
+    let printed = [output.stdout, output.stderr].concat();
+    let printed = String::from_utf8(printed).unwrap();
+    let lines = printed
+        .lines()
+        .filter_map(|line| line.strip_prefix("./main.luau(")?.split(',').next());
+    let mut lines: Vec<_> = lines.collect();
+    lines.dedup();
+    assert_eq!(lines, ["4", "5", "6"], "{printed}");
 }
 
 #[test]
@@ -95,6 +140,9 @@ type Functions<T> = BTreeMap<String, T>;
 /// The kinds of the parameters and of the result.
 type Kinds = (Vec<u32>, u32);
 
+/// The values of the parameters and of the result, as the second interface has them.
+type InValues = (Vec<InLibrary>, InLibrary);
+
 /// The types of the parameters and of the result, for each signature.
 type Signatures = Vec<(Vec<String>, String)>;
 
@@ -116,48 +164,161 @@ unsafe fn functions_of(module: &Module, path: &str, all: &mut Functions<Kinds>) 
     }
 }
 
-/// Those of the table at the end of `native.luau`, which has one line for each function. A function with several signatures
-/// has each in parentheses, with `&` between them.
-fn declared() -> Functions<Signatures> {
-    let (_, table) = TYPES.split_once("\nreturn (nil :: any) :: {\n").unwrap();
-    let mut all = Functions::new();
-    let mut path: Vec<String> = Vec::new();
-    for line in table.lines().map(str::trim) {
+/// A value of the second interface, with the name of its type if it is an object.
+#[derive(Debug)]
+struct InLibrary {
+    kind: u32,
+    object: Option<String>,
+}
+
+/// The functions of a table of the second interface, or the methods of a type.
+///
+/// # Safety
+/// The functions must come from `types`' library, from [`entry`].
+unsafe fn described(
+    functions: &[v2::Function],
+    path: &str,
+    types: &[v2::ObjectType],
+    all: &mut Functions<InValues>,
+) {
+    // SAFETY: as above, so the lists are there forever.
+    unsafe {
+        let value = |value: &v2::Value| {
+            let is_object =
+                [kind::OBJECT, kind::OBJECT_TO_CHANGE, kind::OBJECT_TO_TAKE].contains(&value.kind);
+            let object = is_object.then(|| text(&types[value.object as usize].name));
+            InLibrary {
+                kind: value.kind,
+                object,
+            }
+        };
+        for function in functions {
+            let parameters = function.parameters.items().iter().map(value).collect();
+            let name = format!("{path}{}", text(&function.name));
+            all.insert(name, (parameters, value(&function.result)));
+        }
+    }
+}
+
+/// # Safety
+/// The text must come from [`entry`].
+unsafe fn text(text: &neoc_module::interface::Text) -> String {
+    // SAFETY: as above.
+    String::from_utf8(unsafe { text.items() }.to_vec()).unwrap()
+}
+
+/// # Safety
+/// The module must be that of `types`' library, from [`entry`].
+unsafe fn tables_of(
+    module: &v2::Module,
+    path: &str,
+    types: &[v2::ObjectType],
+    all: &mut Functions<InValues>,
+) {
+    // SAFETY: as above.
+    unsafe {
+        described(module.functions.items(), path, types, all);
+        for inner in module.modules.items() {
+            let path = format!("{path}{}.", text(&inner.name));
+            tables_of(inner, &path, types, all);
+        }
+    }
+}
+
+/// What `native.luau` says: the functions of the table at its end, and the methods of each type.
+#[derive(Default)]
+struct Declared {
+    functions: Functions<Signatures>,
+    types: BTreeMap<String, Functions<Signatures>>,
+}
+
+/// A function with several signatures has each in parentheses, with `&` between them.
+fn signatures(of: &str) -> Signatures {
+    let all: Vec<&str> = if of.starts_with("((") {
+        let of = of.strip_prefix('(').and_then(|of| of.strip_suffix(')'));
+        of.expect("it ends with a parenthesis")
+            .split(") & (")
+            .collect()
+    } else {
+        vec![of]
+    };
+    let all = all.iter().map(|signature| {
+        let (parameters, result) = signature.split_once(" -> ").expect(of);
+        let parameters = parameters.trim_start_matches('(').trim_end_matches(')');
+        let parameters = parameters.split(", ").filter(|one| !one.is_empty());
+        let types = parameters.map(|one| one.split_once(": ").map_or(one, |(_, of)| of));
+        (types.map(str::to_owned).collect(), result.to_owned())
+    });
+    all.collect()
+}
+
+/// The lines of a table up to its end, which has one line for each function. A table that has a name of its own is in `named`.
+fn declared_table<'a>(
+    lines: &mut impl Iterator<Item = &'a str>,
+    path: &str,
+    named: &BTreeMap<&str, Functions<Signatures>>,
+    all: &mut Functions<Signatures>,
+) {
+    while let Some(line) = lines.next() {
         if line.starts_with("---") {
             continue;
         }
         if line.starts_with('}') {
-            path.pop();
-            continue;
+            return;
         }
         let (name, of) = line.split_once(": ").expect(line);
         let name = name.trim_start_matches("[\"").trim_end_matches("\"]");
-        path.push(name.to_owned());
-        if of == "{" {
-            continue;
-        }
+        let name = format!("{path}{name}");
         let of = of.trim_end_matches(',');
-        let signatures: Vec<&str> = if of.starts_with("((") {
-            let of = of.strip_prefix('(').and_then(|of| of.strip_suffix(')'));
-            of.expect(line).split(") & (").collect()
+        if of == "{" {
+            declared_table(lines, &format!("{name}."), named, all);
+        } else if let Some(table) = named.get(of) {
+            let inside = table.iter();
+            all.extend(inside.map(|(one, of)| (format!("{name}.{one}"), of.clone())));
         } else {
-            vec![of]
-        };
-        let signatures = signatures.iter().map(|signature| {
-            let (parameters, result) = signature.split_once(" -> ").expect(line);
-            let parameters = parameters.trim_start_matches('(').trim_end_matches(')');
-            let parameters = parameters.split(", ").filter(|one| !one.is_empty());
-            let types = parameters.map(|one| one.split_once(": ").map_or(one, |(_, of)| of));
-            (types.map(str::to_owned).collect(), result.to_owned())
-        });
-        all.insert(path.join("."), signatures.collect());
-        path.pop();
+            all.insert(name, signatures(of));
+        }
     }
-    all
+}
+
+fn declared() -> Declared {
+    // Before it are the types that every such file has.
+    let (_, own) = TYPES.split_once("\ntype item = ").unwrap();
+    let mut lines = own.lines().skip(1).map(str::trim);
+    let mut declared = Declared::default();
+    let mut named = BTreeMap::new();
+    while let Some(line) = lines.next() {
+        if let Some(of) = line.strip_prefix("export type ") {
+            let (name, _) = of.split_once(' ').expect(line);
+            let mut methods = Functions::new();
+            let brand = lines.next().expect(name);
+            assert!(brand.starts_with("[\"@type\"]: "), "{brand}");
+            match lines.next() {
+                Some("__index: {") => {
+                    declared_table(&mut lines, "", &named, &mut methods);
+                    assert_eq!(lines.next(), Some("}))"), "{name}");
+                }
+                end => assert_eq!(end, Some("}))"), "{name}"),
+            }
+            declared.types.insert(name.to_owned(), methods);
+        } else if let Some(table) = line.strip_prefix("type ") {
+            let (name, _) = table.split_once(' ').expect(line);
+            let mut functions = Functions::new();
+            declared_table(&mut lines, "", &named, &mut functions);
+            named.insert(name, functions);
+        } else if line.starts_with("return ") {
+            declared_table(&mut lines, "", &named, &mut declared.functions);
+        }
+    }
+    declared
 }
 
 /// Whether Luau's types say this for a value of this kind.
-fn says(luau: &str, of: u32) -> bool {
+fn says(luau: &str, of: &InLibrary) -> bool {
+    if let Some(object) = &of.object {
+        // No two types of `orchard` have one name, so the file calls each by its own.
+        return luau == object;
+    }
     let kinds: &[u32] = match luau {
         "()" => &[kind::NOTHING],
         "boolean" => &[kind::BOOL],
@@ -182,74 +343,115 @@ fn says(luau: &str, of: u32) -> bool {
         "number?" | "boolean?" | "string?" | "{string}?" => &[kind::DATA],
         _ => &[],
     };
-    kinds.contains(&of)
+    kinds.contains(&of.kind)
 }
 
-/// Whether this kind is that of a place with these types, one for each signature. Where they differ, or one does not have
+/// Whether this value is that of a place with these types, one for each signature. Where they differ, or one does not have
 /// the place, it is plain data.
-fn says_all(types: &[Option<&String>], of: u32) -> bool {
+fn says_all(types: &[Option<&String>], of: &InLibrary) -> bool {
     match types {
         [Some(first), others @ ..] if others.iter().all(|other| *other == Some(*first)) => {
             says(first, of)
         }
-        _ => of == kind::DATA,
+        _ => of.kind == kind::DATA,
     }
 }
 
-/// The functions that `orchard` has on some systems only, and not on this one.
+/// The functions and methods that `orchard` has on some systems only, and not on this one.
 fn absent() -> Vec<&'static str> {
     let of_some = [
         ("drive_of", cfg!(windows)),
         ("graft", cfg!(unix)),
         ("pond.frogs", cfg!(target_os = "linux")),
+        ("Basket.lid", cfg!(windows)),
+        ("Basket:lid", cfg!(windows)),
+        ("Basket.shake", cfg!(unix)),
+        ("Basket:shake", cfg!(unix)),
     ];
     let absent = of_some.into_iter().filter(|(_, is_here)| !is_here);
     absent.map(|(name, _)| name).collect()
 }
 
-#[test]
-fn the_library_has_the_functions_that_native_luau_declares() {
-    let mut in_library = Functions::new();
-    // SAFETY: `export!` keeps the promises of the interface.
-    unsafe { functions_of(&*entry()(), "", &mut in_library) };
-    let declared = declared();
+/// Both have the same functions, with the same types. `of` is what the names are in.
+fn assert_same(declared: &Functions<Signatures>, in_library: &Functions<InValues>, of: &str) {
     let names = |all: Vec<&String>| all.into_iter().cloned().collect::<Vec<_>>();
     assert_eq!(
         names(in_library.keys().collect()),
-        names(declared.keys().collect())
+        names(declared.keys().collect()),
+        "{of}"
     );
-    assert_eq!(declared["same"].len(), 2);
-    // `native.luau` has both signatures of `store`, and each system has one of them.
-    let mut here = declared.clone();
-    let of_this_system = if cfg!(windows) { "string" } else { "number" };
-    let store = here.get_mut("store").unwrap();
-    store.retain(|(parameters, _)| parameters[..] == [of_this_system]);
-    for (name, signatures) in &here {
-        let (kinds, result_kind) = &in_library[name];
+    for (name, signatures) in declared {
+        let (values, result) = &in_library[name];
+        let name = format!("{of}{name}");
         if absent().contains(&name.as_str()) {
-            // It only says where the function is.
-            assert_eq!(
-                (&kinds[..], *result_kind),
-                (&[][..], kind::NOTHING),
-                "{name}"
-            );
+            // It only says where it is. A method still takes its object.
+            assert_eq!(result.kind, kind::NOTHING, "{name}");
+            assert_eq!(values.len(), usize::from(of.ends_with(':')), "{name}");
+            assert!(values.iter().all(|value| value.object.is_some()), "{name}");
             continue;
         }
         let most = signatures.iter().map(|(parameters, _)| parameters.len());
-        assert_eq!(most.max(), Some(kinds.len()), "{name}");
-        for (place, of) in kinds.iter().enumerate() {
+        assert_eq!(most.max(), Some(values.len()), "{name}");
+        for (place, value) in values.iter().enumerate() {
             let types: Vec<_> = signatures
                 .iter()
                 .map(|(parameters, _)| parameters.get(place))
                 .collect();
-            assert!(says_all(&types, *of), "{name} takes {types:?}, not {of}");
+            assert!(
+                says_all(&types, value),
+                "{name} takes {types:?}, not {value:?}"
+            );
         }
         let results: Vec<_> = signatures.iter().map(|(_, result)| Some(result)).collect();
         assert!(
-            says_all(&results, *result_kind),
-            "{name} gives {results:?}, not {result_kind}"
+            says_all(&results, result),
+            "{name} gives {results:?}, not {result:?}"
         );
     }
+}
+
+/// `native.luau` has both signatures of `store`, and each system has one of them.
+fn keep_signature_of_this_system(functions: &mut Functions<Signatures>) {
+    let of_this_system = if cfg!(windows) { "string" } else { "number" };
+    let store = functions.get_mut("store").expect("`orchard` has it");
+    store.retain(|(parameters, _)| parameters[..] == [of_this_system]);
+}
+
+#[test]
+fn the_library_has_the_functions_that_native_luau_declares() {
+    let mut declared = declared();
+    let mut functions = Functions::new();
+    let mut types = BTreeMap::new();
+    let mut in_first_interface = Functions::new();
+    // SAFETY: `export!` keeps the promises of the interface.
+    unsafe {
+        let library = &*entry::<v2::Entry>(v2::ENTRY)();
+        let of_library = library.types.items();
+        tables_of(&library.module, "", of_library, &mut functions);
+        for object in of_library {
+            let mut methods = Functions::new();
+            described(object.methods.items(), "", of_library, &mut methods);
+            types.insert(text(&object.name), methods);
+        }
+        functions_of(&*entry::<Entry>(ENTRY)(), "", &mut in_first_interface);
+    }
+    assert_eq!(declared.functions["same"].len(), 2);
+    keep_signature_of_this_system(&mut declared.functions);
+    assert_same(&declared.functions, &functions, "");
+    let names = |all: Vec<&String>| all.into_iter().cloned().collect::<Vec<_>>();
+    assert_eq!(
+        names(types.keys().collect()),
+        names(declared.types.keys().collect())
+    );
+    for (name, methods) in &declared.types {
+        assert_same(methods, &types[name], &format!("{name}:"));
+    }
+    // The first interface, which has no place for the types of objects, has the same kinds.
+    let kinds = functions.into_iter().map(|(name, (parameters, result))| {
+        let parameters = parameters.iter().map(|value| value.kind).collect();
+        (name, (parameters, result.kind))
+    });
+    assert_eq!(in_first_interface, kinds.collect());
 }
 
 #[derive(Debug)]

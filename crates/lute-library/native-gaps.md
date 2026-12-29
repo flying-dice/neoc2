@@ -3,33 +3,29 @@
 | signatures | count |
 |---|---|
 | of the bindings | 84 |
-| of the native module | 41 |
-| not in it, for objects | 20 |
+| of the native module | 46 |
+| not in it, for what it cannot do with objects | 15 |
 | not in it, for several results | 3 |
 | not in it, for a 64-bit integer in an `Option` | 0 |
 | not in it, for `async` | 20 |
 | not in it, for a value of any type | 0 |
 | not in it, for something else | 0 |
 
-- `lute::Error::CurrentDirectory` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`
-- `lute::Error::ExecutablePath` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`
-- `lute::Error::File` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`
-- `lute::Error::HostName` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`
-- `lute::Error::ProgramOutput` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`
-- `lute::Error::Random` `(getrandom::error::Error) -> lute::Error`: a native module cannot take `getrandom::error::Error`
-- `lute::Error::Reading` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`
-- `lute::Error::Spawning` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`
-- `lute::Error::Stdin` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`
-- `lute::Error::Stdout` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`
-- `lute::Error::SystemInformation` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`
-- `lute::Error::TemporaryDirectory` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`
-- `lute::Error::Waiting` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`
-- `lute::Error::Writing` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`
-- `lute::Error::kind` `(&lute::Error) -> ErrorKind`: a native module cannot take `&lute::Error`
-- `lute::fs::WatchGroup::number` `(&WatchGroup) -> usize`: a native module cannot take `&WatchGroup`
-- `lute::fs::WatchGroup::watch` `(&WatchGroup, &[u8]) -> Watcher, or an error by its kind, else 'error'`: a native module cannot take `&WatchGroup`
-- `lute::fs::Watcher::close` `(&Watcher) -> ()`: a native module cannot take `&Watcher`
-- `lute::fs::Watcher::number` `(&Watcher) -> usize`: a native module cannot take `&Watcher`
+- `lute::Error::CurrentDirectory` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`: the crate has no public name for the type
+- `lute::Error::ExecutablePath` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`: the crate has no public name for the type
+- `lute::Error::File` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`: the crate has no public name for the type
+- `lute::Error::HostName` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`: the crate has no public name for the type
+- `lute::Error::ProgramOutput` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`: the crate has no public name for the type
+- `lute::Error::Random` `(getrandom::error::Error) -> lute::Error`: a native module cannot take `getrandom::error::Error`: the crate has no public name for the type
+- `lute::Error::Reading` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`: the crate has no public name for the type
+- `lute::Error::Spawning` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`: the crate has no public name for the type
+- `lute::Error::Stdin` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`: the crate has no public name for the type
+- `lute::Error::Stdout` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`: the crate has no public name for the type
+- `lute::Error::SystemInformation` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`: the crate has no public name for the type
+- `lute::Error::TemporaryDirectory` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`: the crate has no public name for the type
+- `lute::Error::Waiting` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`: the crate has no public name for the type
+- `lute::Error::Writing` `(std::io::Error) -> lute::Error`: a native module cannot take `std::io::Error`: the crate has no public name for the type
+- `lute::Error::kind` `(&lute::Error) -> ErrorKind`: a native module cannot return `ErrorKind`: the crate has no public name for the type
 - `lute::fs::close` `(usize) -> (), or an error by its kind, else 'error'`: a native module cannot run an `async` function
 - `lute::fs::copy` `(&[u8], &[u8]) -> (), or an error by its kind, else 'error'`: a native module cannot run an `async` function
 - `lute::fs::create_directory` `(&[u8]) -> (), or an error by its kind, else 'error'`: a native module cannot run an `async` function
@@ -39,7 +35,6 @@
 - `lute::fs::link` `(&[u8], &[u8]) -> (), or an error by its kind, else 'error'`: a native module cannot run an `async` function
 - `lute::fs::list_directory` `(&[u8]) -> Vec<Vec<u8>>, or an error by its kind, else 'error'`: a native module cannot run an `async` function
 - `lute::fs::metadata` `(&[u8]) -> ((String, f64), (bool, Vec<String>)), or an error by its kind, else 'error'`: a native module cannot run an `async` function
-- `lute::fs::new_watch_group` `() -> WatchGroup, or an error by its kind, else 'error'`: a native module cannot return `WatchGroup`
 - `lute::fs::read` `(usize) -> Vec<u8>, or an error by its kind, else 'error'`: a native module cannot run an `async` function
 - `lute::fs::remove` `(&[u8]) -> (), or an error by its kind, else 'error'`: a native module cannot run an `async` function
 - `lute::fs::remove_directory` `(&[u8]) -> (), or an error by its kind, else 'error'`: a native module cannot run an `async` function

@@ -2,22 +2,48 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 58 | 10 |
-| associated function | 0 | 1 |
+| all | 83 | 14 |
+| associated function | 3 | 1 |
 | crate | 1 | 0 |
-| function | 53 | 4 |
-| method | 0 | 2 |
+| enum | 1 | 0 |
+| function | 56 | 6 |
+| method | 14 | 1 |
 | module | 4 | 1 |
-| struct | 0 | 2 |
+| struct | 4 | 3 |
+| variant | 0 | 2 |
 
 ## Every public item
 
 - crate `orchard`: a table
-- struct `orchard::Basket`: not available: a native module has no function in it
-- method `orchard::Basket::count`: not available: a native module cannot take `&Basket`
-- associated function `orchard::Basket::new`: not available: a native module cannot return `Basket`
-- method `orchard::Basket::put`: not available: a native module cannot take `&mut Basket`
+- struct `orchard::Basket`: a table, without loops over a value: a native module cannot loop over values
+- method `orchard::Basket::add_all`: offered as `(&mut Basket, &Basket) -> ()`
+- method `orchard::Basket::count`: offered as `(&Basket) -> usize`
+- method `orchard::Basket::into_fruits`: offered as `(Basket) -> Vec<String>`
+- method `orchard::Basket::lid`: offered as `(&Basket) -> usize` (only on windows)
+- associated function `orchard::Basket::new`: offered as `() -> Basket`
+- method `orchard::Basket::put`: offered as `(&mut Basket, &str) -> ()`
+- method `orchard::Basket::shake`: offered as `(&mut Basket) -> usize` (only on linux and macos)
+- method `orchard::Basket::top`: offered as `(&Basket) -> &str`
+- struct `orchard::Ripeness`: a table
+- method `orchard::Ripeness::days`: offered as `(Ripeness) -> u32`
+- associated function `orchard::Ripeness::new`: offered as `(u32) -> Ripeness`
+- method `orchard::Ripeness::ripen`: offered as `(&mut Ripeness) -> ()`
 - struct `orchard::Rotten`: not available: a native module has no function in it
+- enum `orchard::Season`: a table
+- variant `orchard::Season::Autumn`: not available: scripts only get functions
+- variant `orchard::Season::Spring`: not available: scripts only get functions
+- method `orchard::Season::name`: offered as `(&Season) -> &str`
+- struct `orchard::Seed`: a table
+- method `orchard::Seed::generation`: offered as `(&Seed) -> u32`
+- associated function `orchard::Seed::new`: offered as `() -> Seed`
+- method `orchard::Seed::sprout`: offered as `(Seed) -> Tree`
+- struct `orchard::Stamp`: not available: a native module has no function in it, but scripts can hold its values
+- struct `orchard::Stock`: not available: a native module has no function in it
+- associated function `orchard::Stock::empty`: not available: a native module cannot return `Stock<T>`: what is in it has a type of `luau-vm`, which no library has
+- method `orchard::Stock::size`: not available: a native module cannot take `&Stock<T>`: what is in it has a type of `luau-vm`, which no library has
+- struct `orchard::Tree`: a table
+- method `orchard::Tree::ripeness`: offered as `(&Tree) -> &Ripeness`
+- method `orchard::Tree::seed`: offered as `(&Tree) -> Seed`
 - function `orchard::back`: offered as `(Option<isize>) -> Option<isize>`
 - function `orchard::bruise`: offered as `(&str) -> u32`
 - module `orchard::cellar`: a table
@@ -34,10 +60,12 @@
 - function `orchard::end`: offered as `() -> &str`, which a script writes as `["end"]`
 - function `orchard::first_word`: offered as `(&str) -> &str`
 - function `orchard::further`: offered as `(Option<usize>) -> Option<usize>`
+- function `orchard::glued`: offered as `(Vec<&[u8]>) -> Vec<u8>`
 - function `orchard::graft`: offered as `(&str) -> String` (only on linux and macos)
 - function `orchard::greeting`: offered as `(&str) -> String`
 - function `orchard::halves`: not available: a native module cannot return `(&str, &str)`
 - function `orchard::head`: offered as `(&[u8], usize) -> &[u8]`
+- function `orchard::inked`: offered as `(&str) -> Option<Vec<u8>>`
 - function `orchard::is_ripe`: offered as `(u32) -> bool`
 - function `orchard::joined`: offered as `(Vec<&str>) -> String`
 - function `orchard::labels`: offered as `(Option<Vec<&str>>, Option<Vec<&[u8]>>) -> Option<Vec<String>>`
@@ -55,7 +83,8 @@
 - function `orchard::next_u64`: offered as `(u64) -> u64`
 - function `orchard::next_u8`: offered as `(u8) -> u8`
 - function `orchard::next_usize`: offered as `(usize) -> usize`
-- function `orchard::packed`: offered as `(Vec<&[u8]>) -> Vec<u8>`
+- function `orchard::packed`: offered as `(&str) -> Basket, or the error 'rotten'`
+- function `orchard::pick`: not available: a native module cannot return `Option<Basket>`
 - function `orchard::plant`: offered as `(f64) -> u32, or an error by its kind, else 'parse_int_error'` or `(&str) -> u32, or an error by its kind, else 'parse_int_error'`
 - module `orchard::pond`: a table (only on linux)
 - module `orchard::pond`: not available: a native module has no function in it (only on macos and windows)
@@ -65,6 +94,7 @@
 - function `orchard::reversed`: offered as `(&[u8]) -> Vec<u8>`
 - function `orchard::ripen`: not available: a native module cannot run an `async` function
 - function `orchard::same`: offered as `(f64) -> f64` or `(&str) -> &str`
+- function `orchard::season`: offered as `(u8) -> Season`
 - function `orchard::seconds`: not available: a native module cannot return `Option<u64>`
 - function `orchard::shed`: not available: a module or a type has the same path
 - module `orchard::shed`: a table
@@ -72,7 +102,7 @@
 - function `orchard::small`: offered as `(Option<u8>, Option<u16>, Option<i8>, Option<i16>) -> String`
 - function `orchard::smaller`: offered as `(&str, &str) -> &str`
 - function `orchard::sorted_by`: offered as `(Option<f64>, Option<bool>, Option<&str>, Option<&[u8]>) -> String`
-- function `orchard::stamp`: offered as `(&str) -> Option<Vec<u8>>`
+- function `orchard::stamp`: offered as `() -> Stamp`
 - function `orchard::stem`: offered as `(&str) -> Option<&str>`
 - function `orchard::store`: offered as `(u32) -> u32` (only on linux and macos)
 - function `orchard::store`: offered as `(&str) -> String` (only on windows)
@@ -80,23 +110,25 @@
 - function `orchard::variety`: offered as `(&str) -> Option<String>`
 - function `orchard::weigh`: offered as `(f64) -> f64, or the error 'rotten'`
 - function `orchard::words`: offered as `(&str) -> Vec<String>`
+- function `orchard::worm`: not available: a native module cannot return `orchard::soil::Worm`: the crate has no public name for the type
 
 ## Signatures that a native module of `orchard` does not have
 
 | signatures | count |
 |---|---|
-| of the bindings | 63 |
-| of the native module | 57 |
-| not in it, for objects | 3 |
+| of the bindings | 84 |
+| of the native module | 77 |
+| not in it, for what it cannot do with objects | 4 |
 | not in it, for several results | 1 |
 | not in it, for a 64-bit integer in an `Option` | 1 |
 | not in it, for `async` | 1 |
 | not in it, for a value of any type | 0 |
 | not in it, for something else | 0 |
 
-- `orchard::Basket::count` `(&Basket) -> usize`: a native module cannot take `&Basket`
-- `orchard::Basket::new` `() -> Basket`: a native module cannot return `Basket`
-- `orchard::Basket::put` `(&mut Basket, &str) -> ()`: a native module cannot take `&mut Basket`
+- `orchard::Stock::empty` `() -> Stock<T>`: a native module cannot return `Stock<T>`: what is in it has a type of `luau-vm`, which no library has
+- `orchard::Stock::size` `(&Stock<T>) -> usize`: a native module cannot take `&Stock<T>`: what is in it has a type of `luau-vm`, which no library has
 - `orchard::halves` `(&str) -> (&str, &str)`: a native module cannot return `(&str, &str)`
+- `orchard::pick` `(&str) -> Option<Basket>`: a native module cannot return `Option<Basket>`
 - `orchard::ripen` `(u32) -> u32`: a native module cannot run an `async` function
 - `orchard::seconds` `(u32) -> Option<u64>`: a native module cannot return `Option<u64>`
+- `orchard::worm` `() -> orchard::soil::Worm`: a native module cannot return `orchard::soil::Worm`: the crate has no public name for the type

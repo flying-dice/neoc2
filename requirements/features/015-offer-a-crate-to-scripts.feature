@@ -73,6 +73,8 @@ Feature: Offer a crate to scripts
       pub fn close_with_reason<T, R: AsRef<str>>(_: T, reason: R) -> String { reason.as_ref().to_owned() }
       pub fn total<T>(of: Vec<T>) -> usize { of.len() }
       pub fn is_same<T: PartialEq>(one: Vec<T>, other: Vec<T>) -> bool { one == other }
+      pub fn contains<T: PartialEq>(one: T, all: Vec<T>) -> bool { all.contains(&one) }
+      pub fn holds<T: PartialEq>(all: Vec<T>, one: T) -> bool { all.contains(&one) }
       impl<'a> IntoIterator for &'a Basket {
           type Item = &'a String;
           type IntoIter = std::slice::Iter<'a, String>;
@@ -345,6 +347,21 @@ Feature: Offer a crate to scripts
       true	true	false
       """
 
+  Scenario: The place of a `Vec` among the arguments does not matter
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local stock = shop.Stock.new()
+      stock:put(5, "five")
+      print(shop.contains("pears", { "pears" }), shop.contains(5, stock:names()), shop.contains(6, stock:names()))
+      print(shop.holds({ "pears" }, "pears"), shop.holds(stock:names(), 5), shop.holds(stock:names(), 6))
+      """
+    Then it prints:
+      """
+      true	true	false
+      true	true	false
+      """
+
   Scenario: A `Vec` that such a function has taken is gone
     When the package runs a script `main.luau` containing:
       """
@@ -393,5 +410,5 @@ Feature: Offer a crate to scripts
       """
     Then it prints:
       """
-      Basket Coin Queue Stock close close_with_reason full_shelf is_open is_same label put_if_room row sales total	nil
+      Basket Coin Queue Stock close close_with_reason contains full_shelf holds is_open is_same label put_if_room row sales total	nil
       """

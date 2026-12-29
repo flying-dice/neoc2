@@ -201,6 +201,11 @@ module-bindgen --native . shop
 It writes `native.rs`, `native.luau`, which is then where a release needs it, and the report `native.md`. Commit the three. After an update of the
 crate, run it again. The diff then shows each function that has come, changed or been lost, and `native.md` says why one is not there.
 
+Scripts hold values of the crate's types as [objects](#objects), if the crate has a public name for the type and each of its type
+parameters has a default. Their methods are the functions in the table of the type that take such a value first, so `shop.Basket.count(basket)` and
+`basket:count()` are the same. Once one function takes or returns an object, the module needs a `neoc` that knows objects: an older one refuses
+the whole module, also its other functions.
+
 Without `--target`, the files are for the system on which the command ran, and a crate can offer other functions on others.
 
 #### One package for several systems
@@ -213,7 +218,7 @@ module-bindgen --native . --target x86_64-unknown-linux-gnu --target aarch64-app
 ```
 
 One `native.rs` and one `native.luau` are for all of them, and the documentation in the latter says which system has what.
-`native.rs` has a `#[cfg(..)]` where they differ. A function that only some have is on the others too, and a call there is
+`native.rs` has a `#[cfg(..)]` where they differ. A function or a method that only some have is on the others too, and a call there is
 an error such as "frost: scripts only get it on linux". The command tells systems apart by their system and processor, so
 it takes only one of two that differ in the C library.
 

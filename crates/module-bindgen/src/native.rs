@@ -5,8 +5,9 @@ use std::{collections::BTreeSet, error::Error};
 
 use crate::{
     build::native_bindings,
-    plan::{Answer, Binding, Item, Loop, LuauType, Missing, Needs, Offer, Plan},
+    plan::{Answer, Binding, Item, Loop, LuauType, Missing, Needs, NotNative, Offer, Plan},
     rustc::Rustc,
+    source::Host,
 };
 
 /// What rustc calls the items that are functions, also if scripts cannot have them.
@@ -56,7 +57,10 @@ impl NativePlan {
     pub fn files(&self) -> [(&'static str, String); 3] {
         [
             ("native.rs", self.plan.native_source()),
-            ("native.luau", self.plan.luau_types()),
+            (
+                "native.luau",
+                self.plan.types_for(Host::native(&self.plan.crate_name)),
+            ),
             (Self::REPORT, format!("{}\n{}", self.plan, self.gaps())),
         ]
     }
@@ -94,8 +98,8 @@ fn native_answer(answer: &Answer) -> Answer {
         Answer::Offered(Offer::Function(bindings)) => {
             let offered = native_bindings(bindings);
             if offered.is_empty() {
-                let reason = bindings.iter().find_map(reason_against);
-                Answer::NotAvailable(reason.expect("a function has bindings"))
+                let against = bindings.iter().find_map(obstacle);
+                Answer::NotAvailable(against.expect("a function has bindings").reason.clone())
             } else {
                 Answer::Offered(Offer::Function(offered))
             }
@@ -109,10 +113,10 @@ fn native_answer(answer: &Answer) -> Answer {
 }
 
 /// Why a native module cannot have this binding, if it cannot.
-fn reason_against(binding: &Binding) -> Option<String> {
+fn obstacle(binding: &Binding) -> Option<&NotNative> {
     let source = binding.native.as_ref();
     let source = source.expect("a native plan is made from one with these sources");
-    source.as_ref().err().cloned()
+    source.as_ref().err()
 }
 
 /// The signatures that the bindings have and a native module does not, also if it has none of the function.
@@ -121,16 +125,17 @@ fn missing(answer: &Answer) -> Vec<Missing> {
         return Vec::new();
     };
     let missing = bindings.iter().filter_map(|binding| {
+        let against = obstacle(binding)?;
         Some(Missing {
             signature: binding.to_string(),
-            reason: reason_against(binding)?,
-            needs: needs(binding),
+            reason: against.reason.clone(),
+            needs: needs(binding, against),
         })
     });
     missing.collect()
 }
 
-fn needs(binding: &Binding) -> Needs {
+fn needs(binding: &Binding, against: &NotNative) -> Needs {
     let is_large = |of: &LuauType| matches!(of, LuauType::U64 | LuauType::I64);
     let has_several = match &binding.result.luau {
         LuauType::Optional(inside) => matches!(**inside, LuauType::Several(_)),
@@ -138,7 +143,7 @@ fn needs(binding: &Binding) -> Needs {
     };
     if binding.is_async {
         Needs::Async
-    } else if binding.types().any(|of| !of.luau.held().is_empty()) {
+    } else if against.for_object {
         Needs::Objects
     } else if has_several {
         Needs::SeveralResults
@@ -164,9 +169,19 @@ fn leave_out_empty_tables(plan: &mut Plan) {
     };
     let items = plan.items.iter().enumerate();
     let empty = items.filter(|(_, item)| is_empty_table(item));
-    let empty: Vec<_> = empty.map(|(place, _)| place).collect();
-    for place in empty {
-        let reason = "a native module has no function in it".to_owned();
+    let held_types = plan.held_types();
+    let empty = empty.map(|(place, item)| {
+        // The name is not there, but a function outside can take or give the values.
+        let is_held = held_types.keys().any(|of| of.path == item.path);
+        let reason = if is_held {
+            "a native module has no function in it, but scripts can hold its values"
+        } else {
+            "a native module has no function in it"
+        };
+        (place, reason.to_owned())
+    });
+    let empty: Vec<_> = empty.collect();
+    for (place, reason) in empty {
         plan.items[place].answer = Answer::NotAvailable(reason);
     }
 }

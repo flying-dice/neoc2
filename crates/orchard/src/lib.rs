@@ -171,6 +171,169 @@ impl Basket {
     pub fn count(&self) -> usize {
         self.0.len()
     }
+
+    /// Puts in what the other basket has.
+    pub fn add_all(&mut self, other: &Basket) {
+        self.0.extend_from_slice(&other.0);
+    }
+
+    /// A part of the basket, so Rust borrows it.
+    pub fn top(&self) -> &str {
+        self.0.last().map_or("", String::as_str)
+    }
+
+    /// Only Linux and macOS have this.
+    #[cfg(unix)]
+    pub fn shake(&mut self) -> usize {
+        std::mem::take(&mut self.0).len()
+    }
+
+    /// Only Windows has this.
+    #[cfg(windows)]
+    pub fn lid(&self) -> usize {
+        self.0.len() / 2
+    }
+
+    /// Takes the basket.
+    pub fn into_fruits(self) -> Vec<String> {
+        self.0
+    }
+}
+
+/// Rust can loop over a basket, and scripts only over one of the bindings.
+impl<'a> IntoIterator for &'a Basket {
+    type Item = &'a str;
+    type IntoIter = std::iter::Map<std::slice::Iter<'a, String>, fn(&String) -> &str>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter().map(String::as_str)
+    }
+}
+
+/// A basket with one fruit, or an error for a rotten one.
+pub fn packed(fruit: &str) -> Result<Basket, Rotten> {
+    if fruit == "rotten" {
+        return Err(Rotten);
+    }
+    let mut basket = Basket::new();
+    basket.put(fruit);
+    Ok(basket)
+}
+
+/// Gives a [`Tree`], which gives a seed again.
+pub struct Seed(u32);
+
+impl Seed {
+    pub fn new() -> Self {
+        Self(0)
+    }
+
+    pub fn generation(&self) -> u32 {
+        self.0
+    }
+
+    pub fn sprout(self) -> Tree {
+        Tree {
+            generation: self.0 + 1,
+            ripeness: Ripeness::new(0),
+        }
+    }
+}
+
+impl Default for Seed {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+pub struct Tree {
+    generation: u32,
+    ripeness: Ripeness,
+}
+
+impl Tree {
+    pub fn seed(&self) -> Seed {
+        Seed(self.generation)
+    }
+
+    /// Of a type that Rust copies, so the script gets a copy.
+    pub fn ripeness(&self) -> &Ripeness {
+        &self.ripeness
+    }
+}
+
+/// Rust copies it, so a function that takes it leaves it to the script.
+#[derive(Clone, Copy)]
+pub struct Ripeness(u32);
+
+impl Ripeness {
+    pub fn new(days: u32) -> Self {
+        Self(days)
+    }
+
+    pub fn days(self) -> u32 {
+        self.0
+    }
+
+    pub fn ripen(&mut self) {
+        self.0 = self.0.saturating_add(1);
+    }
+}
+
+/// An object without functions.
+pub struct Stamp;
+
+pub fn stamp() -> Stamp {
+    Stamp
+}
+
+pub enum Season {
+    Spring,
+    Autumn,
+}
+
+impl Season {
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Spring => "spring",
+            Self::Autumn => "autumn",
+        }
+    }
+}
+
+pub fn season(month: u8) -> Season {
+    if month < 7 {
+        Season::Spring
+    } else {
+        Season::Autumn
+    }
+}
+
+/// An object that can be missing.
+pub fn pick(fruit: &str) -> Option<Basket> {
+    packed(fruit).ok()
+}
+
+/// A type with a type parameter.
+pub struct Stock<T>(Vec<T>);
+
+impl<T> Stock<T> {
+    pub fn empty() -> Self {
+        Self(Vec::new())
+    }
+
+    pub fn size(&self) -> usize {
+        self.0.len()
+    }
+}
+
+mod soil {
+    pub struct Worm;
+}
+
+/// Of a type that the crate has no public name for.
+pub fn worm() -> soil::Worm {
+    soil::Worm
 }
 
 /// The script chooses the type, so there are two signatures.
@@ -242,7 +405,7 @@ pub fn back(offset: Option<isize>) -> Option<isize> {
     offset.map(|offset| offset.saturating_sub(1))
 }
 
-pub fn packed(parts: Vec<&[u8]>) -> Vec<u8> {
+pub fn glued(parts: Vec<&[u8]>) -> Vec<u8> {
     parts.concat()
 }
 
@@ -260,7 +423,7 @@ pub fn tail(bytes: &[u8]) -> Option<&[u8]> {
     bytes.split_first().map(|(_, tail)| tail)
 }
 
-pub fn stamp(text: &str) -> Option<Vec<u8>> {
+pub fn inked(text: &str) -> Option<Vec<u8>> {
     (!text.is_empty()).then(|| text.as_bytes().to_vec())
 }
 

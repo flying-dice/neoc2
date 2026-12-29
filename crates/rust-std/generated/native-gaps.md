@@ -3,504 +3,240 @@
 | signatures | count |
 |---|---|
 | of the bindings | 1906 |
-| of the native module | 1051 |
-| not in it, for objects | 661 |
-| not in it, for several results | 161 |
+| of the native module | 1391 |
+| not in it, for what it cannot do with objects | 287 |
+| not in it, for several results | 170 |
 | not in it, for a 64-bit integer in an `Option` | 31 |
 | not in it, for `async` | 0 |
-| not in it, for a value of any type | 2 |
+| not in it, for a value of any type | 27 |
 | not in it, for something else | 0 |
 
-- `std::alloc::Layout::align` `(&Layout) -> usize`: a native module cannot take `&Layout`
-- `std::alloc::Layout::align_to` `(&Layout, usize) -> Layout, or the error 'layout_error'`: a native module cannot take `&Layout`
-- `std::alloc::Layout::extend` `(&Layout, Layout) -> (Layout, usize), or the error 'layout_error'`: a native module cannot take `&Layout`
-- `std::alloc::Layout::extend_packed` `(&Layout, Layout) -> Layout, or the error 'layout_error'`: a native module cannot take `&Layout`
-- `std::alloc::Layout::for_value` `(&str) -> Layout`: a native module cannot return `Layout`
-- `std::alloc::Layout::from_size_align` `(usize, usize) -> Layout, or the error 'layout_error'`: a native module cannot return `Layout`
-- `std::alloc::Layout::pad_to_align` `(&Layout) -> Layout`: a native module cannot take `&Layout`
-- `std::alloc::Layout::repeat` `(&Layout, usize) -> (Layout, usize), or the error 'layout_error'`: a native module cannot take `&Layout`
-- `std::alloc::Layout::repeat_packed` `(&Layout, usize) -> Layout, or the error 'layout_error'`: a native module cannot take `&Layout`
-- `std::alloc::Layout::size` `(&Layout) -> usize`: a native module cannot take `&Layout`
-- `std::arch::x86_64::__cpuid` `(u32) -> CpuidResult`: a native module cannot return `CpuidResult` (only on x86_64)
-- `std::arch::x86_64::__cpuid_count` `(u32, u32) -> CpuidResult`: a native module cannot return `CpuidResult` (only on x86_64)
+- `std::alloc::Layout::extend` `(&Layout, Layout) -> (Layout, usize), or the error 'layout_error'`: a native module cannot return `(Layout, usize)`
+- `std::alloc::Layout::repeat` `(&Layout, usize) -> (Layout, usize), or the error 'layout_error'`: a native module cannot return `(Layout, usize)`
 - `std::arch::x86_64::__get_cpuid_max` `(u32) -> (u32, u32)`: a native module cannot return `(u32, u32)` (only on x86_64)
-- `std::ascii::escape_default` `(u8) -> std::ascii::EscapeDefault`: a native module cannot return `std::ascii::EscapeDefault`
-- `std::backtrace::Backtrace::capture` `() -> Backtrace`: a native module cannot return `Backtrace`
-- `std::backtrace::Backtrace::disabled` `() -> Backtrace`: a native module cannot return `Backtrace`
-- `std::backtrace::Backtrace::force_capture` `() -> Backtrace`: a native module cannot return `Backtrace`
-- `std::backtrace::Backtrace::status` `(&Backtrace) -> BacktraceStatus`: a native module cannot take `&Backtrace`
-- `std::boxed::Box::allocator` `(&Box<T>) -> &std::alloc::Global`: a native module cannot take `&Box<T>`
-- `std::boxed::Box::into_non_null` `(Box<T>) -> NonNull<T>`: a native module cannot take `Box<T>`
-- `std::boxed::Box::into_non_null_with_allocator` `(Box<T>) -> (NonNull<T>, std::alloc::Global)`: a native module cannot take `Box<T>`
+- `std::boxed::Box::allocator` `(&Box<T>) -> &std::alloc::Global`: a native module cannot take `&Box<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::boxed::Box::into_non_null` `(Box<T>) -> NonNull<T>`: a native module cannot take `Box<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::boxed::Box::into_non_null_with_allocator` `(Box<T>) -> (NonNull<T>, std::alloc::Global)`: a native module cannot take `Box<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::boxed::Box::new` `(T) -> Box<T>`: a native module cannot take `T`
 - `std::boxed::Box::new_in` `(T, std::alloc::Global) -> Box<T>`: a native module cannot take `T`
-- `std::cell::Cell::into_inner` `(Cell<T>) -> T`: a native module cannot take `Cell<T>`
+- `std::cell::Cell::into_inner` `(Cell<T>) -> T`: a native module cannot take `Cell<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::cell::Cell::new` `(T) -> Cell<T>`: a native module cannot take `T`
-- `std::cell::Cell::replace` `(&Cell<T>, T) -> T`: a native module cannot take `&Cell<T>`
-- `std::cell::Cell::set` `(&Cell<T>, T) -> ()`: a native module cannot take `&Cell<T>`
-- `std::cell::Cell::swap` `(&Cell<T>, &Cell<T>) -> ()`: a native module cannot take `&Cell<T>`
-- `std::cell::LazyCell::force` `(&LazyCell<T, fn() -> Item>) -> &T`: a native module cannot take `&LazyCell<T, fn() -> Item>`
-- `std::cell::LazyCell::get` `(&LazyCell<T, fn() -> Item>) -> Option<&T>`: a native module cannot take `&LazyCell<T, fn() -> Item>`
-- `std::cell::OnceCell::get` `(&OnceCell<T>) -> Option<&T>`: a native module cannot take `&OnceCell<T>`
-- `std::cell::OnceCell::into_inner` `(OnceCell<T>) -> Option<T>`: a native module cannot take `OnceCell<T>`
-- `std::cell::OnceCell::new` `() -> OnceCell<T>`: a native module cannot return `OnceCell<T>`
-- `std::cell::OnceCell::take` `(&mut OnceCell<T>) -> Option<T>`: a native module cannot take `&mut OnceCell<T>`
-- `std::cell::RefCell::into_inner` `(RefCell<T>) -> T`: a native module cannot take `RefCell<T>`
+- `std::cell::Cell::replace` `(&Cell<T>, T) -> T`: a native module cannot take `&Cell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::Cell::set` `(&Cell<T>, T) -> ()`: a native module cannot take `&Cell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::Cell::swap` `(&Cell<T>, &Cell<T>) -> ()`: a native module cannot take `&Cell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::LazyCell::force` `(&LazyCell<T, fn() -> Item>) -> &T`: a native module cannot take `&LazyCell<T, fn() -> Item>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::LazyCell::get` `(&LazyCell<T, fn() -> Item>) -> Option<&T>`: a native module cannot take `&LazyCell<T, fn() -> Item>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::OnceCell::get` `(&OnceCell<T>) -> Option<&T>`: a native module cannot take `&OnceCell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::OnceCell::into_inner` `(OnceCell<T>) -> Option<T>`: a native module cannot take `OnceCell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::OnceCell::new` `() -> OnceCell<T>`: a native module cannot return `OnceCell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::OnceCell::take` `(&mut OnceCell<T>) -> Option<T>`: a native module cannot take `&mut OnceCell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::RefCell::into_inner` `(RefCell<T>) -> T`: a native module cannot take `RefCell<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::cell::RefCell::new` `(T) -> RefCell<T>`: a native module cannot take `T`
-- `std::cell::RefCell::replace` `(&RefCell<T>, T) -> T`: a native module cannot take `&RefCell<T>`
-- `std::cell::RefCell::swap` `(&RefCell<T>, &RefCell<T>) -> ()`: a native module cannot take `&RefCell<T>`
-- `std::cell::UnsafeCell::into_inner` `(UnsafeCell<T>) -> T`: a native module cannot take `UnsafeCell<T>`
+- `std::cell::RefCell::replace` `(&RefCell<T>, T) -> T`: a native module cannot take `&RefCell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::RefCell::swap` `(&RefCell<T>, &RefCell<T>) -> ()`: a native module cannot take `&RefCell<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::cell::UnsafeCell::into_inner` `(UnsafeCell<T>) -> T`: a native module cannot take `UnsafeCell<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::cell::UnsafeCell::new` `(T) -> UnsafeCell<T>`: a native module cannot take `T`
-- `std::char::DecodeUtf16Error::unpaired_surrogate` `(&DecodeUtf16Error) -> u16`: a native module cannot take `&DecodeUtf16Error`
-- `std::cmp::Ordering::is_eq` `(std::cmp::Ordering) -> bool`: a native module cannot take `std::cmp::Ordering`
-- `std::cmp::Ordering::is_ge` `(std::cmp::Ordering) -> bool`: a native module cannot take `std::cmp::Ordering`
-- `std::cmp::Ordering::is_gt` `(std::cmp::Ordering) -> bool`: a native module cannot take `std::cmp::Ordering`
-- `std::cmp::Ordering::is_le` `(std::cmp::Ordering) -> bool`: a native module cannot take `std::cmp::Ordering`
-- `std::cmp::Ordering::is_lt` `(std::cmp::Ordering) -> bool`: a native module cannot take `std::cmp::Ordering`
-- `std::cmp::Ordering::is_ne` `(std::cmp::Ordering) -> bool`: a native module cannot take `std::cmp::Ordering`
-- `std::cmp::Ordering::reverse` `(std::cmp::Ordering) -> std::cmp::Ordering`: a native module cannot take `std::cmp::Ordering`
-- `std::cmp::Ordering::then` `(std::cmp::Ordering, std::cmp::Ordering) -> std::cmp::Ordering`: a native module cannot take `std::cmp::Ordering`
-- `std::collections::BTreeMap::append` `(&mut BTreeMap<K, V>, &mut BTreeMap<K, V>) -> ()`: a native module cannot take `&mut BTreeMap<K, V>`
-- `std::collections::BTreeMap::clear` `(&mut BTreeMap<K, V>) -> ()`: a native module cannot take `&mut BTreeMap<K, V>`
-- `std::collections::BTreeMap::contains_key` `(&BTreeMap<K, V>, &Q) -> bool`: a native module cannot take `&BTreeMap<K, V>`
-- `std::collections::BTreeMap::first_key_value` `(&BTreeMap<K, V>) -> Option<(&K, &V)>`: a native module cannot take `&BTreeMap<K, V>`
-- `std::collections::BTreeMap::get` `(&BTreeMap<K, V>, &Q) -> Option<&V>`: a native module cannot take `&BTreeMap<K, V>`
-- `std::collections::BTreeMap::get_key_value` `(&BTreeMap<K, V>, &Q) -> Option<(&K, &V)>`: a native module cannot take `&BTreeMap<K, V>`
-- `std::collections::BTreeMap::insert` `(&mut BTreeMap<K, V>, K, V) -> Option<V>`: a native module cannot take `&mut BTreeMap<K, V>`
-- `std::collections::BTreeMap::into_keys` `(BTreeMap<K, V>) -> std::collections::btree_map::IntoKeys<K, V>`: a native module cannot take `BTreeMap<K, V>`
-- `std::collections::BTreeMap::into_values` `(BTreeMap<K, V>) -> std::collections::btree_map::IntoValues<K, V>`: a native module cannot take `BTreeMap<K, V>`
-- `std::collections::BTreeMap::is_empty` `(&BTreeMap<K, V>) -> bool`: a native module cannot take `&BTreeMap<K, V>`
-- `std::collections::BTreeMap::last_key_value` `(&BTreeMap<K, V>) -> Option<(&K, &V)>`: a native module cannot take `&BTreeMap<K, V>`
-- `std::collections::BTreeMap::len` `(&BTreeMap<K, V>) -> usize`: a native module cannot take `&BTreeMap<K, V>`
-- `std::collections::BTreeMap::new` `() -> BTreeMap<K, V>`: a native module cannot return `BTreeMap<K, V>`
-- `std::collections::BTreeMap::pop_first` `(&mut BTreeMap<K, V>) -> Option<(K, V)>`: a native module cannot take `&mut BTreeMap<K, V>`
-- `std::collections::BTreeMap::pop_last` `(&mut BTreeMap<K, V>) -> Option<(K, V)>`: a native module cannot take `&mut BTreeMap<K, V>`
-- `std::collections::BTreeMap::remove` `(&mut BTreeMap<K, V>, &Q) -> Option<V>`: a native module cannot take `&mut BTreeMap<K, V>`
-- `std::collections::BTreeMap::remove_entry` `(&mut BTreeMap<K, V>, &Q) -> Option<(K, V)>`: a native module cannot take `&mut BTreeMap<K, V>`
-- `std::collections::BTreeMap::split_off` `(&mut BTreeMap<K, V>, &Q) -> BTreeMap<K, V>`: a native module cannot take `&mut BTreeMap<K, V>`
-- `std::collections::BTreeSet::append` `(&mut BTreeSet<T>, &mut BTreeSet<T>) -> ()`: a native module cannot take `&mut BTreeSet<T>`
-- `std::collections::BTreeSet::clear` `(&mut BTreeSet<T>) -> ()`: a native module cannot take `&mut BTreeSet<T>`
-- `std::collections::BTreeSet::contains` `(&BTreeSet<T>, &Q) -> bool`: a native module cannot take `&BTreeSet<T>`
-- `std::collections::BTreeSet::first` `(&BTreeSet<T>) -> Option<&T>`: a native module cannot take `&BTreeSet<T>`
-- `std::collections::BTreeSet::get` `(&BTreeSet<T>, &Q) -> Option<&T>`: a native module cannot take `&BTreeSet<T>`
-- `std::collections::BTreeSet::insert` `(&mut BTreeSet<T>, T) -> bool`: a native module cannot take `&mut BTreeSet<T>`
-- `std::collections::BTreeSet::is_disjoint` `(&BTreeSet<T>, &BTreeSet<T>) -> bool`: a native module cannot take `&BTreeSet<T>`
-- `std::collections::BTreeSet::is_empty` `(&BTreeSet<T>) -> bool`: a native module cannot take `&BTreeSet<T>`
-- `std::collections::BTreeSet::is_subset` `(&BTreeSet<T>, &BTreeSet<T>) -> bool`: a native module cannot take `&BTreeSet<T>`
-- `std::collections::BTreeSet::is_superset` `(&BTreeSet<T>, &BTreeSet<T>) -> bool`: a native module cannot take `&BTreeSet<T>`
-- `std::collections::BTreeSet::last` `(&BTreeSet<T>) -> Option<&T>`: a native module cannot take `&BTreeSet<T>`
-- `std::collections::BTreeSet::len` `(&BTreeSet<T>) -> usize`: a native module cannot take `&BTreeSet<T>`
-- `std::collections::BTreeSet::new` `() -> BTreeSet<T>`: a native module cannot return `BTreeSet<T>`
-- `std::collections::BTreeSet::pop_first` `(&mut BTreeSet<T>) -> Option<T>`: a native module cannot take `&mut BTreeSet<T>`
-- `std::collections::BTreeSet::pop_last` `(&mut BTreeSet<T>) -> Option<T>`: a native module cannot take `&mut BTreeSet<T>`
-- `std::collections::BTreeSet::remove` `(&mut BTreeSet<T>, &Q) -> bool`: a native module cannot take `&mut BTreeSet<T>`
-- `std::collections::BTreeSet::replace` `(&mut BTreeSet<T>, T) -> Option<T>`: a native module cannot take `&mut BTreeSet<T>`
-- `std::collections::BTreeSet::split_off` `(&mut BTreeSet<T>, &Q) -> BTreeSet<T>`: a native module cannot take `&mut BTreeSet<T>`
-- `std::collections::BTreeSet::take` `(&mut BTreeSet<T>, &Q) -> Option<T>`: a native module cannot take `&mut BTreeSet<T>`
-- `std::collections::BinaryHeap::append` `(&mut BinaryHeap<T>, &mut BinaryHeap<T>) -> ()`: a native module cannot take `&mut BinaryHeap<T>`
-- `std::collections::BinaryHeap::capacity` `(&BinaryHeap<T>) -> usize`: a native module cannot take `&BinaryHeap<T>`
-- `std::collections::BinaryHeap::clear` `(&mut BinaryHeap<T>) -> ()`: a native module cannot take `&mut BinaryHeap<T>`
-- `std::collections::BinaryHeap::into_sorted_vec` `(BinaryHeap<T>) -> Vec<T>`: a native module cannot take `BinaryHeap<T>`
-- `std::collections::BinaryHeap::into_vec` `(BinaryHeap<T>) -> Vec<T>`: a native module cannot take `BinaryHeap<T>`
-- `std::collections::BinaryHeap::is_empty` `(&BinaryHeap<T>) -> bool`: a native module cannot take `&BinaryHeap<T>`
-- `std::collections::BinaryHeap::len` `(&BinaryHeap<T>) -> usize`: a native module cannot take `&BinaryHeap<T>`
-- `std::collections::BinaryHeap::new` `() -> BinaryHeap<T>`: a native module cannot return `BinaryHeap<T>`
-- `std::collections::BinaryHeap::peek` `(&BinaryHeap<T>) -> Option<&T>`: a native module cannot take `&BinaryHeap<T>`
-- `std::collections::BinaryHeap::pop` `(&mut BinaryHeap<T>) -> Option<T>`: a native module cannot take `&mut BinaryHeap<T>`
-- `std::collections::BinaryHeap::push` `(&mut BinaryHeap<T>, T) -> ()`: a native module cannot take `&mut BinaryHeap<T>`
-- `std::collections::BinaryHeap::shrink_to` `(&mut BinaryHeap<T>, usize) -> ()`: a native module cannot take `&mut BinaryHeap<T>`
-- `std::collections::BinaryHeap::shrink_to_fit` `(&mut BinaryHeap<T>) -> ()`: a native module cannot take `&mut BinaryHeap<T>`
-- `std::collections::BinaryHeap::try_reserve` `(&mut BinaryHeap<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut BinaryHeap<T>`
-- `std::collections::BinaryHeap::try_reserve_exact` `(&mut BinaryHeap<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut BinaryHeap<T>`
-- `std::collections::HashMap::capacity` `(&HashMap<K, V>) -> usize`: a native module cannot take `&HashMap<K, V>`
-- `std::collections::HashMap::clear` `(&mut HashMap<K, V>) -> ()`: a native module cannot take `&mut HashMap<K, V>`
-- `std::collections::HashMap::contains_key` `(&HashMap<K, V>, &Q) -> bool`: a native module cannot take `&HashMap<K, V>`
-- `std::collections::HashMap::get` `(&HashMap<K, V>, &Q) -> Option<&V>`: a native module cannot take `&HashMap<K, V>`
-- `std::collections::HashMap::get_key_value` `(&HashMap<K, V>, &Q) -> Option<(&K, &V)>`: a native module cannot take `&HashMap<K, V>`
-- `std::collections::HashMap::insert` `(&mut HashMap<K, V>, K, V) -> Option<V>`: a native module cannot take `&mut HashMap<K, V>`
-- `std::collections::HashMap::into_keys` `(HashMap<K, V>) -> std::collections::hash_map::IntoKeys<K, V>`: a native module cannot take `HashMap<K, V>`
-- `std::collections::HashMap::into_values` `(HashMap<K, V>) -> std::collections::hash_map::IntoValues<K, V>`: a native module cannot take `HashMap<K, V>`
-- `std::collections::HashMap::is_empty` `(&HashMap<K, V>) -> bool`: a native module cannot take `&HashMap<K, V>`
-- `std::collections::HashMap::len` `(&HashMap<K, V>) -> usize`: a native module cannot take `&HashMap<K, V>`
-- `std::collections::HashMap::new` `() -> HashMap<K, V>`: a native module cannot return `HashMap<K, V>`
-- `std::collections::HashMap::remove` `(&mut HashMap<K, V>, &Q) -> Option<V>`: a native module cannot take `&mut HashMap<K, V>`
-- `std::collections::HashMap::remove_entry` `(&mut HashMap<K, V>, &Q) -> Option<(K, V)>`: a native module cannot take `&mut HashMap<K, V>`
-- `std::collections::HashMap::shrink_to` `(&mut HashMap<K, V>, usize) -> ()`: a native module cannot take `&mut HashMap<K, V>`
-- `std::collections::HashMap::shrink_to_fit` `(&mut HashMap<K, V>) -> ()`: a native module cannot take `&mut HashMap<K, V>`
-- `std::collections::HashMap::try_reserve` `(&mut HashMap<K, V>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut HashMap<K, V>`
-- `std::collections::HashMap::with_hasher` `(RandomState) -> HashMap<K, V>`: a native module cannot take `RandomState`
-- `std::collections::HashSet::capacity` `(&HashSet<T>) -> usize`: a native module cannot take `&HashSet<T>`
-- `std::collections::HashSet::clear` `(&mut HashSet<T>) -> ()`: a native module cannot take `&mut HashSet<T>`
-- `std::collections::HashSet::contains` `(&HashSet<T>, &Q) -> bool`: a native module cannot take `&HashSet<T>`
-- `std::collections::HashSet::get` `(&HashSet<T>, &Q) -> Option<&T>`: a native module cannot take `&HashSet<T>`
-- `std::collections::HashSet::insert` `(&mut HashSet<T>, T) -> bool`: a native module cannot take `&mut HashSet<T>`
-- `std::collections::HashSet::is_disjoint` `(&HashSet<T>, &HashSet<T>) -> bool`: a native module cannot take `&HashSet<T>`
-- `std::collections::HashSet::is_empty` `(&HashSet<T>) -> bool`: a native module cannot take `&HashSet<T>`
-- `std::collections::HashSet::is_subset` `(&HashSet<T>, &HashSet<T>) -> bool`: a native module cannot take `&HashSet<T>`
-- `std::collections::HashSet::is_superset` `(&HashSet<T>, &HashSet<T>) -> bool`: a native module cannot take `&HashSet<T>`
-- `std::collections::HashSet::len` `(&HashSet<T>) -> usize`: a native module cannot take `&HashSet<T>`
-- `std::collections::HashSet::new` `() -> HashSet<T>`: a native module cannot return `HashSet<T>`
-- `std::collections::HashSet::remove` `(&mut HashSet<T>, &Q) -> bool`: a native module cannot take `&mut HashSet<T>`
-- `std::collections::HashSet::replace` `(&mut HashSet<T>, T) -> Option<T>`: a native module cannot take `&mut HashSet<T>`
-- `std::collections::HashSet::shrink_to` `(&mut HashSet<T>, usize) -> ()`: a native module cannot take `&mut HashSet<T>`
-- `std::collections::HashSet::shrink_to_fit` `(&mut HashSet<T>) -> ()`: a native module cannot take `&mut HashSet<T>`
-- `std::collections::HashSet::take` `(&mut HashSet<T>, &Q) -> Option<T>`: a native module cannot take `&mut HashSet<T>`
-- `std::collections::HashSet::try_reserve` `(&mut HashSet<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut HashSet<T>`
-- `std::collections::HashSet::with_hasher` `(RandomState) -> HashSet<T>`: a native module cannot take `RandomState`
-- `std::collections::LinkedList::append` `(&mut LinkedList<T>, &mut LinkedList<T>) -> ()`: a native module cannot take `&mut LinkedList<T>`
-- `std::collections::LinkedList::back` `(&LinkedList<T>) -> Option<&T>`: a native module cannot take `&LinkedList<T>`
-- `std::collections::LinkedList::clear` `(&mut LinkedList<T>) -> ()`: a native module cannot take `&mut LinkedList<T>`
-- `std::collections::LinkedList::contains` `(&LinkedList<T>, &T) -> bool`: a native module cannot take `&LinkedList<T>`
-- `std::collections::LinkedList::front` `(&LinkedList<T>) -> Option<&T>`: a native module cannot take `&LinkedList<T>`
-- `std::collections::LinkedList::is_empty` `(&LinkedList<T>) -> bool`: a native module cannot take `&LinkedList<T>`
-- `std::collections::LinkedList::len` `(&LinkedList<T>) -> usize`: a native module cannot take `&LinkedList<T>`
-- `std::collections::LinkedList::new` `() -> LinkedList<T>`: a native module cannot return `LinkedList<T>`
-- `std::collections::LinkedList::pop_back` `(&mut LinkedList<T>) -> Option<T>`: a native module cannot take `&mut LinkedList<T>`
-- `std::collections::LinkedList::pop_front` `(&mut LinkedList<T>) -> Option<T>`: a native module cannot take `&mut LinkedList<T>`
-- `std::collections::LinkedList::push_back` `(&mut LinkedList<T>, T) -> ()`: a native module cannot take `&mut LinkedList<T>`
-- `std::collections::LinkedList::push_front` `(&mut LinkedList<T>, T) -> ()`: a native module cannot take `&mut LinkedList<T>`
-- `std::collections::LinkedList::split_off` `(&mut LinkedList<T>, usize) -> LinkedList<T>`: a native module cannot take `&mut LinkedList<T>`
-- `std::collections::VecDeque::append` `(&mut VecDeque<T>, &mut VecDeque<T>) -> ()`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::back` `(&VecDeque<T>) -> Option<&T>`: a native module cannot take `&VecDeque<T>`
-- `std::collections::VecDeque::capacity` `(&VecDeque<T>) -> usize`: a native module cannot take `&VecDeque<T>`
-- `std::collections::VecDeque::clear` `(&mut VecDeque<T>) -> ()`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::contains` `(&VecDeque<T>, &T) -> bool`: a native module cannot take `&VecDeque<T>`
-- `std::collections::VecDeque::front` `(&VecDeque<T>) -> Option<&T>`: a native module cannot take `&VecDeque<T>`
-- `std::collections::VecDeque::get` `(&VecDeque<T>, usize) -> Option<&T>`: a native module cannot take `&VecDeque<T>`
-- `std::collections::VecDeque::insert` `(&mut VecDeque<T>, usize, T) -> ()`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::is_empty` `(&VecDeque<T>) -> bool`: a native module cannot take `&VecDeque<T>`
-- `std::collections::VecDeque::len` `(&VecDeque<T>) -> usize`: a native module cannot take `&VecDeque<T>`
-- `std::collections::VecDeque::new` `() -> VecDeque<T>`: a native module cannot return `VecDeque<T>`
-- `std::collections::VecDeque::pop_back` `(&mut VecDeque<T>) -> Option<T>`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::pop_front` `(&mut VecDeque<T>) -> Option<T>`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::push_back` `(&mut VecDeque<T>, T) -> ()`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::push_front` `(&mut VecDeque<T>, T) -> ()`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::remove` `(&mut VecDeque<T>, usize) -> Option<T>`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::retain_back` `(&mut VecDeque<T>, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::rotate_left` `(&mut VecDeque<T>, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::rotate_right` `(&mut VecDeque<T>, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::shrink_to` `(&mut VecDeque<T>, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::shrink_to_fit` `(&mut VecDeque<T>) -> ()`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::split_off` `(&mut VecDeque<T>, usize) -> VecDeque<T>`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::swap` `(&mut VecDeque<T>, usize, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::swap_remove_back` `(&mut VecDeque<T>, usize) -> Option<T>`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::swap_remove_front` `(&mut VecDeque<T>, usize) -> Option<T>`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::truncate` `(&mut VecDeque<T>, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::try_reserve` `(&mut VecDeque<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut VecDeque<T>`
-- `std::collections::VecDeque::try_reserve_exact` `(&mut VecDeque<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut VecDeque<T>`
-- `std::env::VarError::NotUnicode` `(OsString) -> VarError`: a native module cannot take `OsString`
-- `std::env::args` `() -> Args`: a native module cannot return `Args`
-- `std::env::args_os` `() -> ArgsOs`: a native module cannot return `ArgsOs`
-- `std::env::current_dir` `() -> PathBuf, or an error by its kind, else 'error'`: a native module cannot return `PathBuf`
-- `std::env::current_exe` `() -> PathBuf, or an error by its kind, else 'error'`: a native module cannot return `PathBuf`
+- `std::collections::BTreeMap::append` `(&mut BTreeMap<K, V>, &mut BTreeMap<K, V>) -> ()`: a native module cannot take `&mut BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::clear` `(&mut BTreeMap<K, V>) -> ()`: a native module cannot take `&mut BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::contains_key` `(&BTreeMap<K, V>, &Q) -> bool`: a native module cannot take `&BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::first_key_value` `(&BTreeMap<K, V>) -> Option<(&K, &V)>`: a native module cannot take `&BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::get` `(&BTreeMap<K, V>, &Q) -> Option<&V>`: a native module cannot take `&BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::get_key_value` `(&BTreeMap<K, V>, &Q) -> Option<(&K, &V)>`: a native module cannot take `&BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::insert` `(&mut BTreeMap<K, V>, K, V) -> Option<V>`: a native module cannot take `&mut BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::into_keys` `(BTreeMap<K, V>) -> std::collections::btree_map::IntoKeys<K, V>`: a native module cannot take `BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::into_values` `(BTreeMap<K, V>) -> std::collections::btree_map::IntoValues<K, V>`: a native module cannot take `BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::is_empty` `(&BTreeMap<K, V>) -> bool`: a native module cannot take `&BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::last_key_value` `(&BTreeMap<K, V>) -> Option<(&K, &V)>`: a native module cannot take `&BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::len` `(&BTreeMap<K, V>) -> usize`: a native module cannot take `&BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::new` `() -> BTreeMap<K, V>`: a native module cannot return `BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::pop_first` `(&mut BTreeMap<K, V>) -> Option<(K, V)>`: a native module cannot take `&mut BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::pop_last` `(&mut BTreeMap<K, V>) -> Option<(K, V)>`: a native module cannot take `&mut BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::remove` `(&mut BTreeMap<K, V>, &Q) -> Option<V>`: a native module cannot take `&mut BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::remove_entry` `(&mut BTreeMap<K, V>, &Q) -> Option<(K, V)>`: a native module cannot take `&mut BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeMap::split_off` `(&mut BTreeMap<K, V>, &Q) -> BTreeMap<K, V>`: a native module cannot take `&mut BTreeMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::append` `(&mut BTreeSet<T>, &mut BTreeSet<T>) -> ()`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::clear` `(&mut BTreeSet<T>) -> ()`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::contains` `(&BTreeSet<T>, &Q) -> bool`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::first` `(&BTreeSet<T>) -> Option<&T>`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::get` `(&BTreeSet<T>, &Q) -> Option<&T>`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::insert` `(&mut BTreeSet<T>, T) -> bool`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::is_disjoint` `(&BTreeSet<T>, &BTreeSet<T>) -> bool`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::is_empty` `(&BTreeSet<T>) -> bool`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::is_subset` `(&BTreeSet<T>, &BTreeSet<T>) -> bool`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::is_superset` `(&BTreeSet<T>, &BTreeSet<T>) -> bool`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::last` `(&BTreeSet<T>) -> Option<&T>`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::len` `(&BTreeSet<T>) -> usize`: a native module cannot take `&BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::new` `() -> BTreeSet<T>`: a native module cannot return `BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::pop_first` `(&mut BTreeSet<T>) -> Option<T>`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::pop_last` `(&mut BTreeSet<T>) -> Option<T>`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::remove` `(&mut BTreeSet<T>, &Q) -> bool`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::replace` `(&mut BTreeSet<T>, T) -> Option<T>`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::split_off` `(&mut BTreeSet<T>, &Q) -> BTreeSet<T>`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BTreeSet::take` `(&mut BTreeSet<T>, &Q) -> Option<T>`: a native module cannot take `&mut BTreeSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::append` `(&mut BinaryHeap<T>, &mut BinaryHeap<T>) -> ()`: a native module cannot take `&mut BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::capacity` `(&BinaryHeap<T>) -> usize`: a native module cannot take `&BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::clear` `(&mut BinaryHeap<T>) -> ()`: a native module cannot take `&mut BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::into_sorted_vec` `(BinaryHeap<T>) -> Vec<T>`: a native module cannot take `BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::into_vec` `(BinaryHeap<T>) -> Vec<T>`: a native module cannot take `BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::is_empty` `(&BinaryHeap<T>) -> bool`: a native module cannot take `&BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::len` `(&BinaryHeap<T>) -> usize`: a native module cannot take `&BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::new` `() -> BinaryHeap<T>`: a native module cannot return `BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::peek` `(&BinaryHeap<T>) -> Option<&T>`: a native module cannot take `&BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::pop` `(&mut BinaryHeap<T>) -> Option<T>`: a native module cannot take `&mut BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::push` `(&mut BinaryHeap<T>, T) -> ()`: a native module cannot take `&mut BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::shrink_to` `(&mut BinaryHeap<T>, usize) -> ()`: a native module cannot take `&mut BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::shrink_to_fit` `(&mut BinaryHeap<T>) -> ()`: a native module cannot take `&mut BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::try_reserve` `(&mut BinaryHeap<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::BinaryHeap::try_reserve_exact` `(&mut BinaryHeap<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut BinaryHeap<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::capacity` `(&HashMap<K, V>) -> usize`: a native module cannot take `&HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::clear` `(&mut HashMap<K, V>) -> ()`: a native module cannot take `&mut HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::contains_key` `(&HashMap<K, V>, &Q) -> bool`: a native module cannot take `&HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::get` `(&HashMap<K, V>, &Q) -> Option<&V>`: a native module cannot take `&HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::get_key_value` `(&HashMap<K, V>, &Q) -> Option<(&K, &V)>`: a native module cannot take `&HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::insert` `(&mut HashMap<K, V>, K, V) -> Option<V>`: a native module cannot take `&mut HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::into_keys` `(HashMap<K, V>) -> std::collections::hash_map::IntoKeys<K, V>`: a native module cannot take `HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::into_values` `(HashMap<K, V>) -> std::collections::hash_map::IntoValues<K, V>`: a native module cannot take `HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::is_empty` `(&HashMap<K, V>) -> bool`: a native module cannot take `&HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::len` `(&HashMap<K, V>) -> usize`: a native module cannot take `&HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::new` `() -> HashMap<K, V>`: a native module cannot return `HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::remove` `(&mut HashMap<K, V>, &Q) -> Option<V>`: a native module cannot take `&mut HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::remove_entry` `(&mut HashMap<K, V>, &Q) -> Option<(K, V)>`: a native module cannot take `&mut HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::shrink_to` `(&mut HashMap<K, V>, usize) -> ()`: a native module cannot take `&mut HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::shrink_to_fit` `(&mut HashMap<K, V>) -> ()`: a native module cannot take `&mut HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::try_reserve` `(&mut HashMap<K, V>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashMap::with_hasher` `(RandomState) -> HashMap<K, V>`: a native module cannot return `HashMap<K, V>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::capacity` `(&HashSet<T>) -> usize`: a native module cannot take `&HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::clear` `(&mut HashSet<T>) -> ()`: a native module cannot take `&mut HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::contains` `(&HashSet<T>, &Q) -> bool`: a native module cannot take `&HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::get` `(&HashSet<T>, &Q) -> Option<&T>`: a native module cannot take `&HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::insert` `(&mut HashSet<T>, T) -> bool`: a native module cannot take `&mut HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::is_disjoint` `(&HashSet<T>, &HashSet<T>) -> bool`: a native module cannot take `&HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::is_empty` `(&HashSet<T>) -> bool`: a native module cannot take `&HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::is_subset` `(&HashSet<T>, &HashSet<T>) -> bool`: a native module cannot take `&HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::is_superset` `(&HashSet<T>, &HashSet<T>) -> bool`: a native module cannot take `&HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::len` `(&HashSet<T>) -> usize`: a native module cannot take `&HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::new` `() -> HashSet<T>`: a native module cannot return `HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::remove` `(&mut HashSet<T>, &Q) -> bool`: a native module cannot take `&mut HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::replace` `(&mut HashSet<T>, T) -> Option<T>`: a native module cannot take `&mut HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::shrink_to` `(&mut HashSet<T>, usize) -> ()`: a native module cannot take `&mut HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::shrink_to_fit` `(&mut HashSet<T>) -> ()`: a native module cannot take `&mut HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::take` `(&mut HashSet<T>, &Q) -> Option<T>`: a native module cannot take `&mut HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::try_reserve` `(&mut HashSet<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::HashSet::with_hasher` `(RandomState) -> HashSet<T>`: a native module cannot return `HashSet<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::append` `(&mut LinkedList<T>, &mut LinkedList<T>) -> ()`: a native module cannot take `&mut LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::back` `(&LinkedList<T>) -> Option<&T>`: a native module cannot take `&LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::clear` `(&mut LinkedList<T>) -> ()`: a native module cannot take `&mut LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::contains` `(&LinkedList<T>, &T) -> bool`: a native module cannot take `&LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::front` `(&LinkedList<T>) -> Option<&T>`: a native module cannot take `&LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::is_empty` `(&LinkedList<T>) -> bool`: a native module cannot take `&LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::len` `(&LinkedList<T>) -> usize`: a native module cannot take `&LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::new` `() -> LinkedList<T>`: a native module cannot return `LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::pop_back` `(&mut LinkedList<T>) -> Option<T>`: a native module cannot take `&mut LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::pop_front` `(&mut LinkedList<T>) -> Option<T>`: a native module cannot take `&mut LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::push_back` `(&mut LinkedList<T>, T) -> ()`: a native module cannot take `&mut LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::push_front` `(&mut LinkedList<T>, T) -> ()`: a native module cannot take `&mut LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::LinkedList::split_off` `(&mut LinkedList<T>, usize) -> LinkedList<T>`: a native module cannot take `&mut LinkedList<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::append` `(&mut VecDeque<T>, &mut VecDeque<T>) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::back` `(&VecDeque<T>) -> Option<&T>`: a native module cannot take `&VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::capacity` `(&VecDeque<T>) -> usize`: a native module cannot take `&VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::clear` `(&mut VecDeque<T>) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::contains` `(&VecDeque<T>, &T) -> bool`: a native module cannot take `&VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::front` `(&VecDeque<T>) -> Option<&T>`: a native module cannot take `&VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::get` `(&VecDeque<T>, usize) -> Option<&T>`: a native module cannot take `&VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::insert` `(&mut VecDeque<T>, usize, T) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::is_empty` `(&VecDeque<T>) -> bool`: a native module cannot take `&VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::len` `(&VecDeque<T>) -> usize`: a native module cannot take `&VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::new` `() -> VecDeque<T>`: a native module cannot return `VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::pop_back` `(&mut VecDeque<T>) -> Option<T>`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::pop_front` `(&mut VecDeque<T>) -> Option<T>`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::push_back` `(&mut VecDeque<T>, T) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::push_front` `(&mut VecDeque<T>, T) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::remove` `(&mut VecDeque<T>, usize) -> Option<T>`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::retain_back` `(&mut VecDeque<T>, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::rotate_left` `(&mut VecDeque<T>, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::rotate_right` `(&mut VecDeque<T>, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::shrink_to` `(&mut VecDeque<T>, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::shrink_to_fit` `(&mut VecDeque<T>) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::split_off` `(&mut VecDeque<T>, usize) -> VecDeque<T>`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::swap` `(&mut VecDeque<T>, usize, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::swap_remove_back` `(&mut VecDeque<T>, usize) -> Option<T>`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::swap_remove_front` `(&mut VecDeque<T>, usize) -> Option<T>`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::truncate` `(&mut VecDeque<T>, usize) -> ()`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::try_reserve` `(&mut VecDeque<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::collections::VecDeque::try_reserve_exact` `(&mut VecDeque<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut VecDeque<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::env::home_dir` `() -> Option<PathBuf>`: a native module cannot return `Option<PathBuf>`
-- `std::env::temp_dir` `() -> PathBuf`: a native module cannot return `PathBuf`
 - `std::env::var_os` `(&str) -> Option<OsString>`: a native module cannot return `Option<OsString>`
-- `std::env::vars` `() -> Vars`: a native module cannot return `Vars`
-- `std::env::vars_os` `() -> VarsOs`: a native module cannot return `VarsOs`
-- `std::ffi::CString::as_bytes` `(&CString) -> &[u8]`: a native module cannot take `&CString`
-- `std::ffi::CString::as_bytes_with_nul` `(&CString) -> &[u8]`: a native module cannot take `&CString`
-- `std::ffi::CString::into_bytes` `(CString) -> Vec<u8>`: a native module cannot take `CString`
-- `std::ffi::CString::into_bytes_with_nul` `(CString) -> Vec<u8>`: a native module cannot take `CString`
-- `std::ffi::CString::into_string` `(CString) -> String, or the error 'into_string_error'`: a native module cannot take `CString`
-- `std::ffi::CString::new` `(&str) -> CString, or the error 'nul_error'`: a native module cannot return `CString`
-- `std::ffi::FromVecWithNulError::as_bytes` `(&FromVecWithNulError) -> &[u8]`: a native module cannot take `&FromVecWithNulError`
-- `std::ffi::FromVecWithNulError::into_bytes` `(FromVecWithNulError) -> Vec<u8>`: a native module cannot take `FromVecWithNulError`
-- `std::ffi::IntoStringError::into_cstring` `(IntoStringError) -> CString`: a native module cannot take `IntoStringError`
-- `std::ffi::IntoStringError::utf8_error` `(&IntoStringError) -> Utf8Error`: a native module cannot take `&IntoStringError`
-- `std::ffi::NulError::into_vec` `(NulError) -> Vec<u8>`: a native module cannot take `NulError`
-- `std::ffi::NulError::nul_position` `(&NulError) -> usize`: a native module cannot take `&NulError`
-- `std::ffi::OsString::capacity` `(&OsString) -> usize`: a native module cannot take `&OsString`
-- `std::ffi::OsString::clear` `(&mut OsString) -> ()`: a native module cannot take `&mut OsString`
-- `std::ffi::OsString::into_encoded_bytes` `(OsString) -> Vec<u8>`: a native module cannot take `OsString`
-- `std::ffi::OsString::new` `() -> OsString`: a native module cannot return `OsString`
-- `std::ffi::OsString::push` `(&mut OsString, &str) -> ()`: a native module cannot take `&mut OsString`
-- `std::ffi::OsString::shrink_to` `(&mut OsString, usize) -> ()`: a native module cannot take `&mut OsString`
-- `std::ffi::OsString::shrink_to_fit` `(&mut OsString) -> ()`: a native module cannot take `&mut OsString`
-- `std::ffi::OsString::try_reserve` `(&mut OsString, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut OsString`
-- `std::ffi::OsString::try_reserve_exact` `(&mut OsString, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut OsString`
-- `std::fmt::Result::Err` `(std::fmt::Error) -> (), or the error 'error'`: a native module cannot take `std::fmt::Error`
-- `std::fs::DirBuilder::create` `(&DirBuilder, &str) -> (), or an error by its kind, else 'error'`: a native module cannot take `&DirBuilder`
-- `std::fs::DirBuilder::new` `() -> DirBuilder`: a native module cannot return `DirBuilder`
-- `std::fs::DirEntry::file_name` `(&DirEntry) -> OsString`: a native module cannot take `&DirEntry`
-- `std::fs::DirEntry::file_type` `(&DirEntry) -> FileType, or an error by its kind, else 'error'`: a native module cannot take `&DirEntry`
-- `std::fs::DirEntry::metadata` `(&DirEntry) -> Metadata, or an error by its kind, else 'error'`: a native module cannot take `&DirEntry`
-- `std::fs::DirEntry::path` `(&DirEntry) -> PathBuf`: a native module cannot take `&DirEntry`
-- `std::fs::File::create` `(&str) -> File, or an error by its kind, else 'error'`: a native module cannot return `File`
-- `std::fs::File::create_new` `(&str) -> File, or an error by its kind, else 'error'`: a native module cannot return `File`
-- `std::fs::File::lock` `(&File) -> (), or an error by its kind, else 'error'`: a native module cannot take `&File`
-- `std::fs::File::lock_shared` `(&File) -> (), or an error by its kind, else 'error'`: a native module cannot take `&File`
-- `std::fs::File::metadata` `(&File) -> Metadata, or an error by its kind, else 'error'`: a native module cannot take `&File`
-- `std::fs::File::open` `(&str) -> File, or an error by its kind, else 'error'`: a native module cannot return `File`
-- `std::fs::File::options` `() -> OpenOptions`: a native module cannot return `OpenOptions`
-- `std::fs::File::set_len` `(&File, u64) -> (), or an error by its kind, else 'error'`: a native module cannot take `&File`
-- `std::fs::File::set_modified` `(&File, SystemTime) -> (), or an error by its kind, else 'error'`: a native module cannot take `&File`
-- `std::fs::File::set_permissions` `(&File, std::fs::Permissions) -> (), or an error by its kind, else 'error'`: a native module cannot take `&File`
-- `std::fs::File::set_times` `(&File, FileTimes) -> (), or an error by its kind, else 'error'`: a native module cannot take `&File`
-- `std::fs::File::sync_all` `(&File) -> (), or an error by its kind, else 'error'`: a native module cannot take `&File`
-- `std::fs::File::sync_data` `(&File) -> (), or an error by its kind, else 'error'`: a native module cannot take `&File`
-- `std::fs::File::try_clone` `(&File) -> File, or an error by its kind, else 'error'`: a native module cannot take `&File`
-- `std::fs::File::try_lock` `(&File) -> (), or the error 'try_lock_error'`: a native module cannot take `&File`
-- `std::fs::File::try_lock_shared` `(&File) -> (), or the error 'try_lock_error'`: a native module cannot take `&File`
-- `std::fs::File::unlock` `(&File) -> (), or an error by its kind, else 'error'`: a native module cannot take `&File`
-- `std::fs::FileTimes::new` `() -> FileTimes`: a native module cannot return `FileTimes`
-- `std::fs::FileTimes::set_accessed` `(FileTimes, SystemTime) -> FileTimes`: a native module cannot take `FileTimes`
-- `std::fs::FileTimes::set_modified` `(FileTimes, SystemTime) -> FileTimes`: a native module cannot take `FileTimes`
-- `std::fs::FileType::is_dir` `(&FileType) -> bool`: a native module cannot take `&FileType`
-- `std::fs::FileType::is_file` `(&FileType) -> bool`: a native module cannot take `&FileType`
-- `std::fs::FileType::is_symlink` `(&FileType) -> bool`: a native module cannot take `&FileType`
-- `std::fs::Metadata::accessed` `(&Metadata) -> SystemTime, or an error by its kind, else 'error'`: a native module cannot take `&Metadata`
-- `std::fs::Metadata::created` `(&Metadata) -> SystemTime, or an error by its kind, else 'error'`: a native module cannot take `&Metadata`
-- `std::fs::Metadata::file_type` `(&Metadata) -> FileType`: a native module cannot take `&Metadata`
-- `std::fs::Metadata::is_dir` `(&Metadata) -> bool`: a native module cannot take `&Metadata`
-- `std::fs::Metadata::is_file` `(&Metadata) -> bool`: a native module cannot take `&Metadata`
-- `std::fs::Metadata::is_symlink` `(&Metadata) -> bool`: a native module cannot take `&Metadata`
-- `std::fs::Metadata::len` `(&Metadata) -> u64`: a native module cannot take `&Metadata`
-- `std::fs::Metadata::modified` `(&Metadata) -> SystemTime, or an error by its kind, else 'error'`: a native module cannot take `&Metadata`
-- `std::fs::Metadata::permissions` `(&Metadata) -> std::fs::Permissions`: a native module cannot take `&Metadata`
-- `std::fs::OpenOptions::new` `() -> OpenOptions`: a native module cannot return `OpenOptions`
-- `std::fs::OpenOptions::open` `(&OpenOptions, &str) -> File, or an error by its kind, else 'error'`: a native module cannot take `&OpenOptions`
-- `std::fs::Permissions::readonly` `(&std::fs::Permissions) -> bool`: a native module cannot take `&std::fs::Permissions`
-- `std::fs::Permissions::set_readonly` `(&mut std::fs::Permissions, bool) -> ()`: a native module cannot take `&mut std::fs::Permissions`
-- `std::fs::TryLockError::Error` `(std::io::Error) -> std::fs::TryLockError`: a native module cannot take `std::io::Error`
-- `std::fs::canonicalize` `(&str) -> PathBuf, or an error by its kind, else 'error'`: a native module cannot return `PathBuf`
-- `std::fs::metadata` `(&str) -> Metadata, or an error by its kind, else 'error'`: a native module cannot return `Metadata`
-- `std::fs::read_dir` `(&str) -> ReadDir, or an error by its kind, else 'error'`: a native module cannot return `ReadDir`
-- `std::fs::read_link` `(&str) -> PathBuf, or an error by its kind, else 'error'`: a native module cannot return `PathBuf`
-- `std::fs::set_permissions` `(&str, std::fs::Permissions) -> (), or an error by its kind, else 'error'`: a native module cannot take `std::fs::Permissions`
-- `std::fs::set_times` `(&str, FileTimes) -> (), or an error by its kind, else 'error'`: a native module cannot take `FileTimes`
-- `std::fs::set_times_nofollow` `(&str, FileTimes) -> (), or an error by its kind, else 'error'`: a native module cannot take `FileTimes`
-- `std::fs::symlink_metadata` `(&str) -> Metadata, or an error by its kind, else 'error'`: a native module cannot return `Metadata`
-- `std::future::Ready::into_inner` `(std::future::Ready<T>) -> T`: a native module cannot take `std::future::Ready<T>`
-- `std::future::pending` `() -> std::future::Pending<T>`: a native module cannot return `std::future::Pending<T>`
+- `std::future::Ready::into_inner` `(std::future::Ready<T>) -> T`: a native module cannot take `std::future::Ready<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::future::pending` `() -> std::future::Pending<T>`: a native module cannot return `std::future::Pending<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::future::ready` `(T) -> std::future::Ready<T>`: a native module cannot take `T`
-- `std::hash::BuildHasherDefault::new` `() -> BuildHasherDefault<H>`: a native module cannot return `BuildHasherDefault<H>`
-- `std::hash::DefaultHasher::new` `() -> DefaultHasher`: a native module cannot return `DefaultHasher`
-- `std::hash::RandomState::new` `() -> RandomState`: a native module cannot return `RandomState`
-- `std::hash::SipHasher::new` `() -> SipHasher`: a native module cannot return `SipHasher`
-- `std::hash::SipHasher::new_with_keys` `(u64, u64) -> SipHasher`: a native module cannot return `SipHasher`
-- `std::io::BufReader::buffer` `(&BufReader<R>) -> &[u8]`: a native module cannot take `&BufReader<R>`
-- `std::io::BufReader::capacity` `(&BufReader<R>) -> usize`: a native module cannot take `&BufReader<R>`
-- `std::io::BufReader::get_ref` `(&BufReader<R>) -> &R`: a native module cannot take `&BufReader<R>`
-- `std::io::BufReader::into_inner` `(BufReader<R>) -> R`: a native module cannot take `BufReader<R>`
-- `std::io::Chain::get_ref` `(&std::io::Chain<T, U>) -> (&T, &U)`: a native module cannot take `&std::io::Chain<T, U>`
-- `std::io::Chain::into_inner` `(std::io::Chain<T, U>) -> (T, U)`: a native module cannot take `std::io::Chain<T, U>`
-- `std::io::Cursor::get_ref` `(&std::io::Cursor<T>) -> &T`: a native module cannot take `&std::io::Cursor<T>`
-- `std::io::Cursor::into_inner` `(std::io::Cursor<T>) -> T`: a native module cannot take `std::io::Cursor<T>`
+- `std::hash::BuildHasherDefault::new` `() -> BuildHasherDefault<H>`: a native module cannot return `BuildHasherDefault<H>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::BufReader::buffer` `(&BufReader<R>) -> &[u8]`: a native module cannot take `&BufReader<R>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::BufReader::capacity` `(&BufReader<R>) -> usize`: a native module cannot take `&BufReader<R>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::BufReader::get_ref` `(&BufReader<R>) -> &R`: a native module cannot take `&BufReader<R>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::BufReader::into_inner` `(BufReader<R>) -> R`: a native module cannot take `BufReader<R>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Chain::get_ref` `(&std::io::Chain<T, U>) -> (&T, &U)`: a native module cannot take `&std::io::Chain<T, U>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Chain::into_inner` `(std::io::Chain<T, U>) -> (T, U)`: a native module cannot take `std::io::Chain<T, U>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Cursor::get_ref` `(&std::io::Cursor<T>) -> &T`: a native module cannot take `&std::io::Cursor<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Cursor::into_inner` `(std::io::Cursor<T>) -> T`: a native module cannot take `std::io::Cursor<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::io::Cursor::new` `(T) -> std::io::Cursor<T>`: a native module cannot take `T`
-- `std::io::Cursor::position` `(&std::io::Cursor<T>) -> u64`: a native module cannot take `&std::io::Cursor<T>`
-- `std::io::Cursor::set_position` `(&mut std::io::Cursor<T>, u64) -> ()`: a native module cannot take `&mut std::io::Cursor<T>`
-- `std::io::Error::from_raw_os_error` `(i32) -> std::io::Error`: a native module cannot return `std::io::Error`
-- `std::io::Error::kind` `(&std::io::Error) -> ErrorKind`: a native module cannot take `&std::io::Error`
-- `std::io::Error::last_os_error` `() -> std::io::Error`: a native module cannot return `std::io::Error`
-- `std::io::Error::new` `(ErrorKind, &str) -> std::io::Error`: a native module cannot take `ErrorKind`
-- `std::io::Error::other` `(&str) -> std::io::Error`: a native module cannot return `std::io::Error`
-- `std::io::Error::raw_os_error` `(&std::io::Error) -> Option<i32>`: a native module cannot take `&std::io::Error`
-- `std::io::IntoInnerError::into_error` `(IntoInnerError<W>) -> std::io::Error`: a native module cannot take `IntoInnerError<W>`
-- `std::io::IntoInnerError::into_inner` `(IntoInnerError<W>) -> W`: a native module cannot take `IntoInnerError<W>`
-- `std::io::IntoInnerError::into_parts` `(IntoInnerError<W>) -> (std::io::Error, W)`: a native module cannot take `IntoInnerError<W>`
-- `std::io::PipeReader::try_clone` `(&PipeReader) -> PipeReader, or an error by its kind, else 'error'`: a native module cannot take `&PipeReader`
-- `std::io::PipeWriter::try_clone` `(&PipeWriter) -> PipeWriter, or an error by its kind, else 'error'`: a native module cannot take `&PipeWriter`
-- `std::io::SeekFrom::Current` `(i64) -> SeekFrom`: a native module cannot return `SeekFrom`
-- `std::io::SeekFrom::End` `(i64) -> SeekFrom`: a native module cannot return `SeekFrom`
-- `std::io::SeekFrom::Start` `(u64) -> SeekFrom`: a native module cannot return `SeekFrom`
-- `std::io::Take::get_ref` `(&std::io::Take<T>) -> &T`: a native module cannot take `&std::io::Take<T>`
-- `std::io::Take::into_inner` `(std::io::Take<T>) -> T`: a native module cannot take `std::io::Take<T>`
-- `std::io::Take::limit` `(&std::io::Take<T>) -> u64`: a native module cannot take `&std::io::Take<T>`
-- `std::io::Take::set_limit` `(&mut std::io::Take<T>, u64) -> ()`: a native module cannot take `&mut std::io::Take<T>`
-- `std::io::WriterPanicked::into_inner` `(WriterPanicked) -> Vec<u8>`: a native module cannot take `WriterPanicked`
-- `std::io::empty` `() -> std::io::Empty`: a native module cannot return `std::io::Empty`
+- `std::io::Cursor::position` `(&std::io::Cursor<T>) -> u64`: a native module cannot take `&std::io::Cursor<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Cursor::set_position` `(&mut std::io::Cursor<T>, u64) -> ()`: a native module cannot take `&mut std::io::Cursor<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::IntoInnerError::into_error` `(IntoInnerError<W>) -> std::io::Error`: a native module cannot take `IntoInnerError<W>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::IntoInnerError::into_inner` `(IntoInnerError<W>) -> W`: a native module cannot take `IntoInnerError<W>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::IntoInnerError::into_parts` `(IntoInnerError<W>) -> (std::io::Error, W)`: a native module cannot take `IntoInnerError<W>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Take::get_ref` `(&std::io::Take<T>) -> &T`: a native module cannot take `&std::io::Take<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Take::into_inner` `(std::io::Take<T>) -> T`: a native module cannot take `std::io::Take<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Take::limit` `(&std::io::Take<T>) -> u64`: a native module cannot take `&std::io::Take<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::io::Take::set_limit` `(&mut std::io::Take<T>, u64) -> ()`: a native module cannot take `&mut std::io::Take<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::io::pipe` `() -> (PipeReader, PipeWriter), or an error by its kind, else 'error'`: a native module cannot return `(PipeReader, PipeWriter)`
-- `std::io::repeat` `(u8) -> std::io::Repeat`: a native module cannot return `std::io::Repeat`
-- `std::io::sink` `() -> Sink`: a native module cannot return `Sink`
-- `std::io::stderr` `() -> Stderr`: a native module cannot return `Stderr`
-- `std::io::stdin` `() -> Stdin`: a native module cannot return `Stdin`
-- `std::io::stdout` `() -> Stdout`: a native module cannot return `Stdout`
-- `std::iter::empty` `() -> std::iter::Empty<T>`: a native module cannot return `std::iter::Empty<T>`
+- `std::iter::empty` `() -> std::iter::Empty<T>`: a native module cannot return `std::iter::Empty<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::iter::once` `(T) -> std::iter::Once<T>`: a native module cannot take `T`
 - `std::iter::repeat` `(T) -> std::iter::Repeat<T>`: a native module cannot take `T`
 - `std::iter::repeat_n` `(T, usize) -> RepeatN<T>`: a native module cannot take `T`
-- `std::mem::ManuallyDrop::into_inner` `(ManuallyDrop<T>) -> T`: a native module cannot take `ManuallyDrop<T>`
+- `std::mem::ManuallyDrop::into_inner` `(ManuallyDrop<T>) -> T`: a native module cannot take `ManuallyDrop<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::mem::ManuallyDrop::new` `(T) -> ManuallyDrop<T>`: a native module cannot take `T`
 - `std::mem::MaybeUninit::new` `(T) -> MaybeUninit<T>`: a native module cannot take `T`
-- `std::mem::MaybeUninit::uninit` `() -> MaybeUninit<T>`: a native module cannot return `MaybeUninit<T>`
-- `std::mem::MaybeUninit::zeroed` `() -> MaybeUninit<T>`: a native module cannot return `MaybeUninit<T>`
+- `std::mem::MaybeUninit::uninit` `() -> MaybeUninit<T>`: a native module cannot return `MaybeUninit<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::mem::MaybeUninit::zeroed` `() -> MaybeUninit<T>`: a native module cannot return `MaybeUninit<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::mem::drop` `(T) -> ()`: a native module cannot take `T`
 - `std::mem::forget` `(T) -> ()`: a native module cannot take `T`
-- `std::net::IpAddr::V4` `(Ipv4Addr) -> IpAddr`: a native module cannot take `Ipv4Addr`
-- `std::net::IpAddr::V6` `(Ipv6Addr) -> IpAddr`: a native module cannot take `Ipv6Addr`
-- `std::net::IpAddr::is_ipv4` `(&IpAddr) -> bool`: a native module cannot take `&IpAddr`
-- `std::net::IpAddr::is_ipv6` `(&IpAddr) -> bool`: a native module cannot take `&IpAddr`
-- `std::net::IpAddr::is_loopback` `(&IpAddr) -> bool`: a native module cannot take `&IpAddr`
-- `std::net::IpAddr::is_multicast` `(&IpAddr) -> bool`: a native module cannot take `&IpAddr`
-- `std::net::IpAddr::is_unspecified` `(&IpAddr) -> bool`: a native module cannot take `&IpAddr`
-- `std::net::IpAddr::to_canonical` `(&IpAddr) -> IpAddr`: a native module cannot take `&IpAddr`
-- `std::net::Ipv4Addr::from_bits` `(u32) -> Ipv4Addr`: a native module cannot return `Ipv4Addr`
-- `std::net::Ipv4Addr::is_broadcast` `(&Ipv4Addr) -> bool`: a native module cannot take `&Ipv4Addr`
-- `std::net::Ipv4Addr::is_documentation` `(&Ipv4Addr) -> bool`: a native module cannot take `&Ipv4Addr`
-- `std::net::Ipv4Addr::is_link_local` `(&Ipv4Addr) -> bool`: a native module cannot take `&Ipv4Addr`
-- `std::net::Ipv4Addr::is_loopback` `(&Ipv4Addr) -> bool`: a native module cannot take `&Ipv4Addr`
-- `std::net::Ipv4Addr::is_multicast` `(&Ipv4Addr) -> bool`: a native module cannot take `&Ipv4Addr`
-- `std::net::Ipv4Addr::is_private` `(&Ipv4Addr) -> bool`: a native module cannot take `&Ipv4Addr`
-- `std::net::Ipv4Addr::is_unspecified` `(&Ipv4Addr) -> bool`: a native module cannot take `&Ipv4Addr`
-- `std::net::Ipv4Addr::new` `(u8, u8, u8, u8) -> Ipv4Addr`: a native module cannot return `Ipv4Addr`
-- `std::net::Ipv4Addr::to_bits` `(Ipv4Addr) -> u32`: a native module cannot take `Ipv4Addr`
-- `std::net::Ipv4Addr::to_ipv6_compatible` `(&Ipv4Addr) -> Ipv6Addr`: a native module cannot take `&Ipv4Addr`
-- `std::net::Ipv4Addr::to_ipv6_mapped` `(&Ipv4Addr) -> Ipv6Addr`: a native module cannot take `&Ipv4Addr`
-- `std::net::Ipv6Addr::is_loopback` `(&Ipv6Addr) -> bool`: a native module cannot take `&Ipv6Addr`
-- `std::net::Ipv6Addr::is_multicast` `(&Ipv6Addr) -> bool`: a native module cannot take `&Ipv6Addr`
-- `std::net::Ipv6Addr::is_unicast_link_local` `(&Ipv6Addr) -> bool`: a native module cannot take `&Ipv6Addr`
-- `std::net::Ipv6Addr::is_unique_local` `(&Ipv6Addr) -> bool`: a native module cannot take `&Ipv6Addr`
-- `std::net::Ipv6Addr::is_unspecified` `(&Ipv6Addr) -> bool`: a native module cannot take `&Ipv6Addr`
-- `std::net::Ipv6Addr::new` `(u16, u16, u16, u16, u16, u16, u16, u16) -> Ipv6Addr`: a native module cannot return `Ipv6Addr`
-- `std::net::Ipv6Addr::to_canonical` `(&Ipv6Addr) -> IpAddr`: a native module cannot take `&Ipv6Addr`
-- `std::net::Ipv6Addr::to_ipv4` `(&Ipv6Addr) -> Option<Ipv4Addr>`: a native module cannot take `&Ipv6Addr`
-- `std::net::Ipv6Addr::to_ipv4_mapped` `(&Ipv6Addr) -> Option<Ipv4Addr>`: a native module cannot take `&Ipv6Addr`
-- `std::net::SocketAddr::V4` `(SocketAddrV4) -> std::net::SocketAddr`: a native module cannot take `SocketAddrV4`
-- `std::net::SocketAddr::V6` `(SocketAddrV6) -> std::net::SocketAddr`: a native module cannot take `SocketAddrV6`
-- `std::net::SocketAddr::ip` `(&std::net::SocketAddr) -> IpAddr`: a native module cannot take `&std::net::SocketAddr`
-- `std::net::SocketAddr::is_ipv4` `(&std::net::SocketAddr) -> bool`: a native module cannot take `&std::net::SocketAddr`
-- `std::net::SocketAddr::is_ipv6` `(&std::net::SocketAddr) -> bool`: a native module cannot take `&std::net::SocketAddr`
-- `std::net::SocketAddr::new` `(IpAddr, u16) -> std::net::SocketAddr`: a native module cannot take `IpAddr`
-- `std::net::SocketAddr::port` `(&std::net::SocketAddr) -> u16`: a native module cannot take `&std::net::SocketAddr`
-- `std::net::SocketAddr::set_ip` `(&mut std::net::SocketAddr, IpAddr) -> ()`: a native module cannot take `&mut std::net::SocketAddr`
-- `std::net::SocketAddr::set_port` `(&mut std::net::SocketAddr, u16) -> ()`: a native module cannot take `&mut std::net::SocketAddr`
-- `std::net::SocketAddrV4::ip` `(&SocketAddrV4) -> &Ipv4Addr`: a native module cannot take `&SocketAddrV4`
-- `std::net::SocketAddrV4::new` `(Ipv4Addr, u16) -> SocketAddrV4`: a native module cannot take `Ipv4Addr`
-- `std::net::SocketAddrV4::port` `(&SocketAddrV4) -> u16`: a native module cannot take `&SocketAddrV4`
-- `std::net::SocketAddrV4::set_ip` `(&mut SocketAddrV4, Ipv4Addr) -> ()`: a native module cannot take `&mut SocketAddrV4`
-- `std::net::SocketAddrV4::set_port` `(&mut SocketAddrV4, u16) -> ()`: a native module cannot take `&mut SocketAddrV4`
-- `std::net::SocketAddrV6::flowinfo` `(&SocketAddrV6) -> u32`: a native module cannot take `&SocketAddrV6`
-- `std::net::SocketAddrV6::ip` `(&SocketAddrV6) -> &Ipv6Addr`: a native module cannot take `&SocketAddrV6`
-- `std::net::SocketAddrV6::new` `(Ipv6Addr, u16, u32, u32) -> SocketAddrV6`: a native module cannot take `Ipv6Addr`
-- `std::net::SocketAddrV6::port` `(&SocketAddrV6) -> u16`: a native module cannot take `&SocketAddrV6`
-- `std::net::SocketAddrV6::scope_id` `(&SocketAddrV6) -> u32`: a native module cannot take `&SocketAddrV6`
-- `std::net::SocketAddrV6::set_flowinfo` `(&mut SocketAddrV6, u32) -> ()`: a native module cannot take `&mut SocketAddrV6`
-- `std::net::SocketAddrV6::set_ip` `(&mut SocketAddrV6, Ipv6Addr) -> ()`: a native module cannot take `&mut SocketAddrV6`
-- `std::net::SocketAddrV6::set_port` `(&mut SocketAddrV6, u16) -> ()`: a native module cannot take `&mut SocketAddrV6`
-- `std::net::SocketAddrV6::set_scope_id` `(&mut SocketAddrV6, u32) -> ()`: a native module cannot take `&mut SocketAddrV6`
-- `std::net::TcpListener::accept` `(&TcpListener) -> (TcpStream, std::net::SocketAddr), or an error by its kind, else 'error'`: a native module cannot take `&TcpListener`
-- `std::net::TcpListener::bind` `(&str) -> TcpListener, or an error by its kind, else 'error'`: a native module cannot return `TcpListener`
-- `std::net::TcpListener::local_addr` `(&TcpListener) -> std::net::SocketAddr, or an error by its kind, else 'error'`: a native module cannot take `&TcpListener`
-- `std::net::TcpListener::only_v6` `(&TcpListener) -> bool, or an error by its kind, else 'error'`: a native module cannot take `&TcpListener`
-- `std::net::TcpListener::set_nonblocking` `(&TcpListener, bool) -> (), or an error by its kind, else 'error'`: a native module cannot take `&TcpListener`
-- `std::net::TcpListener::set_only_v6` `(&TcpListener, bool) -> (), or an error by its kind, else 'error'`: a native module cannot take `&TcpListener`
-- `std::net::TcpListener::set_ttl` `(&TcpListener, u32) -> (), or an error by its kind, else 'error'`: a native module cannot take `&TcpListener`
-- `std::net::TcpListener::take_error` `(&TcpListener) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot take `&TcpListener`
-- `std::net::TcpListener::try_clone` `(&TcpListener) -> TcpListener, or an error by its kind, else 'error'`: a native module cannot take `&TcpListener`
-- `std::net::TcpListener::ttl` `(&TcpListener) -> u32, or an error by its kind, else 'error'`: a native module cannot take `&TcpListener`
-- `std::net::TcpStream::connect` `(&str) -> TcpStream, or an error by its kind, else 'error'`: a native module cannot return `TcpStream`
-- `std::net::TcpStream::connect_timeout` `(&std::net::SocketAddr, Duration) -> TcpStream, or an error by its kind, else 'error'`: a native module cannot take `&std::net::SocketAddr`
-- `std::net::TcpStream::local_addr` `(&TcpStream) -> std::net::SocketAddr, or an error by its kind, else 'error'`: a native module cannot take `&TcpStream`
-- `std::net::TcpStream::nodelay` `(&TcpStream) -> bool, or an error by its kind, else 'error'`: a native module cannot take `&TcpStream`
-- `std::net::TcpStream::peer_addr` `(&TcpStream) -> std::net::SocketAddr, or an error by its kind, else 'error'`: a native module cannot take `&TcpStream`
-- `std::net::TcpStream::read_timeout` `(&TcpStream) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot take `&TcpStream`
-- `std::net::TcpStream::set_nodelay` `(&TcpStream, bool) -> (), or an error by its kind, else 'error'`: a native module cannot take `&TcpStream`
-- `std::net::TcpStream::set_nonblocking` `(&TcpStream, bool) -> (), or an error by its kind, else 'error'`: a native module cannot take `&TcpStream`
-- `std::net::TcpStream::set_ttl` `(&TcpStream, u32) -> (), or an error by its kind, else 'error'`: a native module cannot take `&TcpStream`
-- `std::net::TcpStream::shutdown` `(&TcpStream, Shutdown) -> (), or an error by its kind, else 'error'`: a native module cannot take `&TcpStream`
-- `std::net::TcpStream::take_error` `(&TcpStream) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot take `&TcpStream`
-- `std::net::TcpStream::try_clone` `(&TcpStream) -> TcpStream, or an error by its kind, else 'error'`: a native module cannot take `&TcpStream`
-- `std::net::TcpStream::ttl` `(&TcpStream) -> u32, or an error by its kind, else 'error'`: a native module cannot take `&TcpStream`
-- `std::net::TcpStream::write_timeout` `(&TcpStream) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot take `&TcpStream`
-- `std::net::UdpSocket::bind` `(&str) -> UdpSocket, or an error by its kind, else 'error'`: a native module cannot return `UdpSocket`
-- `std::net::UdpSocket::broadcast` `(&UdpSocket) -> bool, or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::connect` `(&UdpSocket, &str) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::join_multicast_v4` `(&UdpSocket, &Ipv4Addr, &Ipv4Addr) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::join_multicast_v6` `(&UdpSocket, &Ipv6Addr, u32) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::leave_multicast_v4` `(&UdpSocket, &Ipv4Addr, &Ipv4Addr) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::leave_multicast_v6` `(&UdpSocket, &Ipv6Addr, u32) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::local_addr` `(&UdpSocket) -> std::net::SocketAddr, or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::multicast_loop_v4` `(&UdpSocket) -> bool, or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::multicast_loop_v6` `(&UdpSocket) -> bool, or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::multicast_ttl_v4` `(&UdpSocket) -> u32, or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::peer_addr` `(&UdpSocket) -> std::net::SocketAddr, or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::read_timeout` `(&UdpSocket) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::send` `(&UdpSocket, &[u8]) -> usize, or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::send_to` `(&UdpSocket, &[u8], &str) -> usize, or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::set_broadcast` `(&UdpSocket, bool) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::set_multicast_loop_v4` `(&UdpSocket, bool) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::set_multicast_loop_v6` `(&UdpSocket, bool) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::set_multicast_ttl_v4` `(&UdpSocket, u32) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::set_nonblocking` `(&UdpSocket, bool) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::set_ttl` `(&UdpSocket, u32) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::take_error` `(&UdpSocket) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::try_clone` `(&UdpSocket) -> UdpSocket, or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::ttl` `(&UdpSocket) -> u32, or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::net::UdpSocket::write_timeout` `(&UdpSocket) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot take `&UdpSocket`
-- `std::num::ParseIntError::kind` `(&ParseIntError) -> &IntErrorKind`: a native module cannot take `&ParseIntError`
+- `std::net::Ipv6Addr::to_ipv4` `(&Ipv6Addr) -> Option<Ipv4Addr>`: a native module cannot return `Option<Ipv4Addr>`
+- `std::net::Ipv6Addr::to_ipv4_mapped` `(&Ipv6Addr) -> Option<Ipv4Addr>`: a native module cannot return `Option<Ipv4Addr>`
+- `std::net::TcpListener::accept` `(&TcpListener) -> (TcpStream, std::net::SocketAddr), or an error by its kind, else 'error'`: a native module cannot return `(TcpStream, std::net::SocketAddr)`
+- `std::net::TcpListener::take_error` `(&TcpListener) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>`
+- `std::net::TcpStream::read_timeout` `(&TcpStream) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>`
+- `std::net::TcpStream::take_error` `(&TcpStream) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>`
+- `std::net::TcpStream::write_timeout` `(&TcpStream) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>`
+- `std::net::UdpSocket::read_timeout` `(&UdpSocket) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>`
+- `std::net::UdpSocket::take_error` `(&UdpSocket) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>`
+- `std::net::UdpSocket::write_timeout` `(&UdpSocket) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>`
 - `std::ops::Bound::Excluded` `(T) -> Bound<T>`: a native module cannot take `T`
 - `std::ops::Bound::Included` `(T) -> Bound<T>`: a native module cannot take `T`
 - `std::ops::ControlFlow::Break` `(B) -> ControlFlow<B>`: a native module cannot take `B`
-- `std::ops::ControlFlow::break_value` `(ControlFlow<B>) -> Option<B>`: a native module cannot take `ControlFlow<B>`
-- `std::ops::ControlFlow::is_break` `(&ControlFlow<B>) -> bool`: a native module cannot take `&ControlFlow<B>`
-- `std::ops::ControlFlow::is_continue` `(&ControlFlow<B>) -> bool`: a native module cannot take `&ControlFlow<B>`
-- `std::ops::Range::contains` `(&std::ops::Range<Idx>, &U) -> bool`: a native module cannot take `&std::ops::Range<Idx>`
-- `std::ops::Range::is_empty` `(&std::ops::Range<Idx>) -> bool`: a native module cannot take `&std::ops::Range<Idx>`
-- `std::ops::RangeFrom::contains` `(&std::ops::RangeFrom<Idx>, &U) -> bool`: a native module cannot take `&std::ops::RangeFrom<Idx>`
-- `std::ops::RangeInclusive::contains` `(&std::ops::RangeInclusive<Idx>, &U) -> bool`: a native module cannot take `&std::ops::RangeInclusive<Idx>`
-- `std::ops::RangeInclusive::end` `(&std::ops::RangeInclusive<Idx>) -> &Idx`: a native module cannot take `&std::ops::RangeInclusive<Idx>`
-- `std::ops::RangeInclusive::into_inner` `(std::ops::RangeInclusive<Idx>) -> (Idx, Idx)`: a native module cannot take `std::ops::RangeInclusive<Idx>`
-- `std::ops::RangeInclusive::is_empty` `(&std::ops::RangeInclusive<Idx>) -> bool`: a native module cannot take `&std::ops::RangeInclusive<Idx>`
+- `std::ops::ControlFlow::break_value` `(ControlFlow<B>) -> Option<B>`: a native module cannot take `ControlFlow<B>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::ControlFlow::is_break` `(&ControlFlow<B>) -> bool`: a native module cannot take `&ControlFlow<B>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::ControlFlow::is_continue` `(&ControlFlow<B>) -> bool`: a native module cannot take `&ControlFlow<B>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::Range::contains` `(&std::ops::Range<Idx>, &U) -> bool`: a native module cannot take `&std::ops::Range<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::Range::is_empty` `(&std::ops::Range<Idx>) -> bool`: a native module cannot take `&std::ops::Range<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::RangeFrom::contains` `(&std::ops::RangeFrom<Idx>, &U) -> bool`: a native module cannot take `&std::ops::RangeFrom<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::RangeInclusive::contains` `(&std::ops::RangeInclusive<Idx>, &U) -> bool`: a native module cannot take `&std::ops::RangeInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::RangeInclusive::end` `(&std::ops::RangeInclusive<Idx>) -> &Idx`: a native module cannot take `&std::ops::RangeInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::RangeInclusive::into_inner` `(std::ops::RangeInclusive<Idx>) -> (Idx, Idx)`: a native module cannot take `std::ops::RangeInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::RangeInclusive::is_empty` `(&std::ops::RangeInclusive<Idx>) -> bool`: a native module cannot take `&std::ops::RangeInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
 - `std::ops::RangeInclusive::new` `(Idx, Idx) -> std::ops::RangeInclusive<Idx>`: a native module cannot take `Idx`
-- `std::ops::RangeInclusive::start` `(&std::ops::RangeInclusive<Idx>) -> &Idx`: a native module cannot take `&std::ops::RangeInclusive<Idx>`
-- `std::ops::RangeTo::contains` `(&RangeTo<Idx>, &U) -> bool`: a native module cannot take `&RangeTo<Idx>`
-- `std::ops::RangeToInclusive::contains` `(&std::ops::RangeToInclusive<Idx>, &U) -> bool`: a native module cannot take `&std::ops::RangeToInclusive<Idx>`
-- `std::os::fd::OwnedFd::try_clone` `(&OwnedFd) -> OwnedFd, or an error by its kind, else 'error'`: a native module cannot take `&OwnedFd` (only on linux and macos)
-- `std::os::unix::net::SocketAddr::from_pathname` `(&str) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'`: a native module cannot return `std::os::unix::net::SocketAddr` (only on linux and macos)
-- `std::os::unix::net::SocketAddr::is_unnamed` `(&std::os::unix::net::SocketAddr) -> bool`: a native module cannot take `&std::os::unix::net::SocketAddr` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::bind` `(&str) -> UnixDatagram, or an error by its kind, else 'error'`: a native module cannot return `UnixDatagram` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::bind_addr` `(&std::os::unix::net::SocketAddr) -> UnixDatagram, or an error by its kind, else 'error'`: a native module cannot take `&std::os::unix::net::SocketAddr` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::connect` `(&UnixDatagram, &str) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UnixDatagram` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::connect_addr` `(&UnixDatagram, &std::os::unix::net::SocketAddr) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UnixDatagram` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::local_addr` `(&UnixDatagram) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'`: a native module cannot take `&UnixDatagram` (only on linux and macos)
+- `std::ops::RangeInclusive::start` `(&std::ops::RangeInclusive<Idx>) -> &Idx`: a native module cannot take `&std::ops::RangeInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::RangeTo::contains` `(&RangeTo<Idx>, &U) -> bool`: a native module cannot take `&RangeTo<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ops::RangeToInclusive::contains` `(&std::ops::RangeToInclusive<Idx>, &U) -> bool`: a native module cannot take `&std::ops::RangeToInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
 - `std::os::unix::net::UnixDatagram::pair` `() -> (UnixDatagram, UnixDatagram), or an error by its kind, else 'error'`: a native module cannot return `(UnixDatagram, UnixDatagram)` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::peer_addr` `(&UnixDatagram) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'`: a native module cannot take `&UnixDatagram` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::read_timeout` `(&UnixDatagram) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot take `&UnixDatagram` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::send` `(&UnixDatagram, &[u8]) -> usize, or an error by its kind, else 'error'`: a native module cannot take `&UnixDatagram` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::send_to` `(&UnixDatagram, &[u8], &str) -> usize, or an error by its kind, else 'error'`: a native module cannot take `&UnixDatagram` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::send_to_addr` `(&UnixDatagram, &[u8], &std::os::unix::net::SocketAddr) -> usize, or an error by its kind, else 'error'`: a native module cannot take `&UnixDatagram` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::set_nonblocking` `(&UnixDatagram, bool) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UnixDatagram` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::shutdown` `(&UnixDatagram, Shutdown) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UnixDatagram` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::take_error` `(&UnixDatagram) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot take `&UnixDatagram` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::try_clone` `(&UnixDatagram) -> UnixDatagram, or an error by its kind, else 'error'`: a native module cannot take `&UnixDatagram` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::unbound` `() -> UnixDatagram, or an error by its kind, else 'error'`: a native module cannot return `UnixDatagram` (only on linux and macos)
-- `std::os::unix::net::UnixDatagram::write_timeout` `(&UnixDatagram) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot take `&UnixDatagram` (only on linux and macos)
-- `std::os::unix::net::UnixListener::accept` `(&UnixListener) -> (UnixStream, std::os::unix::net::SocketAddr), or an error by its kind, else 'error'`: a native module cannot take `&UnixListener` (only on linux and macos)
-- `std::os::unix::net::UnixListener::bind` `(&str) -> UnixListener, or an error by its kind, else 'error'`: a native module cannot return `UnixListener` (only on linux and macos)
-- `std::os::unix::net::UnixListener::bind_addr` `(&std::os::unix::net::SocketAddr) -> UnixListener, or an error by its kind, else 'error'`: a native module cannot take `&std::os::unix::net::SocketAddr` (only on linux and macos)
-- `std::os::unix::net::UnixListener::local_addr` `(&UnixListener) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'`: a native module cannot take `&UnixListener` (only on linux and macos)
-- `std::os::unix::net::UnixListener::set_nonblocking` `(&UnixListener, bool) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UnixListener` (only on linux and macos)
-- `std::os::unix::net::UnixListener::take_error` `(&UnixListener) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot take `&UnixListener` (only on linux and macos)
-- `std::os::unix::net::UnixListener::try_clone` `(&UnixListener) -> UnixListener, or an error by its kind, else 'error'`: a native module cannot take `&UnixListener` (only on linux and macos)
-- `std::os::unix::net::UnixStream::connect` `(&str) -> UnixStream, or an error by its kind, else 'error'`: a native module cannot return `UnixStream` (only on linux and macos)
-- `std::os::unix::net::UnixStream::connect_addr` `(&std::os::unix::net::SocketAddr) -> UnixStream, or an error by its kind, else 'error'`: a native module cannot take `&std::os::unix::net::SocketAddr` (only on linux and macos)
-- `std::os::unix::net::UnixStream::local_addr` `(&UnixStream) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'`: a native module cannot take `&UnixStream` (only on linux and macos)
+- `std::os::unix::net::UnixDatagram::read_timeout` `(&UnixDatagram) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>` (only on linux and macos)
+- `std::os::unix::net::UnixDatagram::take_error` `(&UnixDatagram) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>` (only on linux and macos)
+- `std::os::unix::net::UnixDatagram::write_timeout` `(&UnixDatagram) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>` (only on linux and macos)
+- `std::os::unix::net::UnixListener::accept` `(&UnixListener) -> (UnixStream, std::os::unix::net::SocketAddr), or an error by its kind, else 'error'`: a native module cannot return `(UnixStream, std::os::unix::net::SocketAddr)` (only on linux and macos)
+- `std::os::unix::net::UnixListener::take_error` `(&UnixListener) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>` (only on linux and macos)
 - `std::os::unix::net::UnixStream::pair` `() -> (UnixStream, UnixStream), or an error by its kind, else 'error'`: a native module cannot return `(UnixStream, UnixStream)` (only on linux and macos)
-- `std::os::unix::net::UnixStream::peer_addr` `(&UnixStream) -> std::os::unix::net::SocketAddr, or an error by its kind, else 'error'`: a native module cannot take `&UnixStream` (only on linux and macos)
-- `std::os::unix::net::UnixStream::read_timeout` `(&UnixStream) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot take `&UnixStream` (only on linux and macos)
-- `std::os::unix::net::UnixStream::set_nonblocking` `(&UnixStream, bool) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UnixStream` (only on linux and macos)
-- `std::os::unix::net::UnixStream::shutdown` `(&UnixStream, Shutdown) -> (), or an error by its kind, else 'error'`: a native module cannot take `&UnixStream` (only on linux and macos)
-- `std::os::unix::net::UnixStream::take_error` `(&UnixStream) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot take `&UnixStream` (only on linux and macos)
-- `std::os::unix::net::UnixStream::try_clone` `(&UnixStream) -> UnixStream, or an error by its kind, else 'error'`: a native module cannot take `&UnixStream` (only on linux and macos)
-- `std::os::unix::net::UnixStream::write_timeout` `(&UnixStream) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot take `&UnixStream` (only on linux and macos)
-- `std::os::windows::io::OwnedHandle::try_clone` `(&OwnedHandle) -> OwnedHandle, or an error by its kind, else 'error'`: a native module cannot take `&OwnedHandle` (only on windows)
-- `std::os::windows::io::OwnedSocket::try_clone` `(&OwnedSocket) -> OwnedSocket, or an error by its kind, else 'error'`: a native module cannot take `&OwnedSocket` (only on windows)
-- `std::path::PathBuf::add_extension` `(&mut PathBuf, &str) -> bool`: a native module cannot take `&mut PathBuf`
-- `std::path::PathBuf::capacity` `(&PathBuf) -> usize`: a native module cannot take `&PathBuf`
-- `std::path::PathBuf::clear` `(&mut PathBuf) -> ()`: a native module cannot take `&mut PathBuf`
-- `std::path::PathBuf::into_os_string` `(PathBuf) -> OsString`: a native module cannot take `PathBuf`
-- `std::path::PathBuf::new` `() -> PathBuf`: a native module cannot return `PathBuf`
-- `std::path::PathBuf::pop` `(&mut PathBuf) -> bool`: a native module cannot take `&mut PathBuf`
-- `std::path::PathBuf::push` `(&mut PathBuf, &str) -> ()`: a native module cannot take `&mut PathBuf`
-- `std::path::PathBuf::set_extension` `(&mut PathBuf, &str) -> bool`: a native module cannot take `&mut PathBuf`
-- `std::path::PathBuf::set_file_name` `(&mut PathBuf, &str) -> ()`: a native module cannot take `&mut PathBuf`
-- `std::path::PathBuf::shrink_to` `(&mut PathBuf, usize) -> ()`: a native module cannot take `&mut PathBuf`
-- `std::path::PathBuf::shrink_to_fit` `(&mut PathBuf) -> ()`: a native module cannot take `&mut PathBuf`
-- `std::path::PathBuf::try_reserve` `(&mut PathBuf, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut PathBuf`
-- `std::path::PathBuf::try_reserve_exact` `(&mut PathBuf, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut PathBuf`
-- `std::path::absolute` `(&str) -> PathBuf, or an error by its kind, else 'error'`: a native module cannot return `PathBuf`
-- `std::primitive::f64::classify` `(f64) -> FpCategory`: a native module cannot return `FpCategory`
+- `std::os::unix::net::UnixStream::read_timeout` `(&UnixStream) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>` (only on linux and macos)
+- `std::os::unix::net::UnixStream::take_error` `(&UnixStream) -> Option<std::io::Error>, or an error by its kind, else 'error'`: a native module cannot return `Option<std::io::Error>` (only on linux and macos)
+- `std::os::unix::net::UnixStream::write_timeout` `(&UnixStream) -> Option<Duration>, or an error by its kind, else 'error'`: a native module cannot return `Option<Duration>` (only on linux and macos)
 - `std::primitive::f64::sin_cos` `(f64) -> (f64, f64)`: a native module cannot return `(f64, f64)`
 - `std::primitive::i16::overflowing_abs` `(i16) -> (i16, bool)`: a native module cannot return `(i16, bool)`
 - `std::primitive::i16::overflowing_add` `(i16, i16) -> (i16, bool)`: a native module cannot return `(i16, bool)`
@@ -662,7 +398,6 @@
 - `std::primitive::u8::carrying_add` `(u8, u8, bool) -> (u8, bool)`: a native module cannot return `(u8, bool)`
 - `std::primitive::u8::carrying_mul` `(u8, u8, u8) -> (u8, u8)`: a native module cannot return `(u8, u8)`
 - `std::primitive::u8::carrying_mul_add` `(u8, u8, u8, u8) -> (u8, u8)`: a native module cannot return `(u8, u8)`
-- `std::primitive::u8::escape_ascii` `(u8) -> std::ascii::EscapeDefault`: a native module cannot return `std::ascii::EscapeDefault`
 - `std::primitive::u8::overflowing_add` `(u8, u8) -> (u8, bool)`: a native module cannot return `(u8, bool)`
 - `std::primitive::u8::overflowing_add_signed` `(u8, i8) -> (u8, bool)`: a native module cannot return `(u8, bool)`
 - `std::primitive::u8::overflowing_div` `(u8, u8) -> (u8, bool)`: a native module cannot return `(u8, bool)`
@@ -693,176 +428,101 @@
 - `std::primitive::usize::overflowing_shr` `(usize, u32) -> (usize, bool)`: a native module cannot return `(usize, bool)`
 - `std::primitive::usize::overflowing_sub` `(usize, usize) -> (usize, bool)`: a native module cannot return `(usize, bool)`
 - `std::primitive::usize::overflowing_sub_signed` `(usize, isize) -> (usize, bool)`: a native module cannot return `(usize, bool)`
-- `std::process::Child::id` `(&Child) -> u32`: a native module cannot take `&Child`
-- `std::process::Child::kill` `(&mut Child) -> (), or an error by its kind, else 'error'`: a native module cannot take `&mut Child`
-- `std::process::Child::try_wait` `(&mut Child) -> Option<ExitStatus>, or an error by its kind, else 'error'`: a native module cannot take `&mut Child`
-- `std::process::Child::wait` `(&mut Child) -> ExitStatus, or an error by its kind, else 'error'`: a native module cannot take `&mut Child`
-- `std::process::Child::wait_with_output` `(Child) -> Output, or an error by its kind, else 'error'`: a native module cannot take `Child`
-- `std::process::Command::new` `(&str) -> Command`: a native module cannot return `Command`
-- `std::process::Command::output` `(&mut Command) -> Output, or an error by its kind, else 'error'`: a native module cannot take `&mut Command`
-- `std::process::Command::spawn` `(&mut Command) -> Child, or an error by its kind, else 'error'`: a native module cannot take `&mut Command`
-- `std::process::Command::status` `(&mut Command) -> ExitStatus, or an error by its kind, else 'error'`: a native module cannot take `&mut Command`
-- `std::process::ExitStatus::code` `(&ExitStatus) -> Option<i32>`: a native module cannot take `&ExitStatus`
-- `std::process::ExitStatus::success` `(&ExitStatus) -> bool`: a native module cannot take `&ExitStatus`
-- `std::process::Stdio::inherit` `() -> Stdio`: a native module cannot return `Stdio`
-- `std::process::Stdio::null` `() -> Stdio`: a native module cannot return `Stdio`
-- `std::process::Stdio::piped` `() -> Stdio`: a native module cannot return `Stdio`
-- `std::ptr::NonNull::align_offset` `(NonNull<T>, usize) -> usize`: a native module cannot take `NonNull<T>`
-- `std::ptr::NonNull::cast` `(NonNull<T>) -> NonNull<U>`: a native module cannot take `NonNull<T>`
-- `std::ptr::NonNull::dangling` `() -> NonNull<T>`: a native module cannot return `NonNull<T>`
+- `std::process::Child::try_wait` `(&mut Child) -> Option<ExitStatus>, or an error by its kind, else 'error'`: a native module cannot return `Option<ExitStatus>`
+- `std::ptr::NonNull::align_offset` `(NonNull<T>, usize) -> usize`: a native module cannot take `NonNull<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ptr::NonNull::cast` `(NonNull<T>) -> NonNull<U>`: a native module cannot take `NonNull<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::ptr::NonNull::dangling` `() -> NonNull<T>`: a native module cannot return `NonNull<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::ptr::NonNull::from_ref` `(&T) -> NonNull<T>`: a native module cannot take `&T`
-- `std::ptr::NonNull::is_aligned` `(NonNull<T>) -> bool`: a native module cannot take `NonNull<T>`
-- `std::range::Range::contains` `(&std::range::Range<Idx>, &U) -> bool`: a native module cannot take `&std::range::Range<Idx>`
-- `std::range::Range::is_empty` `(&std::range::Range<Idx>) -> bool`: a native module cannot take `&std::range::Range<Idx>`
-- `std::range::RangeFrom::contains` `(&std::range::RangeFrom<Idx>, &U) -> bool`: a native module cannot take `&std::range::RangeFrom<Idx>`
-- `std::range::RangeInclusive::contains` `(&std::range::RangeInclusive<Idx>, &U) -> bool`: a native module cannot take `&std::range::RangeInclusive<Idx>`
-- `std::range::RangeInclusive::is_empty` `(&std::range::RangeInclusive<Idx>) -> bool`: a native module cannot take `&std::range::RangeInclusive<Idx>`
-- `std::range::RangeToInclusive::contains` `(&std::range::RangeToInclusive<Idx>, &U) -> bool`: a native module cannot take `&std::range::RangeToInclusive<Idx>`
-- `std::rc::Rc::downgrade` `(&Rc<T>) -> std::rc::Weak<T>`: a native module cannot take `&Rc<T>`
-- `std::rc::Rc::into_inner` `(Rc<T>) -> Option<T>`: a native module cannot take `Rc<T>`
+- `std::ptr::NonNull::is_aligned` `(NonNull<T>) -> bool`: a native module cannot take `NonNull<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::range::Range::contains` `(&std::range::Range<Idx>, &U) -> bool`: a native module cannot take `&std::range::Range<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::range::Range::is_empty` `(&std::range::Range<Idx>) -> bool`: a native module cannot take `&std::range::Range<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::range::RangeFrom::contains` `(&std::range::RangeFrom<Idx>, &U) -> bool`: a native module cannot take `&std::range::RangeFrom<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::range::RangeInclusive::contains` `(&std::range::RangeInclusive<Idx>, &U) -> bool`: a native module cannot take `&std::range::RangeInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::range::RangeInclusive::is_empty` `(&std::range::RangeInclusive<Idx>) -> bool`: a native module cannot take `&std::range::RangeInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::range::RangeToInclusive::contains` `(&std::range::RangeToInclusive<Idx>, &U) -> bool`: a native module cannot take `&std::range::RangeToInclusive<Idx>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Rc::downgrade` `(&Rc<T>) -> std::rc::Weak<T>`: a native module cannot take `&Rc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Rc::into_inner` `(Rc<T>) -> Option<T>`: a native module cannot take `Rc<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::rc::Rc::new` `(T) -> Rc<T>`: a native module cannot take `T`
-- `std::rc::Rc::ptr_eq` `(&Rc<T>, &Rc<T>) -> bool`: a native module cannot take `&Rc<T>`
-- `std::rc::Rc::strong_count` `(&Rc<T>) -> usize`: a native module cannot take `&Rc<T>`
-- `std::rc::Rc::unwrap_or_clone` `(Rc<T>) -> T`: a native module cannot take `Rc<T>`
-- `std::rc::Rc::weak_count` `(&Rc<T>) -> usize`: a native module cannot take `&Rc<T>`
-- `std::rc::Weak::new` `() -> std::rc::Weak<T>`: a native module cannot return `std::rc::Weak<T>`
-- `std::rc::Weak::ptr_eq` `(&std::rc::Weak<T>, &std::rc::Weak<T>) -> bool`: a native module cannot take `&std::rc::Weak<T>`
-- `std::rc::Weak::strong_count` `(&std::rc::Weak<T>) -> usize`: a native module cannot take `&std::rc::Weak<T>`
-- `std::rc::Weak::upgrade` `(&std::rc::Weak<T>) -> Option<Rc<T>>`: a native module cannot take `&std::rc::Weak<T>`
-- `std::rc::Weak::weak_count` `(&std::rc::Weak<T>) -> usize`: a native module cannot take `&std::rc::Weak<T>`
-- `std::str::Utf8Error::error_len` `(&Utf8Error) -> Option<usize>`: a native module cannot take `&Utf8Error`
-- `std::str::Utf8Error::valid_up_to` `(&Utf8Error) -> usize`: a native module cannot take `&Utf8Error`
-- `std::string::FromUtf8Error::as_bytes` `(&FromUtf8Error) -> &[u8]`: a native module cannot take `&FromUtf8Error`
-- `std::string::FromUtf8Error::into_bytes` `(FromUtf8Error) -> Vec<u8>`: a native module cannot take `FromUtf8Error`
-- `std::string::FromUtf8Error::into_utf8_lossy` `(FromUtf8Error) -> String`: a native module cannot take `FromUtf8Error`
-- `std::string::FromUtf8Error::utf8_error` `(&FromUtf8Error) -> Utf8Error`: a native module cannot take `&FromUtf8Error`
-- `std::sync::Arc::downgrade` `(&Arc<T>) -> std::sync::Weak<T>`: a native module cannot take `&Arc<T>`
-- `std::sync::Arc::into_inner` `(Arc<T>) -> Option<T>`: a native module cannot take `Arc<T>`
+- `std::rc::Rc::ptr_eq` `(&Rc<T>, &Rc<T>) -> bool`: a native module cannot take `&Rc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Rc::strong_count` `(&Rc<T>) -> usize`: a native module cannot take `&Rc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Rc::unwrap_or_clone` `(Rc<T>) -> T`: a native module cannot take `Rc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Rc::weak_count` `(&Rc<T>) -> usize`: a native module cannot take `&Rc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Weak::new` `() -> std::rc::Weak<T>`: a native module cannot return `std::rc::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Weak::ptr_eq` `(&std::rc::Weak<T>, &std::rc::Weak<T>) -> bool`: a native module cannot take `&std::rc::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Weak::strong_count` `(&std::rc::Weak<T>) -> usize`: a native module cannot take `&std::rc::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Weak::upgrade` `(&std::rc::Weak<T>) -> Option<Rc<T>>`: a native module cannot take `&std::rc::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::rc::Weak::weak_count` `(&std::rc::Weak<T>) -> usize`: a native module cannot take `&std::rc::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Arc::downgrade` `(&Arc<T>) -> std::sync::Weak<T>`: a native module cannot take `&Arc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Arc::into_inner` `(Arc<T>) -> Option<T>`: a native module cannot take `Arc<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::sync::Arc::new` `(T) -> Arc<T>`: a native module cannot take `T`
-- `std::sync::Arc::ptr_eq` `(&Arc<T>, &Arc<T>) -> bool`: a native module cannot take `&Arc<T>`
-- `std::sync::Arc::strong_count` `(&Arc<T>) -> usize`: a native module cannot take `&Arc<T>`
-- `std::sync::Arc::unwrap_or_clone` `(Arc<T>) -> T`: a native module cannot take `Arc<T>`
-- `std::sync::Arc::weak_count` `(&Arc<T>) -> usize`: a native module cannot take `&Arc<T>`
-- `std::sync::Barrier::new` `(usize) -> Barrier`: a native module cannot return `Barrier`
-- `std::sync::Barrier::wait` `(&Barrier) -> BarrierWaitResult`: a native module cannot take `&Barrier`
-- `std::sync::BarrierWaitResult::is_leader` `(&BarrierWaitResult) -> bool`: a native module cannot take `&BarrierWaitResult`
-- `std::sync::Condvar::new` `() -> std::sync::Condvar`: a native module cannot return `std::sync::Condvar`
-- `std::sync::Condvar::notify_all` `(&std::sync::Condvar) -> ()`: a native module cannot take `&std::sync::Condvar`
-- `std::sync::Condvar::notify_one` `(&std::sync::Condvar) -> ()`: a native module cannot take `&std::sync::Condvar`
-- `std::sync::LazyLock::force` `(&LazyLock<T, fn() -> Item>) -> &T`: a native module cannot take `&LazyLock<T, fn() -> Item>`
-- `std::sync::LazyLock::get` `(&LazyLock<T, fn() -> Item>) -> Option<&T>`: a native module cannot take `&LazyLock<T, fn() -> Item>`
-- `std::sync::Mutex::clear_poison` `(&std::sync::Mutex<T>) -> ()`: a native module cannot take `&std::sync::Mutex<T>`
-- `std::sync::Mutex::into_inner` `(std::sync::Mutex<T>) -> T, or the error 'poison_error'`: a native module cannot take `std::sync::Mutex<T>`
-- `std::sync::Mutex::is_poisoned` `(&std::sync::Mutex<T>) -> bool`: a native module cannot take `&std::sync::Mutex<T>`
+- `std::sync::Arc::ptr_eq` `(&Arc<T>, &Arc<T>) -> bool`: a native module cannot take `&Arc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Arc::strong_count` `(&Arc<T>) -> usize`: a native module cannot take `&Arc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Arc::unwrap_or_clone` `(Arc<T>) -> T`: a native module cannot take `Arc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Arc::weak_count` `(&Arc<T>) -> usize`: a native module cannot take `&Arc<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::LazyLock::force` `(&LazyLock<T, fn() -> Item>) -> &T`: a native module cannot take `&LazyLock<T, fn() -> Item>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::LazyLock::get` `(&LazyLock<T, fn() -> Item>) -> Option<&T>`: a native module cannot take `&LazyLock<T, fn() -> Item>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Mutex::clear_poison` `(&std::sync::Mutex<T>) -> ()`: a native module cannot take `&std::sync::Mutex<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Mutex::into_inner` `(std::sync::Mutex<T>) -> T, or the error 'poison_error'`: a native module cannot take `std::sync::Mutex<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Mutex::is_poisoned` `(&std::sync::Mutex<T>) -> bool`: a native module cannot take `&std::sync::Mutex<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::sync::Mutex::new` `(T) -> std::sync::Mutex<T>`: a native module cannot take `T`
-- `std::sync::Once::is_completed` `(&std::sync::Once) -> bool`: a native module cannot take `&std::sync::Once`
-- `std::sync::Once::new` `() -> std::sync::Once`: a native module cannot return `std::sync::Once`
-- `std::sync::Once::wait` `(&std::sync::Once) -> ()`: a native module cannot take `&std::sync::Once`
-- `std::sync::Once::wait_force` `(&std::sync::Once) -> ()`: a native module cannot take `&std::sync::Once`
-- `std::sync::OnceLock::get` `(&OnceLock<T>) -> Option<&T>`: a native module cannot take `&OnceLock<T>`
-- `std::sync::OnceLock::into_inner` `(OnceLock<T>) -> Option<T>`: a native module cannot take `OnceLock<T>`
-- `std::sync::OnceLock::new` `() -> OnceLock<T>`: a native module cannot return `OnceLock<T>`
-- `std::sync::OnceLock::take` `(&mut OnceLock<T>) -> Option<T>`: a native module cannot take `&mut OnceLock<T>`
-- `std::sync::OnceLock::wait` `(&OnceLock<T>) -> &T`: a native module cannot take `&OnceLock<T>`
-- `std::sync::OnceState::is_poisoned` `(&OnceState) -> bool`: a native module cannot take `&OnceState`
-- `std::sync::PoisonError::get_ref` `(&PoisonError<T>) -> &T`: a native module cannot take `&PoisonError<T>`
-- `std::sync::PoisonError::into_inner` `(PoisonError<T>) -> T`: a native module cannot take `PoisonError<T>`
+- `std::sync::OnceLock::get` `(&OnceLock<T>) -> Option<&T>`: a native module cannot take `&OnceLock<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::OnceLock::into_inner` `(OnceLock<T>) -> Option<T>`: a native module cannot take `OnceLock<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::OnceLock::new` `() -> OnceLock<T>`: a native module cannot return `OnceLock<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::OnceLock::take` `(&mut OnceLock<T>) -> Option<T>`: a native module cannot take `&mut OnceLock<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::OnceLock::wait` `(&OnceLock<T>) -> &T`: a native module cannot take `&OnceLock<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::PoisonError::get_ref` `(&PoisonError<T>) -> &T`: a native module cannot take `&PoisonError<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::PoisonError::into_inner` `(PoisonError<T>) -> T`: a native module cannot take `PoisonError<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::sync::PoisonError::new` `(T) -> PoisonError<T>`: a native module cannot take `T`
-- `std::sync::RwLock::clear_poison` `(&std::sync::RwLock<T>) -> ()`: a native module cannot take `&std::sync::RwLock<T>`
-- `std::sync::RwLock::into_inner` `(std::sync::RwLock<T>) -> T, or the error 'poison_error'`: a native module cannot take `std::sync::RwLock<T>`
-- `std::sync::RwLock::is_poisoned` `(&std::sync::RwLock<T>) -> bool`: a native module cannot take `&std::sync::RwLock<T>`
+- `std::sync::RwLock::clear_poison` `(&std::sync::RwLock<T>) -> ()`: a native module cannot take `&std::sync::RwLock<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::RwLock::into_inner` `(std::sync::RwLock<T>) -> T, or the error 'poison_error'`: a native module cannot take `std::sync::RwLock<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::RwLock::is_poisoned` `(&std::sync::RwLock<T>) -> bool`: a native module cannot take `&std::sync::RwLock<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::sync::RwLock::new` `(T) -> std::sync::RwLock<T>`: a native module cannot take `T`
-- `std::sync::TryLockError::Poisoned` `(PoisonError<T>) -> std::sync::TryLockError<T>`: a native module cannot take `PoisonError<T>`
-- `std::sync::WaitTimeoutResult::timed_out` `(&WaitTimeoutResult) -> bool`: a native module cannot take `&WaitTimeoutResult`
-- `std::sync::Weak::new` `() -> std::sync::Weak<T>`: a native module cannot return `std::sync::Weak<T>`
-- `std::sync::Weak::ptr_eq` `(&std::sync::Weak<T>, &std::sync::Weak<T>) -> bool`: a native module cannot take `&std::sync::Weak<T>`
-- `std::sync::Weak::strong_count` `(&std::sync::Weak<T>) -> usize`: a native module cannot take `&std::sync::Weak<T>`
-- `std::sync::Weak::upgrade` `(&std::sync::Weak<T>) -> Option<Arc<T>>`: a native module cannot take `&std::sync::Weak<T>`
-- `std::sync::Weak::weak_count` `(&std::sync::Weak<T>) -> usize`: a native module cannot take `&std::sync::Weak<T>`
-- `std::sync::atomic::compiler_fence` `(std::sync::atomic::Ordering) -> ()`: a native module cannot take `std::sync::atomic::Ordering`
-- `std::sync::atomic::fence` `(std::sync::atomic::Ordering) -> ()`: a native module cannot take `std::sync::atomic::Ordering`
-- `std::sync::mpsc::Receiver::recv` `(&std::sync::mpsc::Receiver<T>) -> T, or the error 'recv_error'`: a native module cannot take `&std::sync::mpsc::Receiver<T>`
-- `std::sync::mpsc::Receiver::recv_timeout` `(&std::sync::mpsc::Receiver<T>, Duration) -> T, or the error 'recv_timeout_error'`: a native module cannot take `&std::sync::mpsc::Receiver<T>`
-- `std::sync::mpsc::Receiver::try_recv` `(&std::sync::mpsc::Receiver<T>) -> T, or the error 'try_recv_error'`: a native module cannot take `&std::sync::mpsc::Receiver<T>`
-- `std::sync::mpsc::Sender::send` `(&std::sync::mpsc::Sender<T>, T) -> (), or the error 'send_error'`: a native module cannot take `&std::sync::mpsc::Sender<T>`
-- `std::sync::mpsc::SyncSender::send` `(&SyncSender<T>, T) -> (), or the error 'send_error'`: a native module cannot take `&SyncSender<T>`
-- `std::sync::mpsc::SyncSender::try_send` `(&SyncSender<T>, T) -> (), or the error 'try_send_error'`: a native module cannot take `&SyncSender<T>`
+- `std::sync::TryLockError::Poisoned` `(PoisonError<T>) -> std::sync::TryLockError<T>`: a native module cannot take `PoisonError<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Weak::new` `() -> std::sync::Weak<T>`: a native module cannot return `std::sync::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Weak::ptr_eq` `(&std::sync::Weak<T>, &std::sync::Weak<T>) -> bool`: a native module cannot take `&std::sync::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Weak::strong_count` `(&std::sync::Weak<T>) -> usize`: a native module cannot take `&std::sync::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Weak::upgrade` `(&std::sync::Weak<T>) -> Option<Arc<T>>`: a native module cannot take `&std::sync::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::Weak::weak_count` `(&std::sync::Weak<T>) -> usize`: a native module cannot take `&std::sync::Weak<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::mpsc::Receiver::recv` `(&std::sync::mpsc::Receiver<T>) -> T, or the error 'recv_error'`: a native module cannot take `&std::sync::mpsc::Receiver<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::mpsc::Receiver::recv_timeout` `(&std::sync::mpsc::Receiver<T>, Duration) -> T, or the error 'recv_timeout_error'`: a native module cannot take `&std::sync::mpsc::Receiver<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::mpsc::Receiver::try_recv` `(&std::sync::mpsc::Receiver<T>) -> T, or the error 'try_recv_error'`: a native module cannot take `&std::sync::mpsc::Receiver<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::mpsc::Sender::send` `(&std::sync::mpsc::Sender<T>, T) -> (), or the error 'send_error'`: a native module cannot take `&std::sync::mpsc::Sender<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::mpsc::SyncSender::send` `(&SyncSender<T>, T) -> (), or the error 'send_error'`: a native module cannot take `&SyncSender<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::sync::mpsc::SyncSender::try_send` `(&SyncSender<T>, T) -> (), or the error 'try_send_error'`: a native module cannot take `&SyncSender<T>`: what is in it has a type of `luau-vm`, which no library has
 - `std::sync::mpsc::TrySendError::Disconnected` `(T) -> TrySendError<T>`: a native module cannot take `T`
 - `std::sync::mpsc::TrySendError::Full` `(T) -> TrySendError<T>`: a native module cannot take `T`
 - `std::sync::mpsc::channel` `() -> (std::sync::mpsc::Sender<T>, std::sync::mpsc::Receiver<T>)`: a native module cannot return `(std::sync::mpsc::Sender<T>, std::sync::mpsc::Receiver<T>)`
 - `std::sync::mpsc::sync_channel` `(usize) -> (SyncSender<T>, std::sync::mpsc::Receiver<T>)`: a native module cannot return `(SyncSender<T>, std::sync::mpsc::Receiver<T>)`
 - `std::task::Poll::Ready` `(T) -> Poll<T>`: a native module cannot take `T`
-- `std::task::Poll::is_pending` `(&Poll<T>) -> bool`: a native module cannot take `&Poll<T>`
-- `std::task::Poll::is_ready` `(&Poll<T>) -> bool`: a native module cannot take `&Poll<T>`
-- `std::task::Waker::vtable` `(&Waker) -> &RawWakerVTable`: a native module cannot take `&Waker`
-- `std::task::Waker::wake` `(Waker) -> ()`: a native module cannot take `Waker`
-- `std::task::Waker::wake_by_ref` `(&Waker) -> ()`: a native module cannot take `&Waker`
-- `std::task::Waker::will_wake` `(&Waker, &Waker) -> bool`: a native module cannot take `&Waker`
-- `std::thread::Builder::new` `() -> Builder`: a native module cannot return `Builder`
-- `std::thread::Builder::stack_size` `(Builder, usize) -> Builder`: a native module cannot take `Builder`
-- `std::thread::JoinHandle::is_finished` `(&JoinHandle<T>) -> bool`: a native module cannot take `&JoinHandle<T>`
-- `std::thread::Thread::id` `(&Thread) -> ThreadId`: a native module cannot take `&Thread`
-- `std::thread::Thread::name` `(&Thread) -> Option<&str>`: a native module cannot take `&Thread`
-- `std::thread::Thread::unpark` `(&Thread) -> ()`: a native module cannot take `&Thread`
-- `std::thread::current` `() -> Thread`: a native module cannot return `Thread`
-- `std::thread::park_timeout` `(Duration) -> ()`: a native module cannot take `Duration`
-- `std::thread::sleep` `(Duration) -> ()`: a native module cannot take `Duration`
-- `std::time::Duration::abs_diff` `(Duration, Duration) -> Duration`: a native module cannot take `Duration`
-- `std::time::Duration::as_secs` `(&Duration) -> u64`: a native module cannot take `&Duration`
-- `std::time::Duration::as_secs_f64` `(&Duration) -> f64`: a native module cannot take `&Duration`
-- `std::time::Duration::checked_add` `(Duration, Duration) -> Option<Duration>`: a native module cannot take `Duration`
-- `std::time::Duration::checked_div` `(Duration, u32) -> Option<Duration>`: a native module cannot take `Duration`
-- `std::time::Duration::checked_mul` `(Duration, u32) -> Option<Duration>`: a native module cannot take `Duration`
-- `std::time::Duration::checked_sub` `(Duration, Duration) -> Option<Duration>`: a native module cannot take `Duration`
-- `std::time::Duration::div_duration_f64` `(Duration, Duration) -> f64`: a native module cannot take `Duration`
-- `std::time::Duration::div_f64` `(Duration, f64) -> Duration`: a native module cannot take `Duration`
-- `std::time::Duration::from_hours` `(u64) -> Duration`: a native module cannot return `Duration`
-- `std::time::Duration::from_micros` `(u64) -> Duration`: a native module cannot return `Duration`
-- `std::time::Duration::from_millis` `(u64) -> Duration`: a native module cannot return `Duration`
-- `std::time::Duration::from_mins` `(u64) -> Duration`: a native module cannot return `Duration`
-- `std::time::Duration::from_nanos` `(u64) -> Duration`: a native module cannot return `Duration`
-- `std::time::Duration::from_secs` `(u64) -> Duration`: a native module cannot return `Duration`
-- `std::time::Duration::from_secs_f64` `(f64) -> Duration`: a native module cannot return `Duration`
-- `std::time::Duration::is_zero` `(&Duration) -> bool`: a native module cannot take `&Duration`
-- `std::time::Duration::mul_f64` `(Duration, f64) -> Duration`: a native module cannot take `Duration`
-- `std::time::Duration::new` `(u64, u32) -> Duration`: a native module cannot return `Duration`
-- `std::time::Duration::saturating_add` `(Duration, Duration) -> Duration`: a native module cannot take `Duration`
-- `std::time::Duration::saturating_mul` `(Duration, u32) -> Duration`: a native module cannot take `Duration`
-- `std::time::Duration::saturating_sub` `(Duration, Duration) -> Duration`: a native module cannot take `Duration`
-- `std::time::Duration::subsec_micros` `(&Duration) -> u32`: a native module cannot take `&Duration`
-- `std::time::Duration::subsec_millis` `(&Duration) -> u32`: a native module cannot take `&Duration`
-- `std::time::Duration::subsec_nanos` `(&Duration) -> u32`: a native module cannot take `&Duration`
-- `std::time::Duration::try_from_secs_f64` `(f64) -> Duration, or the error 'try_from_float_secs_error'`: a native module cannot return `Duration`
-- `std::time::Instant::checked_add` `(&Instant, Duration) -> Option<Instant>`: a native module cannot take `&Instant`
-- `std::time::Instant::checked_duration_since` `(&Instant, Instant) -> Option<Duration>`: a native module cannot take `&Instant`
-- `std::time::Instant::checked_sub` `(&Instant, Duration) -> Option<Instant>`: a native module cannot take `&Instant`
-- `std::time::Instant::duration_since` `(&Instant, Instant) -> Duration`: a native module cannot take `&Instant`
-- `std::time::Instant::elapsed` `(&Instant) -> Duration`: a native module cannot take `&Instant`
-- `std::time::Instant::now` `() -> Instant`: a native module cannot return `Instant`
-- `std::time::Instant::saturating_duration_since` `(&Instant, Instant) -> Duration`: a native module cannot take `&Instant`
-- `std::time::SystemTime::checked_add` `(&SystemTime, Duration) -> Option<SystemTime>`: a native module cannot take `&SystemTime`
-- `std::time::SystemTime::checked_sub` `(&SystemTime, Duration) -> Option<SystemTime>`: a native module cannot take `&SystemTime`
-- `std::time::SystemTime::duration_since` `(&SystemTime, SystemTime) -> Duration, or the error 'system_time_error'`: a native module cannot take `&SystemTime`
-- `std::time::SystemTime::elapsed` `(&SystemTime) -> Duration, or the error 'system_time_error'`: a native module cannot take `&SystemTime`
-- `std::time::SystemTime::now` `() -> SystemTime`: a native module cannot return `SystemTime`
-- `std::time::SystemTimeError::duration` `(&SystemTimeError) -> Duration`: a native module cannot take `&SystemTimeError`
-- `std::vec::Vec::allocator` `(&Vec<T>) -> &std::alloc::Global`: a native module cannot take `&Vec<T>`
-- `std::vec::Vec::append` `(&mut Vec<T>, &mut Vec<T>) -> ()`: a native module cannot take `&mut Vec<T>`
-- `std::vec::Vec::capacity` `(&Vec<T>) -> usize`: a native module cannot take `&Vec<T>`
-- `std::vec::Vec::clear` `(&mut Vec<T>) -> ()`: a native module cannot take `&mut Vec<T>`
-- `std::vec::Vec::dedup` `(&mut Vec<T>) -> ()`: a native module cannot take `&mut Vec<T>`
-- `std::vec::Vec::insert` `(&mut Vec<T>, usize, T) -> ()`: a native module cannot take `&mut Vec<T>`
-- `std::vec::Vec::is_empty` `(&Vec<T>) -> bool`: a native module cannot take `&Vec<T>`
-- `std::vec::Vec::len` `(&Vec<T>) -> usize`: a native module cannot take `&Vec<T>`
-- `std::vec::Vec::new` `() -> Vec<T>`: a native module cannot return `Vec<T>`
-- `std::vec::Vec::new_in` `(std::alloc::Global) -> Vec<T>`: a native module cannot take `std::alloc::Global`
-- `std::vec::Vec::pop` `(&mut Vec<T>) -> Option<T>`: a native module cannot take `&mut Vec<T>`
-- `std::vec::Vec::push` `(&mut Vec<T>, T) -> ()`: a native module cannot take `&mut Vec<T>`
-- `std::vec::Vec::remove` `(&mut Vec<T>, usize) -> T`: a native module cannot take `&mut Vec<T>`
-- `std::vec::Vec::shrink_to` `(&mut Vec<T>, usize) -> ()`: a native module cannot take `&mut Vec<T>`
-- `std::vec::Vec::shrink_to_fit` `(&mut Vec<T>) -> ()`: a native module cannot take `&mut Vec<T>`
-- `std::vec::Vec::split_off` `(&mut Vec<T>, usize) -> Vec<T>`: a native module cannot take `&mut Vec<T>`
-- `std::vec::Vec::swap_remove` `(&mut Vec<T>, usize) -> T`: a native module cannot take `&mut Vec<T>`
-- `std::vec::Vec::truncate` `(&mut Vec<T>, usize) -> ()`: a native module cannot take `&mut Vec<T>`
-- `std::vec::Vec::try_reserve` `(&mut Vec<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut Vec<T>`
-- `std::vec::Vec::try_reserve_exact` `(&mut Vec<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut Vec<T>`
+- `std::task::Poll::is_pending` `(&Poll<T>) -> bool`: a native module cannot take `&Poll<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::task::Poll::is_ready` `(&Poll<T>) -> bool`: a native module cannot take `&Poll<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::thread::JoinHandle::is_finished` `(&JoinHandle<T>) -> bool`: a native module cannot take `&JoinHandle<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::time::Duration::checked_add` `(Duration, Duration) -> Option<Duration>`: a native module cannot return `Option<Duration>`
+- `std::time::Duration::checked_div` `(Duration, u32) -> Option<Duration>`: a native module cannot return `Option<Duration>`
+- `std::time::Duration::checked_mul` `(Duration, u32) -> Option<Duration>`: a native module cannot return `Option<Duration>`
+- `std::time::Duration::checked_sub` `(Duration, Duration) -> Option<Duration>`: a native module cannot return `Option<Duration>`
+- `std::time::Instant::checked_add` `(&Instant, Duration) -> Option<Instant>`: a native module cannot return `Option<Instant>`
+- `std::time::Instant::checked_duration_since` `(&Instant, Instant) -> Option<Duration>`: a native module cannot return `Option<Duration>`
+- `std::time::Instant::checked_sub` `(&Instant, Duration) -> Option<Instant>`: a native module cannot return `Option<Instant>`
+- `std::time::SystemTime::checked_add` `(&SystemTime, Duration) -> Option<SystemTime>`: a native module cannot return `Option<SystemTime>`
+- `std::time::SystemTime::checked_sub` `(&SystemTime, Duration) -> Option<SystemTime>`: a native module cannot return `Option<SystemTime>`
+- `std::vec::Vec::allocator` `(&Vec<T>) -> &std::alloc::Global`: a native module cannot take `&Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::append` `(&mut Vec<T>, &mut Vec<T>) -> ()`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::capacity` `(&Vec<T>) -> usize`: a native module cannot take `&Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::clear` `(&mut Vec<T>) -> ()`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::dedup` `(&mut Vec<T>) -> ()`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::insert` `(&mut Vec<T>, usize, T) -> ()`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::is_empty` `(&Vec<T>) -> bool`: a native module cannot take `&Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::len` `(&Vec<T>) -> usize`: a native module cannot take `&Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::new` `() -> Vec<T>`: a native module cannot return `Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::new_in` `(std::alloc::Global) -> Vec<T>`: a native module cannot return `Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::pop` `(&mut Vec<T>) -> Option<T>`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::push` `(&mut Vec<T>, T) -> ()`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::remove` `(&mut Vec<T>, usize) -> T`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::shrink_to` `(&mut Vec<T>, usize) -> ()`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::shrink_to_fit` `(&mut Vec<T>) -> ()`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::split_off` `(&mut Vec<T>, usize) -> Vec<T>`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::swap_remove` `(&mut Vec<T>, usize) -> T`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::truncate` `(&mut Vec<T>, usize) -> ()`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::try_reserve` `(&mut Vec<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has
+- `std::vec::Vec::try_reserve_exact` `(&mut Vec<T>, usize) -> (), or the error 'try_reserve_error'`: a native module cannot take `&mut Vec<T>`: what is in it has a type of `luau-vm`, which no library has

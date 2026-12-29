@@ -2,7 +2,7 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 232 | 131 |
+| all | 240 | 131 |
 | associated constant | 0 | 2 |
 | associated function | 19 | 9 |
 | associated type | 0 | 10 |
@@ -10,7 +10,7 @@
 | crate | 1 | 0 |
 | enum | 5 | 0 |
 | field | 0 | 13 |
-| function | 91 | 64 |
+| function | 99 | 64 |
 | method | 39 | 9 |
 | module | 16 | 0 |
 | static | 0 | 3 |
@@ -360,12 +360,20 @@
 - module `signatures::optional_and_lists`: a table
 - function `signatures::optional_and_lists::any_list`: offered as `(Vec<&str>) -> ()` or `(Vec<T>) -> ()`
 - function `signatures::optional_and_lists::any_or`: offered as `(Option<f64>, f64) -> f64` or `(Option<&str>, &str) -> &str`
+- function `signatures::optional_and_lists::borrowed_then_list`: offered as `(&T, Vec<T>) -> ()`
 - function `signatures::optional_and_lists::bytes`: offered as `(Vec<&[u8]>) -> ()`
 - function `signatures::optional_and_lists::is_there`: offered as `(Option<f64>) -> bool` or `(Option<&str>) -> bool`
+- function `signatures::optional_and_lists::list_then_borrowed`: offered as `(Vec<T>, &T) -> ()`
+- function `signatures::optional_and_lists::list_then_one`: offered as `(Vec<&str>, &str) -> ()` or `(Vec<T>, T) -> ()`
+- function `signatures::optional_and_lists::list_then_optional`: offered as `(Vec<&str>, Option<&str>) -> ()` or `(Vec<T>, Option<T>) -> ()`
+- function `signatures::optional_and_lists::list_then_other`: offered as `(Vec<&str>, f64, f64) -> ()` or `(Vec<&str>, &str, &str) -> ()` or `(Vec<T>, f64, f64) -> ()` or `(Vec<T>, &str, &str) -> ()`
 - function `signatures::optional_and_lists::maybe_texts`: offered as `(Option<Vec<&str>>) -> ()`
 - function `signatures::optional_and_lists::number`: offered as `(Option<u32>) -> ()`
+- function `signatures::optional_and_lists::one_then_list`: offered as `(&str, Vec<&str>) -> ()` or `(T, Vec<T>) -> ()`
+- function `signatures::optional_and_lists::optional_then_list`: offered as `(Option<&str>, Vec<&str>) -> ()` or `(Option<T>, Vec<T>) -> ()`
 - function `signatures::optional_and_lists::or_default`: not available: what a script passes, such as nil, does not always say the type of the result
 - function `signatures::optional_and_lists::or_default_of_eight_bytes`: offered as `(Option<f64>) -> f64`
+- function `signatures::optional_and_lists::other_then_list`: offered as `(f64, f64, Vec<&str>) -> ()` or `(f64, f64, Vec<T>) -> ()` or `(&str, &str, Vec<&str>) -> ()` or `(&str, &str, Vec<T>) -> ()`
 - function `signatures::optional_and_lists::text`: offered as `(Option<&str>) -> Option<&str>`
 - function `signatures::optional_and_lists::texts`: offered as `(Vec<&str>) -> ()`
 - function `signatures::optional_and_lists::whole_number`: offered as `(Option<u64>) -> ()`

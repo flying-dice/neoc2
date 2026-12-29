@@ -21,15 +21,15 @@ The interface of native modules, v1, has a kind for plain data, which can be `ni
   exactly.
 - **The library checks such an argument itself.** It chooses a signature by the kinds of the values, as the bindings do, and then stays with it. A wrong argument is a text as an error, at the line of the script.
 - **What could go another way than in the bindings does not compile:** two signatures with different numbers of arguments, or `()` as the result of only one of them. Nor does a function that takes an object and has an
-  argument that the library can refuse.
+  argument that the library can refuse, or two signatures with objects. The bindgen leaves these two out, and the report says why.
 - **Nothing is squeezed into another shape.** Two results do not become a table, and a 64-bit integer is not rounded. Such functions stay out, and the report says why.
 - **One package is for all its systems.** The plans of the systems become one source, with a `#[cfg(..)]` where they differ, and one `native.luau`, as for the bindings of std.
-- **A function that only some systems have keeps its name on the others.** A call there is an error that says where the function is.
+- **A function that only some systems have keeps its name on the others,** and so does a method of an object. A call there is an error that says where the function is.
 - **Generated reports list each signature that the bindings have and a native module does not,** with the reason and the systems. A test makes those of std and Lute again.
 
 ## Consequences
 
-- Modules made this way load in every `neoc` that knows v1.
+- Modules made this way load in every `neoc` that knows v1, unless they have objects.
 - The error for a wrong argument has other words where the library checks it: `describe: invalid argument #1 (..)`, and not `invalid argument #1 to 'describe' (..)`.
 - Where an argument comes as plain data, which is every argument of a function if its signatures differ in one or have one as plain data, the text `"1"` is no number and the number `1` no text. The bindings convert them, as Luau does. A list with gaps, or one that also has names, is an error too, where the bindings
   read the items. Luau's checker refuses the first, and we would have to copy Luau's own conversion for it.
