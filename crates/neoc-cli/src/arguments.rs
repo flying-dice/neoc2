@@ -71,13 +71,11 @@ impl Arguments {
                     let names = arguments.next_if(|next| !is_flag(next));
                     result.allow(&names.unwrap_or_default().to_string_lossy())?;
                 }
-                other => match other.strip_prefix("--allow=") {
-                    Some(names) => result.allow(names)?,
-                    None => {
-                        // What is behind a `=` can be a password, and logs keep what is on stderr.
-                        let name = other.split('=').next().unwrap_or_default();
-                        return Err(format!("there is no option `{name}`"));
-                    }
+                other => match other.split_once('=') {
+                    Some(("--allow", names)) => result.allow(names)?,
+                    // The value can be a password, and logs keep what is on stderr.
+                    Some((name, _)) => return Err(format!("there is no option `{name}=…`")),
+                    None => return Err(format!("there is no option `{other}`")),
                 },
             }
         }

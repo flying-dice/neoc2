@@ -217,11 +217,13 @@ impl Arguments {
     }
 }
 
-/// Leaves out what is behind a `=`. It can be a password, and logs keep what is on stderr.
+/// Shows `…` for what is behind a `=`. It can be a password, and logs keep what is on stderr.
 fn no_option(argument: &OsStr) -> String {
     let argument = argument.to_string_lossy();
-    let name = argument.split('=').next().unwrap_or_default();
-    format!("there is no option `{name}`")
+    match argument.split_once('=') {
+        Some((name, _)) => format!("there is no option `{name}=…`"),
+        None => format!("there is no option `{argument}`"),
+    }
 }
 
 fn is_flag(argument: &OsStr) -> bool {
@@ -330,10 +332,10 @@ mod tests {
             ("dev a --listen=", "--listen needs an ADDRESS"),
             ("dev a --listen --port", "--listen needs an ADDRESS"),
             ("serve a", "`serve` takes only options"),
-            ("--api-token=secret", "there is no option `--api-token`"),
+            ("--api-token=secret", "there is no option `--api-token=…`"),
             (
                 "serve --api-token=secret",
-                "there is no option `--api-token`",
+                "there is no option `--api-token=…`",
             ),
         ] {
             assert_eq!(parse(line), Err(problem.to_owned()), "{line}");

@@ -50,7 +50,7 @@ Feature: Rely on the neocloud command line
       | dev a b          | `dev` takes only one FOLDER            |
       | serve a          | `serve` takes only options             |
       | serve --port 1   | there is no option `--port`            |
-      | serve --api-token=secret | there is no option `--api-token` |
+      | serve --api-token=secret | there is no option `--api-token=…` |
       | serve --listen   | --listen needs an ADDRESS              |
 
   Scenario: A server that cannot start says why, without the usage

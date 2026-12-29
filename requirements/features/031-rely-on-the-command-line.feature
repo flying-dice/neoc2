@@ -62,7 +62,8 @@ Feature: Rely on the command line
       | -A                      | no FILE is named                     |
       | --forget                | no FILE is named                     |
       | --alow main.luau        | there is no option `--alow`          |
-      | --token=secret main.luau | there is no option `--token`        |
+      | --token=secret main.luau | there is no option `--token=…`      |
+      | --no-native=secret main.luau | there is no option `--no-native=…` |
       | -- main.luau            | there is no option `--`              |
       | --allow                 | --allow: no module is named          |
       | --allow= main.luau      | --allow: no module is named          |
@@ -225,7 +226,8 @@ Feature: Rely on the command line
         | arguments                 | problem                      |
         | --force                   | there is no option `--force` |
         | --locked https://example.com/pears.tgz?token=secret | --locked takes no package |
-        | --token=secret | there is no option `--token` |
+        | --token=secret | there is no option `--token=…` |
+        | --locked=secret | there is no option `--locked=…` |
         | example/pears https://me:secret@example.com/figs.tgz | only one package can be named |
 
     @neoc-install

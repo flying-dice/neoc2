@@ -163,8 +163,10 @@ fn parse_request(mut arguments: impl Iterator<Item = OsString>) -> Result<Asked,
             let package = argument.into_string();
             let package = package.map_err(|_| "the name of the package is not a text in UTF-8")?;
             if package.starts_with('-') {
-                let name = package.split('=').next().unwrap_or_default();
-                return Err(format!("there is no option `{name}`"));
+                return Err(match package.split_once('=') {
+                    Some((name, _)) => format!("there is no option `{name}=…`"),
+                    None => format!("there is no option `{package}`"),
+                });
             }
             Request::Package(package)
         }
