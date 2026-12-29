@@ -308,6 +308,37 @@ fn check_with_both_checkers(crate_name: &str, types: &str) {
     }
 }
 
+/// A host of `luau-vm` can have bare packages, and then the checker must take the same names.
+#[test]
+fn the_checkers_take_a_bare_name_only_with_the_option_for_it() {
+    let folder = TempDir::new().unwrap();
+    let write = |file: &str, text: &str| fs::write(folder.path().join(file), text).unwrap();
+    write(".luaurc", r#"{ "aliases": { "pears": "./pears" } }"#);
+    let types = "return (nil :: any) :: { price: (count: number) -> number }";
+    write("pears.luau", &format!("--!strict\n{types}"));
+    let check_script = |name: &str, count: &str, options: &[&str]| {
+        let script = format!("--!strict\nlocal pears = require(\"{name}\")\npears.price({count})");
+        write("main.luau", &script);
+        let output = check_types(folder.path(), &[options, &["main.luau"]].concat());
+        let errors = String::from_utf8(output.stderr).unwrap();
+        (output.status.success(), errors)
+    };
+    for solver in ["--solver=new", "--solver=old"] {
+        let bare = [solver, "--bare-packages"];
+        for (count, is_right) in [("2", true), ("\"two\"", false)] {
+            let (is_accepted, errors) = check_script("pears", count, &bare);
+            assert_eq!(is_accepted, is_right, "{solver}: {errors}");
+            assert_eq!(errors.is_empty(), is_right, "{solver}: {errors}");
+            assert!(is_right || errors.contains("main.luau(3,"), "{errors}");
+            let alias = check_script("@pears", count, &[solver]);
+            assert_eq!((is_accepted, errors), alias, "{solver}");
+        }
+        let (is_accepted, errors) = check_script("pears", "2", &[solver]);
+        assert!(!is_accepted, "{solver}");
+        assert!(errors.contains("Unknown require"), "{solver}: {errors}");
+    }
+}
+
 /// For each path in one of Rust's own crates the functions that scripts get there, each with its signatures.
 fn signatures_in(crate_name: &str) -> BTreeMap<(&'static str, String), Vec<Vec<String>>> {
     let mut signatures: BTreeMap<_, Vec<_>> = BTreeMap::new();

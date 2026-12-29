@@ -113,7 +113,7 @@ pub trait Files {
 
     /// Whether scripts can leave out the `@` of an alias: `require("pears")` then means what `require("@pears")` means, with the same
     /// alias, module and permission. Such a bare name has only ASCII letters, digits, `-`, `_` and `.`, and not only dots.
-    /// `resolveModule` in [`luau_functions`](crate::luau_functions) takes it too, but `typeofModule` does not yet.
+    /// `resolveModule` and `typeofModule` in [`luau_functions`](crate::luau_functions) take it too.
     /// [`Vm::add_require`](crate::Vm::add_require) asks this once. The default is `false`, which is what Luau does.
     fn has_bare_packages(&self) -> bool {
         false

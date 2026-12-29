@@ -17,6 +17,7 @@ struct lute_ModuleFiles
     bool (*is_file)(void* context, const char* path);
     void (*push_input)(lua_State*, void* context);
     int (*prepare_configuration)(lua_State*, void* context);
+    bool has_bare_packages;
 };
 
 extern "C"
