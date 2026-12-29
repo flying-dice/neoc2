@@ -1287,36 +1287,38 @@ fn functions_of_the_script() -> impl Iterator<Item = String> {
 #[test]
 fn no_function_of_the_script_starts_once_the_host_has_stopped_it() {
     for source in functions_of_the_script() {
-        let mut vm = vm();
-        HANDLE.set(Some(vm.stop_handle()));
-        offer_marks(&mut vm, |_| HANDLE.take().unwrap().stop());
-        let (is_changed, result) = changes_what_is_shared(&mut vm, &source);
-        let error = result.unwrap_err();
-        assert!(
-            error.ends_with("the host has stopped the script"),
-            "{source}: {error}"
-        );
-        assert!(!is_changed, "{source}");
+        for (mode, mut vm) in vm_in_each_mode() {
+            HANDLE.set(Some(vm.stop_handle()));
+            offer_marks(&mut vm, |_| HANDLE.take().unwrap().stop());
+            let (is_changed, result) = changes_what_is_shared(&mut vm, &source);
+            let error = result.unwrap_err();
+            assert!(
+                error.ends_with("the host has stopped the script"),
+                "{mode}, {source}: {error}"
+            );
+            assert!(!is_changed, "{mode}, {source}");
+        }
     }
 }
 
 #[test]
 fn no_function_of_the_script_starts_once_the_time_is_up() {
     for source in functions_of_the_script() {
-        let mut vm = vm();
-        vm.limit(Limits {
-            time: Some(HOUR),
-            ..Limits::default()
-        });
-        // SAFETY: a script with a limit of the time calls this.
-        offer_marks(&mut vm, |state| unsafe { state.end_time() });
-        let (is_changed, result) = changes_what_is_shared(&mut vm, &source);
-        let error = result.unwrap_err();
-        assert!(
-            error.ends_with("the script takes longer than its limit of 3600s"),
-            "{source}: {error}"
-        );
-        assert!(!is_changed, "{source}");
+        for (mode, mut vm) in vm_in_each_mode() {
+            vm.limit(Limits {
+                time: Some(HOUR),
+                ..Limits::default()
+            });
+            // SAFETY: a script with a limit of the time calls this.
+            offer_marks(&mut vm, |state| unsafe { state.end_time() });
+            let (is_changed, result) = changes_what_is_shared(&mut vm, &source);
+            let error = result.unwrap_err();
+            assert!(
+                error.ends_with("the script takes longer than its limit of 3600s"),
+                "{mode}, {source}: {error}"
+            );
+            assert!(!is_changed, "{mode}, {source}");
+        }
     }
 }
 
@@ -1361,7 +1363,9 @@ fn no_rust_function_starts_once_the_host_has_stopped_the_script() {
     for source in of_tasks.into_iter().chain(CALLED_BY_C_CODE) {
         // A limit for requests needs callbacks of Luau as well.
         for limits in [&[][..], &[Some(HOUR)], &[Some(HOUR), None]] {
-            no_rust_function_starts_after_a_stop(source, limits);
+            for (mode, vm) in vm_in_each_mode() {
+                no_rust_function_starts_after_a_stop(mode, vm, source, limits);
+            }
         }
     }
 }
@@ -1369,21 +1373,22 @@ fn no_rust_function_starts_once_the_host_has_stopped_the_script() {
 #[test]
 fn no_rust_function_starts_once_the_time_is_up() {
     for source in CALLED_BY_C_CODE {
-        let mut vm = vm();
-        vm.limit(Limits {
-            time: Some(HOUR),
-            ..Limits::default()
-        });
-        // SAFETY: a script with a limit of the time calls this.
-        offer_marks(&mut vm, |state| unsafe { state.end_time() });
-        let (notes, result) = run_in(&mut vm, source);
-        let error = result.unwrap_err();
-        assert!(
-            error.ends_with("the script takes longer than its limit of 3600s"),
-            "{source}: {error}"
-        );
-        // The loop may still tell of a task that failed.
-        assert!(!notes.contains("never"), "{source}: {notes}");
+        for (mode, mut vm) in vm_in_each_mode() {
+            vm.limit(Limits {
+                time: Some(HOUR),
+                ..Limits::default()
+            });
+            // SAFETY: a script with a limit of the time calls this.
+            offer_marks(&mut vm, |state| unsafe { state.end_time() });
+            let (notes, result) = run_in(&mut vm, source);
+            let error = result.unwrap_err();
+            assert!(
+                error.ends_with("the script takes longer than its limit of 3600s"),
+                "{mode}, {source}: {error}"
+            );
+            // The loop may still tell of a task that failed.
+            assert!(!notes.contains("never"), "{mode}, {source}: {notes}");
+        }
     }
 }
 
@@ -1416,9 +1421,24 @@ fn what_c_code_calls_runs_if_nothing_stops_the_script() {
 
 const HOUR: Duration = Duration::from_secs(3600);
 
+/// A new VM with native code and one without, each with what to call that.
+fn vm_in_each_mode() -> [(&'static str, Vm); 2] {
+    [
+        ("native code", vm()),
+        (
+            "interpreter",
+            with_functions(Vm::without_native_code().unwrap()),
+        ),
+    ]
+}
+
 /// The limits for requests are set one after another.
-fn no_rust_function_starts_after_a_stop(source: &str, limits: &[Option<Duration>]) {
-    let mut vm = vm();
+fn no_rust_function_starts_after_a_stop(
+    mode: &str,
+    mut vm: Vm,
+    source: &str,
+    limits: &[Option<Duration>],
+) {
     let handle = vm.stop_handle();
     HANDLE.set(Some(handle));
     for &request in limits {
@@ -1438,13 +1458,13 @@ fn no_rust_function_starts_after_a_stop(source: &str, limits: &[Option<Duration>
     })
     .unwrap();
     let (notes, result) = run_in(&mut vm, source);
+    let error = result.unwrap_err();
     assert!(
-        result
-            .unwrap_err()
-            .ends_with("the host has stopped the script")
+        error.ends_with("the host has stopped the script"),
+        "{mode}, {source}: {error}"
     );
     // The loop may still tell of a task that failed.
-    assert!(!notes.contains("never"), "{source}: {notes}");
+    assert!(!notes.contains("never"), "{mode}, {source}: {notes}");
 }
 
 /// Before the script, after it, and once the VM is gone.

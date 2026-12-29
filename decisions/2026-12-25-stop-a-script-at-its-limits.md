@@ -48,7 +48,8 @@ and goes on. Three things differ:
   a function, such as an error handler. Our build adds that question where these start a C function or a Luau function, in copies of `lvmexecute.cpp`
   and `lvmutils.cpp`, and stops if one of these places has changed. A script's ordinary call, `LOP_CALL`, is not touched. What already runs goes on to
   its next loop turn, call or return. Luau's compiler turns some calls of its own library, such as `rawset`, into instructions that are no call, and a
-  running function can still do these until then.
+  running function can still do these until then. To ask there as well would slow down what is optimised, in the interpreter and in native code, and
+  [none of the six consultants](../.journal/2026-12-29-consult-stopping-callbacks.md) would do it.
 - **We collect garbage before the limit is reached.** It counts until then. When half of what was free is used up, we have Luau call
   `interrupt` at its next step of a collection, and collect everything there. We also collect before a script, if more than a sixteenth of the limit is in use.
   Luau goes on to collect by itself too. Between two of our own collections, a script must use at least a sixteenth of the limit, so that a script

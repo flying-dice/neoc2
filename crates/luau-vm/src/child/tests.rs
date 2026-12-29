@@ -8,6 +8,7 @@ use std::{
     sync::{
         Barrier, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc,
     },
     thread,
     time::{Duration, Instant},
@@ -68,7 +69,12 @@ return {
     end,
     create = function(path) return require('@neoc/vm').create(path).same(5) end,
     fail_in_rust = fail_in_rust,
-    fail_with_a_number = function() error(12345, 0) end,
+    fail_with_a_number = function(number, is_refused)
+        -- A text as long as that of the number stays, so that with each call a page of such texts is fuller.
+        table.insert(kept, string.format('%05d', #kept))
+        if is_refused then refuse_after(0) end
+        error(number, 0)
+    end,
     hold = hold,
     hold_and_wait_in_another = function()
         hold()
@@ -464,6 +470,64 @@ fn a_caller_gets_an_answer_if_the_other_vm_has_no_memory_for_it() {
     result.unwrap();
 }
 
+/// Luau makes a text of the number for the caller. It asks for memory for many small texts at once, so it is refused only for the call that finds
+/// no room, which `fail_with_a_number` brings about. The test has a thread of its own, so that a caller that is left waiting fails it instead of
+/// holding it up.
+#[test]
+fn a_number_reaches_the_caller_or_that_there_was_no_memory_for_it() {
+    static IS_OVER: AtomicBool = AtomicBool::new(false);
+    let source = "
+        local function open()
+            local shop = create('./shop')
+            -- So that the other VM does not soon collect a call that nothing goes on with, which would answer it.
+            shop.keep_running()
+            return shop
+        end
+        local shop, refused = open(), 0
+        for number = 20000, 23000 do
+            local is_ok, problem = pcall(shop.fail_with_a_number, number, true)
+            assert(not is_ok)
+            if problem ~= tostring(number) then
+                assert(problem == 'not enough memory', `{number}: {problem}`)
+                refused += 1
+            end
+            -- If nothing was refused yet, this or the call of it can be.
+            pcall(shop.refuse_after, 1000000)
+            local is_usable, value = pcall(shop.same, 5)
+            if is_usable then
+                assert(value == 5, `{number}: {value}`)
+            else
+                -- What was refused was for the other VM itself, which has ended with that.
+                assert(value == 'nothing in the other VM goes on with this call', `{number}: {value}`)
+                shop = open()
+            end
+        end
+        assert(refused > 0, 'nothing was refused')";
+
+    let (done, is_done) = mpsc::channel();
+    let caller = thread::Builder::new().stack_size(Vm::STACK_SIZE);
+    let started = caller.spawn(move || {
+        let mut vm = vm();
+        vm.add_child_vms(|| {
+            let mut vm = self::vm();
+            vm.offer(c"is_over", || IS_OVER.load(Ordering::Relaxed))?;
+            vm.offer(c"refuse_after", |allocations: u32| {
+                ALLOCATIONS_LEFT.set(Some(allocations));
+            })?;
+            vm.report_failed_tasks(|_| ());
+            Ok(vm)
+        });
+        let result = run(&mut vm, source);
+        // Also if it has failed, or else the end of the VM would wait for the others.
+        IS_OVER.store(true, Ordering::Relaxed);
+        drop(vm);
+        done.send(result).unwrap();
+    });
+    started.unwrap();
+    let result = is_done.recv_timeout(Duration::from_secs(120));
+    result.expect("the caller did not end").unwrap();
+}
+
 /// One holds what the other waits for, and Luau can collect them in any order.
 #[test]
 fn vms_that_wait_for_each_other_can_be_collected() {
@@ -710,7 +774,7 @@ fn an_error_that_is_a_number_arrives_as_its_text() {
     run(
         &mut vm_with_children(),
         "local shop = create('./shop')
-        local is_ok, problem = pcall(shop.fail_with_a_number)
+        local is_ok, problem = pcall(shop.fail_with_a_number, 12345)
         assert(not is_ok and problem == '12345', problem)",
     )
     .unwrap();
