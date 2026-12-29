@@ -21,7 +21,9 @@ Feature: Deploy an app
   run, and 500 if PostgreSQL fails. Then the server goes on with the apps and files that it had. Only if PostgreSQL does not confirm a change, the answer says to deploy or remove the app again. A deployment under the name of
   another app takes its place, once the new one runs.
 
-  When the server starts, its apps start one after the other. A request for one that has not started yet waits for up to 10 seconds, and then gets 503.
+  When the server starts, its apps start one after the other, each loaded from the database when it has its turn. One that cannot be loaded or does not start has `failed`, and
+  the others start. A request for one that has not started yet waits for up to 10 seconds, and then gets 503. Only if the server cannot read which apps there are, it does not
+  start.
 
   Limits:
   - An archive may have 8 MiB, and 64 MiB unpacked. What counts of it is the same as in a folder.

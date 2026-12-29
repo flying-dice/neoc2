@@ -94,21 +94,24 @@ impl Store for Postgres {
         self.replace(&app.name, Some(&app.files)).await
     }
 
-    async fn all(&self) -> Outcome<Vec<App>> {
+    async fn names(&self) -> Outcome<Vec<Name>> {
         let mut connection = self.connect().await?;
-        let rows = sqlx::query_as("SELECT app, path, content FROM neocloud.app_files");
-        let rows: Vec<(String, String, Vec<u8>)> = in_time(rows.fetch_all(&mut connection)).await?;
-        let mut apps = BTreeMap::<String, BTreeMap<String, Vec<u8>>>::new();
-        for (app, path, content) in rows {
-            apps.entry(app).or_default().insert(path, content);
-        }
-        let apps = apps.into_iter().map(|(name, contents)| {
-            Ok(App {
-                name: Name::new(&name)?,
-                files: AppFiles::from(contents),
-            })
-        });
-        apps.collect()
+        let names = sqlx::query_scalar("SELECT DISTINCT app FROM neocloud.app_files ORDER BY app");
+        let names: Vec<String> = in_time(names.fetch_all(&mut connection)).await?;
+        let names = names.iter().map(|name| Ok(Name::new(name)?));
+        names.collect()
+    }
+
+    async fn load(&self, name: &Name) -> Outcome<Option<App>> {
+        let mut connection = self.connect().await?;
+        let files = sqlx::query_as("SELECT path, content FROM neocloud.app_files WHERE app = $1")
+            .bind(name.to_string());
+        let files: Vec<(String, Vec<u8>)> = in_time(files.fetch_all(&mut connection)).await?;
+        // An app that is kept has `main.luau` at least.
+        Ok((!files.is_empty()).then(|| App {
+            name: name.clone(),
+            files: AppFiles::from(BTreeMap::from_iter(files)),
+        }))
     }
 
     async fn remove(&self, name: &Name) -> Result<(), NotStored> {
