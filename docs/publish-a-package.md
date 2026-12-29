@@ -181,10 +181,10 @@ The Luau files of the package then have `native.spawn` and `native.wait`. The li
 [This example](../crates/neoc-module/examples/nursery.rs) and [its Luau file](../crates/neoc-module/examples/nursery.luau) use them.
 
 - **Build the rest in Luau.** A callback is a call, and Lute's `task.deferSelf` is `native.defer(coroutine.running())` and a `coroutine.yield()`.
-- **Cancel with `coroutine.finally`.** It runs when a script closes the coroutine that waits, and can cancel what your library still does. Register one for each coroutine and not for each call, because they are kept until it ends.
-  It does not run once a host stops a request, so keep a time limit for each operation.
-- **Wait in a coroutine of the package's own,** as the example does, and let the script's coroutine only yield until it is over. A script can resume its own one early, which would be taken for the
-  result, and one that was closed still gets the error of the call that it waits for.
+- **Wait in a coroutine of the package's own,** as the example does. The script's coroutine only yields until that one gives it a value that no script has. Otherwise a script that resumes its coroutine early gives it
+  a wrong result, and one that was closed still gets the error of the call that it waits for. Check `coroutine.isyieldable()` before you start anything.
+- **Cancel when the script's coroutine is closed:** the package's own sees by `coroutine.status` that it is dead. `coroutine.finally` is quicker, but an error of a script that has called it no longer
+  decides the exit status. Once a host stops a request, no Luau runs at all, so keep a time limit for each operation.
 - **Let an object own what runs,** so that it ends with the VM too: no Luau runs then.
 - **`load` gives a source the script's globals,** not those of the package. Pass a table as the third argument to keep them apart.
 - **`create_vm` finds a path from the file that calls it,** as `require` does. Offer it as it is, `create = native.create_vm`, and your users' paths start at their files. In a function of your own, they start at yours, and `pcall(create, path)` has no file to start from.

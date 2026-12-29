@@ -714,15 +714,17 @@ Feature: Use a native module
         while not has_grown do nursery.wait(0.001) end
         print(native.running(), native.canceled())
         coroutine.close(growing)
-        print(native.running(), native.canceled())
+        while native.running() > 0 do nursery.wait(0.001) end
+        print(native.canceled())
         """
       When I run `neoc --allow nursery main.luau`
       Then stdout is:
         """
         pear tree
         1	0
-        0	1
+        1
         """
+      And it exits with status 0
       And it finishes within 5000 ms
 
     Scenario: Whoever resumes a coroutine early cannot give it a wrong result
@@ -738,6 +740,38 @@ Feature: Use a native module
       When I run `neoc --allow nursery main.luau`
       Then stdout is "pear tree	plum tree"
       And it exits with status 0
+
+    Scenario: An error after a wait is still the result of the script
+      Given a file `main.luau` containing:
+        """
+        local nursery = require("./nursery")
+        print(nursery.grow("pear", 1))
+        nursery.yield()
+        error("frost")
+        """
+      When I run `neoc --allow nursery main.luau`
+      Then stdout is "pear tree"
+      And stderr contains "main.luau:4: frost"
+      And it exits with status 1
+
+    Scenario: Where a script cannot wait, nothing is started
+      Given a file `main.luau` containing:
+        """
+        local nursery = require("./nursery")
+        local native = require("./nursery/native")
+        for _, wait in { function() nursery.grow("pear", 1) end, nursery.yield } do
+          local ok, problem = pcall(table.sort, { 2, 1 }, function() wait() return false end)
+          print(ok, string.match(problem, "attempt to yield"), native.running())
+        end
+        print(nursery.wait(0.05) >= 0.05)
+        """
+      When I run `neoc --allow nursery main.luau`
+      Then stdout is:
+        """
+        false	attempt to yield	0
+        false	attempt to yield	0
+        true
+        """
 
     Scenario: What a module has started ends with it if it fails to load in another VM
       Given a file `kitchen.luau` containing:

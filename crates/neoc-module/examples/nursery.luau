@@ -4,48 +4,47 @@
 local native = require("@self/native")
 local neoc = native.neoc
 
+-- Before anything starts: where a coroutine cannot wait, such as in a function for `table.sort`, nothing must be left that resumes it later.
+local function check_can_wait()
+	if not coroutine.isyieldable() then
+		error("attempt to yield across metamethod/C-call boundary", 3)
+	end
+end
+
 -- As `task.deferSelf` of Lute: lets those run whose turn it is already.
 local function yield()
+	check_can_wait()
 	neoc.defer(coroutine.running())
 	-- What something else resumes it with meanwhile.
 	return coroutine.yield()
 end
 
--- What each coroutine waits for, or false. A coroutine that is there has its finalizer.
-local growing: { [thread]: native.Seedling | false } = setmetatable({}, { __mode = "k" }) :: any
-
 -- Waits for a seedling. If the calling coroutine is closed meanwhile, the seedling is canceled, which else would grow for nobody.
+--
+-- The calls of the library are in a coroutine that no script can reach. The calling one only yields until it gets `over`, which no script has. So
+-- to resume it early changes nothing, and once it is closed, the calls end without an error in it.
 local function grow(name: string, milliseconds: number): string
+	check_can_wait()
 	local routine = coroutine.running()
 	local seedling = native.start(name, milliseconds)
-	-- Only one for each coroutine, because they are all kept until it ends.
-	if growing[routine] == nil then
-		coroutine.finally(routine, function()
-			local unfinished = growing[routine]
-			if unfinished then
-				unfinished:cancel()
-			end
-		end)
-	end
-	growing[routine] = seedling
-
-	-- The calls of the library are in a coroutine that no script can reach. Whoever resumes the calling one early cannot give it a wrong
-	-- result, and once it is closed, the error of the canceled call does not get there.
 	local ticket = seedling:ticket()
-	local is_over, is_ok, result = false, false, nil :: any
+	local over = table.freeze({})
+	local is_ok, result = false, nil :: any
 	neoc.spawn(function()
 		repeat
 			is_ok, result = pcall(native.wait, ticket)
+			-- `wait` comes back soon, so this is soon after a close. `coroutine.finally` would be at once, but an error of a script that has
+			-- called it no longer decides the exit status.
+			if coroutine.status(routine) == "dead" then
+				seedling:cancel()
+				return
+			end
 		until result
-		is_over = true
-		if coroutine.status(routine) == "suspended" then
-			neoc.spawn(routine)
-		end
+		neoc.defer(routine, over)
 	end)
-	while not is_over do
-		coroutine.yield()
-	end
-	growing[routine] = false
+	repeat
+		local reason = coroutine.yield()
+	until reason == over
 	if not is_ok then
 		error(result, 0)
 	end

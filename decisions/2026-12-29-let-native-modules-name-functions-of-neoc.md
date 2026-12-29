@@ -33,7 +33,7 @@ can load. [An installed package](2026-12-25-let-native-modules-only-describe-the
 
 - **They have the permissions and limits of the VM that they are in.** Another VM has the permissions of the script, and a VM with limits can create none.
 - **A path starts at the file of whoever calls the function,** as with `require`. A package that passes `create_vm` on as it is gives its users their own paths.
-- **Callbacks stay in Luau,** and so does the cleanup when a script closes a coroutine: `coroutine.finally` cancels what the library still does. A library's object does the same when the VM ends.
+- **Callbacks stay in Luau,** and so does the cleanup when a script closes a coroutine: one of the package's own waits for the library, and cancels once the script's is closed. A library's object does the same when the VM ends.
 
 What linked packages have beyond this, and where it goes when they become installed ones:
 
@@ -51,5 +51,5 @@ What linked packages have beyond this, and where it goes when they become instal
 - A package can hand such a function to anybody, as any other value.
 - Whoever only needs `spawn` in a package without native code still uses Lute's.
 - An older `neoc` refuses the whole module. If packages want to do without a name, a flag can say so later.
-- A host that stops a request runs no more Luau, so `coroutine.finally` does not reach the library then. [The first gap that is left](2026-12-29-keep-native-resources-open-across-waits.md) is a change of its own:
+- A host that stops a request runs no more Luau, so the package cannot tell the library then. [The first gap that is left](2026-12-29-keep-native-resources-open-across-waits.md) is a change of its own:
   a function on another thread can ask whether anybody still waits for it. All six consultants want that, and none a callback.
