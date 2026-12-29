@@ -19,14 +19,14 @@ use std::{
     thread,
 };
 
-use module_bindgen::{cargo, plan::Plan};
+use module_bindgen::{NativePlan, plan::Plan};
 use serde_json::Value;
 
 use files::check_file;
 
 const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-/// The crates that the bindings use.
-const CRATES: [&str; 2] = ["luau-vm", "lute"];
+/// The crates that the bindings and the native modules use, and those that are planned.
+const CRATES: [&str; 4] = ["luau-vm", "lute", "neoc-module", "orchard"];
 
 /// What the build script of `openssl-sys` says of the version in `Cargo.lock`. If it has changed, take these from its
 /// output, in cargo's folder.
@@ -91,22 +91,22 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
 
 #[test]
 fn std_is_up_to_date() {
-    let plan = plan_for_all_systems("std");
+    let (plan, native) = plan_for_all_systems("std");
     let folder = Path::new(REPOSITORY).join("crates/rust-std/generated");
     check_file(&folder.join("bindings.rs"), &plan.bindings());
     check_file(&folder.join("std.luau"), &plan.luau_types());
     check_file(&folder.join("report.md"), &plan.to_string());
+    check_file(&folder.join("native-gaps.md"), &native.gaps());
 }
 
 #[test]
 fn orchard_is_up_to_date() {
-    // The crate is the same on every system, so its files are made for the one that runs the test.
-    let package = Path::new(REPOSITORY).join("crates/orchard-native");
-    let arguments = cargo::rustc_arguments(&package).unwrap();
-    let folder = package.join("generated");
-    let plan = module_bindgen::plan("orchard", &arguments).unwrap();
+    let (plan, native) = plan_for_all_systems("orchard");
+    for system in systems() {
+        native.build_source(&arguments_for(system)).unwrap();
+    }
+    let folder = Path::new(REPOSITORY).join("crates/orchard-native/generated");
     check_file(&folder.join("bindings.rs"), &plan.bindings());
-    let native = module_bindgen::native_plan("orchard", &arguments).unwrap();
     for (name, text) in native.files() {
         check_file(&folder.join(name), &text);
     }
@@ -123,12 +123,13 @@ fn systems() -> impl Iterator<Item = &'static str> {
 
 #[test]
 fn lute_is_up_to_date() {
-    let plan = plan_for_all_systems("lute");
-    let file = Path::new(REPOSITORY).join("crates/lute-library/src/lute.rs");
-    check_file(&file, &plan.bindings());
+    let (plan, native) = plan_for_all_systems("lute");
+    let folder = Path::new(REPOSITORY).join("crates/lute-library");
+    check_file(&folder.join("src/lute.rs"), &plan.bindings());
+    check_file(&folder.join("native-gaps.md"), &native.gaps());
 }
 
-fn plan_for_all_systems(crate_name: &str) -> Plan {
+fn plan_for_all_systems(crate_name: &str) -> (Plan, NativePlan) {
     let systems: Vec<_> = systems().collect();
     // rustc needs hundreds of MB for each system, and CI limits the memory of a process.
     let plans = systems.chunks(2).flat_map(|systems| {
@@ -141,10 +142,19 @@ fn plan_for_all_systems(crate_name: &str) -> Plan {
             plans.collect::<Vec<_>>()
         })
     });
-    Plan::merge(plans).unwrap()
+    let (plans, natives): (Vec<_>, Vec<_>) = plans.unzip();
+    (
+        Plan::merge(plans).unwrap(),
+        NativePlan::merge(natives).unwrap(),
+    )
 }
 
-fn plan(crate_name: &str, system: &str) -> Plan {
+fn plan(crate_name: &str, system: &str) -> (Plan, NativePlan) {
+    module_bindgen::plan_with_native(crate_name, &arguments_for(system)).unwrap()
+}
+
+/// For rustc, to find the crates for this system.
+fn arguments_for(system: &str) -> Vec<String> {
     // What it uses of macros is built for the system that runs rustc, and rustc looks for that too.
     let is_host_dynamic_library =
         |file: &PathBuf| file.extension() == Some(env::consts::DLL_EXTENSION.as_ref());
@@ -162,5 +172,5 @@ fn plan(crate_name: &str, system: &str) -> Plan {
             }
         }
     }
-    module_bindgen::plan(crate_name, &arguments).unwrap()
+    arguments
 }

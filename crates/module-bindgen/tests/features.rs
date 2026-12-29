@@ -2,6 +2,7 @@
 
 // Without rustc's libraries, this test cannot use the library of the bindgen.
 #[path = "../src/cargo.rs"]
+#[allow(dead_code, reason = "only the program needs all of it")]
 mod cargo;
 mod common;
 

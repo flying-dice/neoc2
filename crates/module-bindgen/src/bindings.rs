@@ -1,6 +1,6 @@
 //! Prints the bindings of a plan as Rust source: the module that a program passes to `luau-vm`, or a native module for `neoc`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     NEOC_MODULE,
@@ -28,7 +28,7 @@ impl Plan {
     }
 
     /// The library of a native module, which is the root of a package that uses the crate and `neoc-module`. The plan must be one of a
-    /// [`NativePlan`](crate::NativePlan): for one system, with the sources for `neoc-module` in its bindings.
+    /// [`NativePlan`](crate::NativePlan), with the sources for `neoc-module` in its bindings.
     pub(crate) fn native_source(&self) -> String {
         let name = &self.crate_name;
         // Edition 2015, cargo's default, only finds the crates that are declared, and has `std` already. rustfmt wants them sorted.
@@ -45,25 +45,78 @@ impl Plan {
              #[rustfmt::skip]\n\
              ::neoc_module::export!(|| "
         );
-        write_native_module(&mut text, "", &self.root());
+        write_native_module(&mut text, "", &self.root(), &self.systems);
         text + ");\n"
     }
 }
 
-fn write_native_module(text: &mut String, indentation: &str, entry: &Entry<'_>) {
+/// `on` are the systems for which this code is compiled. Where all of them have the same, this is a chain of calls, and
+/// otherwise a block with a `let` for each, since only those can have a `#[cfg(..)]` in every edition.
+fn write_native_module(text: &mut String, indentation: &str, entry: &Entry<'_>, on: &Systems) {
     let deeper = format!("{indentation}{INDENTATION}");
-    *text += "::neoc_module::Module::new()";
-    for (name, function) in entry.offered() {
-        for (_, bindings) in &function.functions {
-            let binding = nest_native(bindings);
-            *text += &format!("\n{deeper}.function({name:?}, {binding})");
+    let calls = native_calls(&deeper, entry, on);
+    if calls.iter().all(|(systems, _)| systems == on) {
+        *text += "::neoc_module::Module::new()";
+        for (_, call) in calls {
+            *text += &format!("\n{deeper}{call}");
         }
+        return;
+    }
+    *text += &format!("{{\n{deeper}let module = ::neoc_module::Module::new();\n");
+    for (systems, call) in calls {
+        let cfg = condition(&systems, on).map_or(String::new(), |one| format!("#[cfg({one})] "));
+        *text += &format!("{deeper}{cfg}let module = module{call};\n");
+    }
+    *text += &format!("{deeper}module\n{indentation}}}");
+}
+
+/// The calls that add what is in a table, with the systems for which each is. A name that only some systems have is a function
+/// on the others too, which says so. A table is on all systems where the name is not a function.
+fn native_calls(indentation: &str, entry: &Entry<'_>, on: &Systems) -> Vec<(Systems, String)> {
+    let here = |systems: &Systems| systems.intersection(on).cloned().collect::<Systems>();
+    let functions_on = |member: &Entry<'_>| {
+        let all = member.functions.iter().flat_map(|(systems, _)| systems);
+        here(&all.cloned().collect())
+    };
+    let mut calls = Vec::new();
+    for (name, member) in entry.offered() {
+        if functions_on(member).is_empty() {
+            continue;
+        }
+        // Systems can have the same source for bindings that the plan tells apart.
+        let mut sources: BTreeMap<String, Systems> = BTreeMap::new();
+        for (systems, bindings) in &member.functions {
+            let systems = here(systems);
+            if !systems.is_empty() {
+                let source = nest_native(bindings);
+                sources.entry(source).or_default().extend(systems);
+            }
+        }
+        for (reason, systems) in member.refusals(on) {
+            let source = format!("|| ::neoc_module::Refusal({reason:?})");
+            sources.entry(source).or_default().extend(systems);
+        }
+        calls.extend(
+            sources
+                .into_iter()
+                .map(|(source, systems)| (systems, format!(".function({name:?}, {source})"))),
+        );
     }
     for (name, table) in entry.offered().filter(|(_, entry)| entry.is_table()) {
-        *text += &format!("\n{deeper}.module({name:?}, ");
-        write_native_module(text, &deeper, table);
-        *text += ")";
+        let systems = if functions_on(table).is_empty() {
+            on.clone()
+        } else {
+            here(&table.table_on)
+        };
+        if systems.is_empty() {
+            continue;
+        }
+        let mut call = format!(".module({name:?}, ");
+        write_native_module(&mut call, indentation, table, &systems);
+        call.push(')');
+        calls.push((systems, call));
     }
+    calls
 }
 
 fn write_module(text: &mut String, indentation: &str, name: &str, entry: &Entry<'_>) {

@@ -69,11 +69,19 @@ return (nil :: any) :: {
     --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
     digits: (text: string, radix: number?) -> number?,
     double: (number: number) -> number,
+    --- Only Windows has this.
+    ---
+    --- Scripts only get it on windows.
+    drive_of: (path: string) -> string?,
     --- Luau has this name as a keyword.
     ["end"]: () -> string,
     --- A part of the argument, so Rust borrows it.
     first_word: (text: string) -> string,
     further: (position: number?) -> number?,
+    --- Only Linux and macOS have this.
+    ---
+    --- Scripts only get it on linux and macos.
+    graft: (twig: string) -> string,
     greeting: (name: string) -> string,
     head: (bytes: string, count: number) -> string,
     is_ripe: (days: number) -> boolean,
@@ -100,6 +108,12 @@ return (nil :: any) :: {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
     plant: ((seeds: number) -> number) & ((seeds: string) -> number),
+    --- A table with a function that only Linux has.
+    ---
+    --- Scripts only get it on linux.
+    pond: {
+        frogs: () -> number,
+    },
     --- Two signatures that also take what can be left out.
     priced: ((price: number, unit: string?) -> string) & ((price: string, unit: string?) -> string),
     rest: () -> (),
@@ -115,6 +129,11 @@ return (nil :: any) :: {
     sorted_by: (weight: number?, descending: boolean?, name: string?, mark: string?) -> string,
     stamp: (text: string) -> string?,
     stem: (name: string) -> string?,
+    --- Windows has another signature.
+    ---
+    --- `(jars: number) -> number` is only there on linux and macos.
+    --- `(shelf: string) -> string` is only there on windows.
+    store: ((jars: number) -> number) & ((shelf: string) -> string),
     tail: (bytes: string) -> string?,
     variety: (name: string) -> string?,
     --- Fails with an error without a kind.

@@ -599,6 +599,28 @@ fn give_error(code: String, message: String) -> Returned {
     owned(kind::ERROR, (code, message, kept), |_| payload)
 }
 
+/// What a function returns that a system does not have, as `module-bindgen` writes it for a module that is for several
+/// systems: an error with these words at the line of the script, without a panic, which Rust would print.
+///
+/// ```
+/// use neoc_module::{Module, Refusal};
+///
+/// Module::new().function("eject", || Refusal("scripts only get it on linux"));
+/// ```
+pub struct Refusal(pub &'static str);
+
+impl Sealed for Refusal {}
+
+impl Value for Refusal {
+    type During<'call> = Self;
+    // It never gives a value.
+    const KIND: u32 = kind::NOTHING;
+
+    fn give(refusal: Self) -> Returned {
+        give_text(kind::PANIC, refusal.0)
+    }
+}
+
 impl Sealed for Data {}
 
 /// What Luau calls the type of a value of this kind.

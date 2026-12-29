@@ -268,3 +268,35 @@ pub fn stamp(text: &str) -> Option<Vec<u8>> {
 pub fn seconds(days: u32) -> Option<u64> {
     (days > 0).then(|| u64::from(days) * 86_400)
 }
+
+/// Only Windows has this.
+#[cfg(windows)]
+pub fn drive_of(path: &str) -> Option<String> {
+    path.split_once(':').map(|(drive, _)| drive.to_uppercase())
+}
+
+/// Only Linux and macOS have this.
+#[cfg(unix)]
+pub fn graft(twig: &str) -> String {
+    format!("{twig}, grafted")
+}
+
+/// Windows has another signature.
+#[cfg(not(windows))]
+pub fn store(jars: u32) -> u32 {
+    jars + 1
+}
+
+/// Windows has another signature.
+#[cfg(windows)]
+pub fn store(shelf: &str) -> String {
+    format!("stored on {shelf}")
+}
+
+/// A table with a function that only Linux has.
+pub mod pond {
+    #[cfg(target_os = "linux")]
+    pub fn frogs() -> u32 {
+        7
+    }
+}

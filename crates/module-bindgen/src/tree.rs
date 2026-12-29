@@ -174,7 +174,8 @@ impl<'a> Entry<'a> {
         refused
     }
 
-    fn refusals(&self, on: &Systems) -> BTreeMap<String, Systems> {
+    /// Why scripts do not find the name on those of these systems where they do not, with the systems of each reason.
+    pub fn refusals(&self, on: &Systems) -> BTreeMap<String, Systems> {
         let mut refusals: BTreeMap<_, Systems> = BTreeMap::new();
         for system in on.difference(&self.offered_on) {
             // Items can share a path, such as a type and a macro. One reason is enough.

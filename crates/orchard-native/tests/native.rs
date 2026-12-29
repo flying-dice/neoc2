@@ -196,6 +196,17 @@ fn says_all(types: &[Option<&String>], of: u32) -> bool {
     }
 }
 
+/// The functions that `orchard` has on some systems only, and not on this one.
+fn absent() -> Vec<&'static str> {
+    let of_some = [
+        ("drive_of", cfg!(windows)),
+        ("graft", cfg!(unix)),
+        ("pond.frogs", cfg!(target_os = "linux")),
+    ];
+    let absent = of_some.into_iter().filter(|(_, is_here)| !is_here);
+    absent.map(|(name, _)| name).collect()
+}
+
 #[test]
 fn the_library_has_the_functions_that_native_luau_declares() {
     let mut in_library = Functions::new();
@@ -208,8 +219,22 @@ fn the_library_has_the_functions_that_native_luau_declares() {
         names(declared.keys().collect())
     );
     assert_eq!(declared["same"].len(), 2);
-    for (name, signatures) in &declared {
+    // `native.luau` has both signatures of `store`, and each system has one of them.
+    let mut here = declared.clone();
+    let of_this_system = if cfg!(windows) { "string" } else { "number" };
+    let store = here.get_mut("store").unwrap();
+    store.retain(|(parameters, _)| parameters[..] == [of_this_system]);
+    for (name, signatures) in &here {
         let (kinds, result_kind) = &in_library[name];
+        if absent().contains(&name.as_str()) {
+            // It only says where the function is.
+            assert_eq!(
+                (&kinds[..], *result_kind),
+                (&[][..], kind::NOTHING),
+                "{name}"
+            );
+            continue;
+        }
         let most = signatures.iter().map(|(parameters, _)| parameters.len());
         assert_eq!(most.max(), Some(kinds.len()), "{name}");
         for (place, of) in kinds.iter().enumerate() {

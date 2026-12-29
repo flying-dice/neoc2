@@ -95,6 +95,9 @@ local calls = {
     function(m) return m.next_u64(-1) end,
     function(m) return m.next_i64(true) end,
     function(m) return m.head("pears", nil) end,
+    -- Windows has another signature, so one of these is wrong on each system.
+    function(m) return m.store(1) end,
+    function(m) return m.store("top") end,
 }
 
 local function show(value)
@@ -130,6 +133,32 @@ for place, call in calls do
     local expected, got = outcome(bound, call), outcome(native, call)
     assert(got == expected, `call {place}: the bindings give {expected}, the native module {got}`)
 end
+
+-- What only some systems have. Where the bindings have it, both give the same. Elsewhere, a call of the native module says where
+-- it is.
+local of_some = {
+    { function(m) return m.drive_of("c:pears") end, "drive_of: scripts only get it on windows" },
+    { function(m) return m.graft("pear") end, "graft: scripts only get it on linux and macos" },
+    { function(m) return m.pond.frogs() end, "frogs: scripts only get it on linux" },
+}
+
+local absent = 0
+for place, case in of_some do
+    local call, words = case[1], case[2]
+    if pcall(call, bound) then
+        local expected, got = outcome(bound, call), outcome(native, call)
+        assert(got == expected, `of some {place}: the bindings give {expected}, the native module {got}`)
+    else
+        absent += 1
+        local ok, error = pcall(function()
+            return call(native)
+        end)
+        local message = string.gsub(tostring(error), "^.-:%d+: ", "")
+        assert(not ok and message == words, `of some {place}: {message}, not {words}`)
+    end
+end
+-- Each system lacks at least one of them.
+assert(absent > 0)
 
 -- A wrong argument that the library reads itself has another wording: the call, the error of the bindings, and that of the native
 -- module, each without the place in the script.

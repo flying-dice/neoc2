@@ -141,7 +141,7 @@ neoc_module::export!(|| Module::new().function("open", open));
   opens many large ones in a loop and forgets them can fill the memory of the process.
 - An object stays on the thread of the script. So a function on another thread cannot have one, and a method cannot run there. **A slow method holds up the whole script,** and no limit can end it.
   For what takes long, offer a function with `function_on_thread` that opens what it needs itself and returns plain data.
-- A function cannot take or return an `Option` of an object, and scripts cannot loop over one.
+- A function cannot take or return an `Option` of an object, scripts cannot loop over one, and two functions that share a name with `Either` cannot have one.
 - An object of one library is no object to another, also if both have the same Rust type.
 - A `neoc` that does not know objects refuses the whole module: "'open' needs a newer version of neoc".
 
@@ -200,7 +200,31 @@ module-bindgen --native . shop
 It writes `native.rs`, `native.luau`, which is then where a release needs it, and the report `native.md`. Commit the three. After an update of the
 crate, run it again. The diff then shows each function that has come, changed or been lost, and `native.md` says why one is not there.
 
-The files are for the system on which the command ran. A crate can offer different functions on others, so check that the library builds on
-each system that you release. If the functions differ between them, write such a module by hand.
+Without `--target`, the files are for the system on which the command ran, and a crate can offer other functions on others.
+
+#### One package for several systems
+
+Name each system that you release, by Rust's names:
+
+```sh
+rustup target add x86_64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc
+module-bindgen --native . --target x86_64-unknown-linux-gnu --target aarch64-apple-darwin --target x86_64-pc-windows-msvc shop
+```
+
+One `native.rs` and one `native.luau` are for all of them, and the documentation in the latter says which system has what.
+`native.rs` has a `#[cfg(..)]` where they differ. A function that only some have is on the others too, and a call there is
+an error such as "frost: scripts only get it on linux". The command tells systems apart by their system and processor, so
+it takes only one of two that differ in the C library.
+
+The command builds no library. What is still yours to do:
+
+- Build the library for each system that you named, on that system or with a C compiler and linker for it.
+- Try each one. The tool has rustc build the source for each, but links nothing and runs nothing.
+- Name the same systems in `loom.config.luau`, and add one library for each and `SHA256SUMS` to the release, as
+  [above](#write-a-native-module).
+- Run the command again with the same `--target`s after an update of the crate.
+
+`native.md` says at its end what a native module cannot carry. Two results and optional 64-bit integers are among it, since
+no `neoc` takes those from a native module yet.
 
 Each function holds up the script until it returns. Write a module by hand for one that can take long, with `function_on_thread`.

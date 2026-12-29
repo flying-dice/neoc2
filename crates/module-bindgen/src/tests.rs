@@ -33,7 +33,7 @@ fn plan(os: &str, modules: &[&str], functions: &[&str]) -> Plan {
         documentation: String::new(),
         systems: systems.clone(),
         answer: Answer::Offered(offer),
-        not_native: Vec::new(),
+        missing: Vec::new(),
     });
     Plan {
         crate_name: "shop".to_owned(),
@@ -89,6 +89,25 @@ fn a_name_can_be_a_function_on_one_system_and_a_module_on_another() {
 }
 
 #[test]
+fn a_native_module_keeps_on_each_system_what_it_has_under_a_name() {
+    let plans = [
+        plan("linux", &[], &["shop::pears"]),
+        plan("macos", &[], &[]),
+        plan("windows", &["shop::pears"], &["shop::pears::price"]),
+    ];
+    let source = Plan::merge(plans).unwrap().native_source();
+    for line in [
+        r#"    let module = ::neoc_module::Module::new();"#,
+        r#"    #[cfg(target_os = "linux")] let module = module.function("pears", ::shop::pears);"#,
+        r#"    #[cfg(target_os = "macos")] let module = module.function("pears", || ::neoc_module::Refusal("scripts only get it on linux and windows"));"#,
+        r#"    #[cfg(target_os = "windows")] let module = module.module("pears", ::neoc_module::Module::new()"#,
+        r#"        .function("price", ::shop::pears::price));"#,
+    ] {
+        assert!(source.lines().any(|other| other == line), "{source}");
+    }
+}
+
+#[test]
 fn a_function_can_fail_on_one_system_only() {
     let mut on_windows = plan("windows", &[], &["shop::price"]);
     let Answer::Offered(Offer::Function(bindings)) = &mut on_windows.items[0].answer else {
@@ -121,7 +140,7 @@ fn luau_takes_some_names_after_a_dot() {
             documentation: String::new(),
             systems: Systems::new(),
             answer: Answer::Offered(Offer::Table(None)),
-            not_native: Vec::new(),
+            missing: Vec::new(),
         };
         item.is_luau_name()
     };
@@ -632,7 +651,7 @@ fn what_a_loop_gives_can_have_another_name_on_another_system() {
             answer: Answer::Offered(Offer::Table(Some(loop_over(LuauType::Chosen(
                 name.to_owned(),
             ))))),
-            not_native: Vec::new(),
+            missing: Vec::new(),
         });
         plan
     };
@@ -667,7 +686,7 @@ fn a_type_can_have_its_loop_on_one_system_only() {
         documentation: String::new(),
         systems: on_linux.systems.clone(),
         answer: Answer::Offered(Offer::Table(Some(loop_over(LuauType::Number)))),
-        not_native: Vec::new(),
+        missing: Vec::new(),
     });
     let on_windows = plan_with_types("windows", &[open]);
     let bindings = Plan::merge([on_linux, on_windows]).unwrap().bindings();

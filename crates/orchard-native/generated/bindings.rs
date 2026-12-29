@@ -13,9 +13,11 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Offer::new(c"describe", ::luau_vm::Either(|a0: f64| -> ::std::string::String { ::orchard::describe(a0) }, |a0: &str| -> ::std::string::String { ::orchard::describe(a0) })),
         ::luau_vm::Offer::new(c"digits", |a0: &str, a1: ::std::option::Option<u32>| ::std::result::Result::map_err(::orchard::digits(a0, a1), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error"))),
         ::luau_vm::Offer::new(c"double", ::orchard::double),
+        #[cfg(target_os = "windows")] ::luau_vm::Offer::new(c"drive_of", ::orchard::drive_of),
         ::luau_vm::Offer::new(c"end", || ::luau_vm::copied(::orchard::end())),
         ::luau_vm::Offer::new(c"first_word", ::orchard::first_word),
         ::luau_vm::Offer::new(c"further", ::orchard::further),
+        #[cfg(any(target_os = "linux", target_os = "macos"))] ::luau_vm::Offer::new(c"graft", ::orchard::graft),
         ::luau_vm::Offer::new(c"greeting", ::orchard::greeting),
         ::luau_vm::Offer::new(c"halves", ::orchard::halves),
         ::luau_vm::Offer::new(c"head", ::orchard::head),
@@ -49,6 +51,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Offer::new(c"sorted_by", ::orchard::sorted_by),
         ::luau_vm::Offer::new(c"stamp", ::orchard::stamp),
         ::luau_vm::Offer::new(c"stem", ::orchard::stem),
+        #[cfg(any(target_os = "linux", target_os = "macos"))] ::luau_vm::Offer::new(c"store", ::orchard::store),
+        #[cfg(target_os = "windows")] ::luau_vm::Offer::new(c"store", ::orchard::store),
         ::luau_vm::Offer::new(c"tail", ::orchard::tail),
         ::luau_vm::Offer::new(c"variety", ::orchard::variety),
         ::luau_vm::Offer::new(c"weigh", |a0: f64| ::std::result::Result::map_err(::orchard::weigh(a0), |error| ::luau_vm::Coded::new(&error, "rotten"))),
@@ -91,6 +95,17 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             refused: || ::std::vec![
             ],
         },
+        #[cfg(target_os = "linux")] ::luau_vm::Module {
+            name: c"pond",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"frogs", ::orchard::pond::frogs),
+            ],
+            methods_of: ::std::option::Option::None,
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+            ],
+        },
         ::luau_vm::Module {
             name: c"shed",
             functions: || ::std::vec![
@@ -105,5 +120,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
     ],
     refused: || ::std::vec![
         ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Rotten" },
+        #[cfg(any(target_os = "macos", target_os = "windows"))] ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "pond" },
+        #[cfg(target_os = "windows")] ::luau_vm::Refused { reason: "scripts only get it on linux and macos", names: "graft" },
+        #[cfg(any(target_os = "linux", target_os = "macos"))] ::luau_vm::Refused { reason: "scripts only get it on windows", names: "drive_of" },
     ],
 };

@@ -88,7 +88,11 @@ pub fn build_native_functions(
         if let Err(message) = function
             && let Answer::Offered(Offer::Function(bindings)) = &mut items[place].answer
         {
-            for binding in bindings {
+            // The others keep their own reason.
+            let built = bindings
+                .iter_mut()
+                .filter(|binding| matches!(binding.native, Some(Ok(_))));
+            for binding in built {
                 binding.native = Some(Err(format!("rustc refuses it: {message}")));
             }
         }
