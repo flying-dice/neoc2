@@ -367,6 +367,241 @@ Feature: Use a native module
       And stderr contains "it broke"
       And it exits with status 0
 
+  Rule: A module can keep something open while scripts wait for it
+
+    What stays open, such as a connection, stays in a runtime of the library. A method of an object starts an operation and returns a ticket, a function that
+    can take long waits for the result, and a Luau file of the package joins the two. So the package needs nothing from neoc that the rules above do not have.
+
+    Background:
+      Given the folder `oven` has the example `oven` as a package, with this in it:
+        """
+        -- init.luau, which calls the library and waits
+        function open(): Oven
+        function Oven:bake(name, ticks, milliseconds?): string   // a tick takes 10 ms, and after 10 seconds it is too long
+        function Oven:bake_all(names, ticks, on_loaf)            // calls `on_loaf` after each loaf
+        function Oven:close()
+
+        -- native, the library
+        fn open() -> Oven                                        // counts in `closed` when what it has open is closed
+        fn wait(ticket: &str) -> Result<Option<String>, BakeError>   // can take long
+        fn cancel(ticket: &str) -> bool
+        fn closed() -> u32
+        fn baked() -> u32                                        // how many loaves were finished
+        impl Oven {
+            fn start(&mut self, name: &str, ticks: u32, milliseconds: u32) -> Result<String, BakeError>   // returns the ticket
+            fn close(self)
+        }
+        """
+
+    Scenario: One oven bakes one loaf after the other, while others have their turn
+      Given a file `main.luau` containing:
+        """
+        local task = require("@lute/task")
+        local oven = require("./oven").open()
+        task.spawn(function()
+          print(oven:bake("pear", 20))
+          print(oven:bake("plum", 1))
+        end)
+        print("meanwhile")
+        """
+      When I run `neoc --allow oven main.luau`
+      Then stdout is:
+        """
+        meanwhile
+        pear loaf 1
+        plum loaf 2
+        """
+
+    Scenario Outline: An operation that fails says why, and the oven goes on
+      Given a file `main.luau` containing:
+        """
+        local oven = require("./oven").open()
+        local ok, problem = pcall(oven.bake, oven, <loaf>)
+        print(ok, problem.code)
+        print(oven:bake("pear", 1))
+        """
+      When I run `neoc --allow oven main.luau`
+      Then stdout is:
+        """
+        false	<code>
+        pear loaf 1
+        """
+
+      Examples:
+        | loaf             | code            |
+        | "", 1            | nothing_to_bake |
+        | "plum", 1000, 50 | too_long        |
+
+    Scenario: A canceled operation stops, and the oven goes on
+      Given a file `main.luau` containing:
+        """
+        local ovens = require("./oven")
+        local native = require("./oven/native")
+        local oven = native.open()
+        local ticket = oven:start("plum", 100, 10000)
+        print(native.cancel(ticket), native.cancel(ticket), native.cancel("pears"))
+        local _, problem = pcall(native.wait, ticket)
+        print(problem.code)
+        oven:close()
+        local mine = ovens.open()
+        local long = mine.native:start("plum", 100000, 100000)
+        print(native.cancel(long))
+        print(mine:bake("pear", 100), native.baked())
+        """
+      When I run `neoc --allow oven main.luau`
+      Then stdout is:
+        """
+        true	false	false
+        canceled
+        true
+        pear loaf 1	1
+        """
+
+    Scenario: To close an oven ends the wait for its operation
+      Given a file `main.luau` containing:
+        """
+        local task = require("@lute/task")
+        local ovens = require("./oven")
+        local native = require("./oven/native")
+        local oven = ovens.open()
+        task.spawn(function()
+          local _, problem = pcall(oven.bake, oven, "plum", 100000, 100000)
+          print(problem.code)
+        end)
+        task.wait(0.1)
+        oven:close()
+        for _ = 1, 1000 do
+          if native.closed() > 0 then break end
+          task.wait(0.01)
+        end
+        print(native.closed(), native.baked())
+        """
+      When I run `neoc --allow oven main.luau`
+      Then it prints a line containing "gone"
+      And it prints a line containing "1	0"
+      And it exits with status 0
+
+    Scenario: The collector closes an oven that the script has forgotten
+      Given a file `main.luau` containing:
+        """
+        local task = require("@lute/task")
+        local ovens = require("./oven")
+        local native = require("./oven/native")
+        do ovens.open():bake("pear", 1) end
+        for _ = 1, 1000 do
+          if native.closed() > 0 then break end
+          for _ = 1, 1000 do table.create(100) end
+          task.wait(0.01)
+        end
+        for _ = 1, 1000 do table.create(1000) end
+        print(native.closed())
+        """
+      When I run `neoc --allow oven main.luau`
+      Then stdout is "1"
+
+    Scenario: The end of a VM closes its ovens
+      Given a file `kitchen.luau` containing:
+        """
+        local native = require("./oven/native")
+        local oven = native.open()
+        oven:start("plum", 100000, 100000)
+        return { use = function() end }
+        """
+      And a file `main.luau` containing:
+        """
+        local task = require("@lute/task")
+        local vm = require("@lute/vm")
+        local native = require("./oven/native")
+        do vm.create("./kitchen").use() end
+        for _ = 1, 1000 do
+          if native.closed() > 0 then break end
+          for _ = 1, 1000 do table.create(100) end
+          task.wait(0.01)
+        end
+        print(native.closed(), native.baked())
+        local oven = native.open()
+        oven:start("plum", 100000, 100000)
+        """
+      When I run `neoc --allow oven main.luau`
+      Then stdout is "1	0"
+      And it finishes within 5000 ms
+
+    Scenario: A callback of the script runs in Luau between two loaves
+      Given a file `main.luau` containing:
+        """
+        local task = require("@lute/task")
+        local oven = require("./oven").open()
+        local names = {}
+        for place = 1, 20 do names[place] = "pear" end
+        local loaves = 0
+        oven:bake_all(names, 1, function(loaf)
+          loaves += 1
+          if loaves == 20 then
+            task.wait(0.01)
+            print(loaf)
+            print(oven:bake("plum", 1))
+          end
+        end)
+        oven:bake_all({ "pear" }, 1, function() error("burnt") end)
+        """
+      When I run `neoc --allow oven main.luau`
+      Then stdout is:
+        """
+        pear loaf 20
+        plum loaf 21
+        """
+      And stderr contains "main.luau:14: burnt"
+      And it exits with status 1
+
+    Scenario: Each VM opens its own oven
+      Given a file `kitchen.luau` containing:
+        """
+        local oven = require("./oven").open()
+        return {
+          bake = function(name: string) return oven:bake(name, 1) end,
+          take = function(other) end,
+        }
+        """
+      And a file `main.luau` containing:
+        """
+        local kitchen = require("@lute/vm").create("./kitchen")
+        local oven = require("./oven").open()
+        print(oven:bake("pear", 1))
+        print(kitchen.bake("plum"))
+        print((pcall(kitchen.take, oven)), (pcall(kitchen.take, oven.native)))
+        print(oven:bake("pear", 1))
+        """
+      When I run `neoc --allow oven main.luau`
+      Then stdout is:
+        """
+        pear loaf 1
+        plum loaf 1
+        false	false
+        pear loaf 2
+        """
+
+    Scenario: A closed coroutine does not cancel its operation
+      Given a file `main.luau` containing:
+        """
+        local task = require("@lute/task")
+        local native = require("./oven/native")
+        local oven = require("./oven").open()
+        local baking = task.spawn(function()
+          oven:bake("plum", 50)
+          print("not here")
+        end)
+        coroutine.close(baking)
+        for _ = 1, 1000 do
+          if native.baked() > 0 then break end
+          task.wait(0.01)
+        end
+        print(native.baked())
+        oven:close()
+        """
+      When I run `neoc --allow oven main.luau`
+      Then stdout is "1"
+      And it exits with status 0
+
   Rule: A script loads only the native modules that I allow
 
     Scenario Outline: A refusal names the module and where it is from
