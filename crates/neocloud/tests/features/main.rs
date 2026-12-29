@@ -4,6 +4,8 @@ mod client;
 // The servers that NeoCloud runs on are tested on Linux, as in CI.
 #[cfg(unix)]
 mod deploying;
+#[cfg(unix)]
+mod neighbours;
 // As for the tests of `app-databases`.
 #[cfg(unix)]
 #[path = "../../../app-databases/tests/features/server.rs"]
@@ -40,6 +42,8 @@ struct World {
     /// Connections whose requests the server holds on to.
     holding: Vec<TcpStream>,
     #[cfg(unix)]
+    clients: Option<neighbours::Clients>,
+    #[cfg(unix)]
     holds_lock: Option<sqlx::PgConnection>,
     /// In KiB, of the program.
     peak_memory: usize,
@@ -56,6 +60,8 @@ impl World {
             last_response: None,
             under_way: None,
             holding: Vec::new(),
+            #[cfg(unix)]
+            clients: None,
             #[cfg(unix)]
             holds_lock: None,
             peak_memory: 0,
