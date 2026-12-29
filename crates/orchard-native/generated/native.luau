@@ -44,10 +44,97 @@ export type i64 = typeof(setmetatable({} :: {
 --- What a script can put into a container of Rust.
 type item = boolean | number | string | u64 | i64
 
+type BasketFunctions = {
+    --- Puts in what the other basket has.
+    add_all: (self: Basket, other: Basket) -> (),
+    count: (self: Basket) -> number,
+    --- Takes the basket.
+    into_fruits: (self: Basket) -> {string},
+    new: () -> Basket,
+    put: (self: Basket, fruit: string) -> (),
+    --- A part of the basket, so Rust borrows it.
+    top: (self: Basket) -> string,
+}
+export type Basket = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "orchard::Basket in the native module of orchard",
+    __index: {
+        --- Puts in what the other basket has.
+        add_all: (self: Basket, other: Basket) -> (),
+        count: (self: Basket) -> number,
+        --- Takes the basket.
+        into_fruits: (self: Basket) -> {string},
+        put: (self: Basket, fruit: string) -> (),
+        --- A part of the basket, so Rust borrows it.
+        top: (self: Basket) -> string,
+    },
+}))
+
+type RipenessFunctions = {
+    days: (self: Ripeness) -> number,
+    new: (days: number) -> Ripeness,
+    ripen: (self: Ripeness) -> (),
+}
+export type Ripeness = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "orchard::Ripeness in the native module of orchard",
+    __index: {
+        days: (self: Ripeness) -> number,
+        ripen: (self: Ripeness) -> (),
+    },
+}))
+
+type SeasonFunctions = {
+    name: (self: Season) -> string,
+}
+export type Season = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "orchard::Season in the native module of orchard",
+    __index: {
+        name: (self: Season) -> string,
+    },
+}))
+
+type SeedFunctions = {
+    generation: (self: Seed) -> number,
+    new: () -> Seed,
+    sprout: (self: Seed) -> Tree,
+}
+export type Seed = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "orchard::Seed in the native module of orchard",
+    __index: {
+        generation: (self: Seed) -> number,
+        sprout: (self: Seed) -> Tree,
+    },
+}))
+
+export type Stamp = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "orchard::Stamp in the native module of orchard",
+}))
+
+type TreeFunctions = {
+    --- Of a type that Rust copies, so the script gets a copy.
+    ripeness: (self: Tree) -> Ripeness,
+    seed: (self: Tree) -> Seed,
+}
+export type Tree = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "orchard::Tree in the native module of orchard",
+    __index: {
+        --- Of a type that Rust copies, so the script gets a copy.
+        ripeness: (self: Tree) -> Ripeness,
+        seed: (self: Tree) -> Seed,
+    },
+}))
+
 --- An ordinary crate that knows nothing of neoc. `module-bindgen` makes bindings and a native module of it, which
 --- `orchard-native` has, and a test there compares the two. So this has a function for each thing that a native module
 --- can carry, and for each that it cannot.
 return (nil :: any) :: {
+    --- An object, which a script holds.
+    Basket: BasketFunctions,
+    --- Rust copies it, so a function that takes it leaves it to the script.
+    Ripeness: RipenessFunctions,
+    Season: SeasonFunctions,
+    --- Gives a [`Tree`], which gives a seed again.
+    Seed: SeedFunctions,
+    Tree: TreeFunctions,
     bruise: (fruit: string) -> number,
     cellar: {
         jars: () -> number,
@@ -82,13 +169,19 @@ return (nil :: any) :: {
     next_u64: (number: number | u64) -> u64,
     next_u8: (number: number) -> number,
     next_usize: (number: number) -> number,
+    --- A basket with one fruit, or an error for a rotten one.
+    ---
+    --- If it fails, the `code` of the error is `rotten`.
+    packed: (fruit: string) -> Basket,
     rest: () -> (),
     reversed: (bytes: string) -> string,
+    season: (month: number) -> Season,
     shed: {
         tools: () -> number,
     },
     --- The smaller of two, as `std::cmp::min`. Of what a script can choose, only texts have an order.
     smaller: (one: string, other: string) -> string,
+    stamp: () -> Stamp,
     stem: (name: string) -> string?,
     variety: (name: string) -> string?,
     --- Fails with an error without a kind.

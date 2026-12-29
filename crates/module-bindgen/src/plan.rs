@@ -292,6 +292,15 @@ impl HeldType {
         format!("::{path}<{}>", items.join(", "))
     }
 
+    /// The name in the definition, which `typeof` gives, whatever path leads to the type. A library is for one system, so there is
+    /// one definition.
+    pub(crate) fn name_in_definition(&self) -> &str {
+        let path = self.definitions.keys().next().map_or("", |of| &of.path);
+        let name = path.rsplit("::").next().unwrap_or(path);
+        // rustc numbers what has the same name in one place, as in `::{impl#0}::Name#1`.
+        name.split_once('#').map_or(name, |(name, _)| name)
+    }
+
     /// Those of these systems where the path leads to the type.
     pub(crate) fn public_on(&self, systems: &Systems) -> Systems {
         systems.difference(&self.hidden_on).cloned().collect()

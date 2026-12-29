@@ -1609,6 +1609,7 @@ dependencies = [
 name = "luau-vm"
 version = "0.0.1"
 dependencies = [
+ "getrandom 0.4.4",
  "heck",
  "luau-sys",
  "neoc-module",
@@ -1775,9 +1776,11 @@ dependencies = [
 name = "neoc-module"
 version = "0.0.1"
 dependencies = [
+ "getrandom 0.4.4",
  "globset",
  "heck",
  "ignore",
+ "tokio",
 ]
 
 [[package]]

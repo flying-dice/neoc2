@@ -84,6 +84,7 @@ mod tests {
     /// What `neoc` checks of `--allow`.
     fn grants(packages: Packages, allowed: &[&str], script: &Path) -> Result<Grants, String> {
         let arguments = Arguments {
+            about: None,
             wants_native_code: true,
             allowed: allowed.iter().map(|&name| name.to_owned()).collect(),
             allows_everything: false,

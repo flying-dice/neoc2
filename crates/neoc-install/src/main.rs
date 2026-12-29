@@ -52,15 +52,44 @@ use names::ReservedAliases;
 /// What went wrong, for the person who ran the command.
 type Error = String;
 
-const USAGE: &str = "usage: neoc install [--locked | OWNER/REPOSITORY[@VERSION] | PATH | URL | GIT_REPOSITORY[#TAG]]";
+const USAGE: &str = "\
+usage: neoc install [--locked | OWNER/REPOSITORY[@VERSION] | PATH | URL | GIT_REPOSITORY[#TAG]]
+       neoc install -h | --help | -V | --version";
+
+/// What `--help` shows behind [`USAGE`].
+const HELP: &str = "\
+Without an argument, installs what `loom.config.luau` names. With a package, adds it or changes its version.
+
+flags:
+  --locked       fails if `neoc.lock` does not fit `loom.config.luau`, instead of changing it
+  -h, --help     shows this
+  -V, --version  shows the version
+
+environment:
+  NEOC_GITHUB_URL  where packages of GitHub come from instead, such as a mirror";
+
+/// What the arguments of the user ask for.
+enum Asked {
+    Help,
+    Version,
+    Install(Request),
+}
 
 fn main() -> ExitCode {
     let mut arguments = env::args_os().skip(1).peekable();
-    let (Some(reserved), Some(request)) = (
-        parse_reserved_aliases(&mut arguments),
-        parse_request(arguments),
-    ) else {
-        return fail(USAGE);
+    let Some(reserved) = parse_reserved_aliases(&mut arguments) else {
+        let problem = format!("{} needs the names", installer::RESERVED_ALIASES);
+        return wrong_usage(&problem);
+    };
+    let request = match parse_request(arguments) {
+        Ok(Asked::Install(request)) => request,
+        Ok(Asked::Help) => {
+            return tell(&format!(
+                "Installs packages into a project.\n\n{USAGE}\n\n{HELP}"
+            ));
+        }
+        Ok(Asked::Version) => return tell(concat!("neoc ", env!("CARGO_PKG_VERSION"))),
+        Err(problem) => return wrong_usage(&problem),
     };
     let reserved = match ReservedAliases::parse(&reserved) {
         Ok(reserved) => reserved,
@@ -78,6 +107,17 @@ fn main() -> ExitCode {
         }
         Err(error) => fail(&error),
     }
+}
+
+/// Goes on if nobody can read it.
+fn tell(text: &str) -> ExitCode {
+    let _ = writeln!(io::stdout(), "{text}");
+    ExitCode::SUCCESS
+}
+
+fn wrong_usage(problem: &str) -> ExitCode {
+    let _ = writeln!(io::stderr(), "{}\n{USAGE}", visible(problem));
+    ExitCode::FAILURE
 }
 
 /// Not with `eprintln`, which panics if nobody can read this.
@@ -112,19 +152,32 @@ fn parse_reserved_aliases(
     arguments.next()?.into_string().ok()
 }
 
-fn parse_request(mut arguments: impl Iterator<Item = OsString>) -> Option<Request> {
+/// The errors leave out what an address could have in it, such as a password. Logs keep what is on stderr.
+fn parse_request(mut arguments: impl Iterator<Item = OsString>) -> Result<Asked, String> {
     let request = match arguments.next() {
         None => Request::All,
+        Some(argument) if argument == "-h" || argument == "--help" => return Ok(Asked::Help),
+        Some(argument) if argument == "-V" || argument == "--version" => return Ok(Asked::Version),
         Some(argument) if argument == "--locked" => Request::Locked,
         Some(argument) => {
-            let package = argument.into_string().ok()?;
+            let package = argument.into_string();
+            let package = package.map_err(|_| "the name of the package is not a text in UTF-8")?;
             if package.starts_with('-') {
-                return None;
+                return Err(match package.split_once('=') {
+                    Some((name, _)) => format!("there is no option `{name}=…`"),
+                    None => format!("there is no option `{package}`"),
+                });
             }
             Request::Package(package)
         }
     };
-    arguments.next().is_none().then_some(request)
+    if arguments.next().is_none() {
+        return Ok(Asked::Install(request));
+    }
+    Err(match request {
+        Request::Locked => "--locked takes no package".to_owned(),
+        _ => "only one package can be named".to_owned(),
+    })
 }
 
 #[cfg(test)]

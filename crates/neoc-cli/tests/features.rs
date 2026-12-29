@@ -13,7 +13,7 @@ use std::{
     ffi::OsStr,
     fs,
     path::Path,
-    process::{Command, Output},
+    process::{Child, Command, Output, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, Instant},
 };
@@ -172,6 +172,22 @@ fn an_example_module(world: &mut World, folder: String, example: String) {
     world.copy_library(&example, &format!("{folder}/native"));
 }
 
+/// With the Luau files that are beside the example.
+#[given(regex = "^the folder `(.+)` has the example `oven` as a package, with this in it:$")]
+fn the_oven_package(world: &mut World, folder: String) {
+    let files = [
+        ("init", include_str!("../../neoc-module/examples/oven.luau")),
+        (
+            "native",
+            include_str!("../../neoc-module/examples/oven-native.luau"),
+        ),
+    ];
+    for (name, text) in files {
+        world.write(&format!("{folder}/{name}.luau"), text);
+    }
+    world.copy_library("oven", &format!("{folder}/native"));
+}
+
 #[given(regex = "^the library `(.+)` is (for another system|damaged|a folder|not made for neoc)$")]
 fn an_unusable_library(world: &mut World, library: String, what: String) {
     match what.as_str() {
@@ -236,7 +252,7 @@ fn a_script_that_ended(world: &mut World, script: String, error: String) {
     stderr_contains(world, error);
 }
 
-#[when(regex = "^I run `neoc ([^`]+)`$")]
+#[when(regex = "^I run `neoc ?([^`]*)`$")]
 fn run_neoc(world: &mut World, arguments: String) {
     run_neoc_in(world, arguments, String::new());
 }
@@ -261,11 +277,7 @@ fn run_neoc_in(world: &mut World, arguments: String, folder: String) {
 fn answered_always(world: &mut World, arguments: String) {
     use std::io::Write;
 
-    let program = Path::new(TARGET).join("release/neoc");
-    world.command = Command::new(program);
-    world.command.args(arguments.split_whitespace());
-    world.command.current_dir(world.dir.path());
-    world.isolate_command();
+    prepare_neoc(world, &arguments);
     let command = std::mem::replace(&mut world.command, Command::new(""));
     let mut questions = 0;
     let screen = pseudo_terminal::SCREEN;
@@ -320,6 +332,74 @@ fn run_neoc_in_a_deleted_folder(world: &mut World, kind: String) {
     world.command.current_dir(world.dir.path());
     world.isolate_command();
     world.output = Some(world.command.output().unwrap());
+}
+
+/// How long a program has to end that nothing keeps from ending.
+const TIME_TO_END: Duration = Duration::from_secs(10);
+
+#[when(regex = "^I run `neoc ([^`]+)` while stdin stays open and says nothing$")]
+fn run_neoc_with_a_silent_stdin(world: &mut World, arguments: String) {
+    let mut neoc = start_neoc(world, &arguments);
+    // Held until the program has ended, so that reading it would wait.
+    let stdin = neoc.stdin.take();
+    world.output = Some(output_in_time(neoc));
+    drop(stdin);
+}
+
+/// Makes it the command of the scenario, and does not start it.
+fn prepare_neoc(world: &mut World, arguments: &str) {
+    let program = Path::new(TARGET).join("release/neoc");
+    world.command = Command::new(program.with_extension(env::consts::EXE_EXTENSION));
+    world.command.args(arguments.split_whitespace());
+    world.command.current_dir(world.dir.path());
+    world.isolate_command();
+}
+
+/// With pipes for all three streams.
+fn start_neoc(world: &mut World, arguments: &str) -> Child {
+    prepare_neoc(world, arguments);
+    let pipes = world.command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    pipes.stderr(Stdio::piped()).spawn().unwrap()
+}
+
+/// Waits for the program to end. Kills it and fails if that takes too long. What it prints must be less than a pipe holds.
+fn output_in_time(mut program: Child) -> Output {
+    let start = Instant::now();
+    while program.try_wait().unwrap().is_none() {
+        if start.elapsed() >= TIME_TO_END {
+            program.kill().unwrap();
+            panic!("it goes on: {:?}", program.wait_with_output());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    program.wait_with_output().unwrap()
+}
+
+#[cfg(unix)]
+#[when(regex = "^I run `neoc ([^`]+)` and send it `(SIGINT|SIGTERM)` once it has printed$")]
+fn interrupt_neoc(world: &mut World, arguments: String, signal: String) {
+    use std::io::Read;
+
+    use rustix::process::{Pid, Signal, kill_process};
+
+    let mut neoc = start_neoc(world, &arguments);
+    let printed = neoc.stdout.as_mut().unwrap().read(&mut [0; 64]).unwrap();
+    assert!(printed > 0, "{:?}", neoc.wait_with_output());
+    let signal = if signal == "SIGINT" {
+        Signal::INT
+    } else {
+        Signal::TERM
+    };
+    kill_process(Pid::from_child(&neoc), signal).unwrap();
+    world.output = Some(output_in_time(neoc));
+}
+
+#[cfg(unix)]
+#[then(regex = "^`(SIGINT|SIGTERM)` has ended it$")]
+fn was_ended_by(world: &mut World, signal: String) {
+    let number = if signal == "SIGINT" { 2 } else { 15 };
+    let ended_by = std::os::unix::process::ExitStatusExt::signal(&world.output().status);
+    assert_eq!(ended_by, Some(number), "{world:?}");
 }
 
 /// The file registers its tests with `@std/test`, and `lute-test.luau` runs them.
@@ -390,6 +470,19 @@ fn stdout_is(world: &mut World, text: String) {
 #[then("stdout is:")]
 fn stdout_is_text(world: &mut World, step: &Step) {
     stdout_is(world, normalized_output(text_of(step)));
+}
+
+#[then("stdout is \"neoc\" and the version")]
+fn stdout_is_the_version(world: &mut World) {
+    stdout_is(
+        world,
+        concat!("neoc ", env!("CARGO_PKG_VERSION")).to_owned(),
+    );
+}
+
+#[then("stderr is empty")]
+fn stderr_is_empty(world: &mut World) {
+    assert!(world.output().stderr.is_empty(), "{world:?}");
 }
 
 #[then("stdout is empty")]
@@ -467,6 +560,7 @@ fn build_programs() {
         .args(["--package", "neoc-module", "--example", "pears"])
         .args(["--package", "neoc-module", "--example", "glob"])
         .args(["--package", "neoc-module", "--example", "shelf"])
+        .args(["--package", "neoc-module", "--example", "oven"])
         .args(["--package", "neoc-module", "--example", "no_module"])
         .args(["--target-dir", TARGET])
         .current_dir(env!("CARGO_MANIFEST_DIR"))

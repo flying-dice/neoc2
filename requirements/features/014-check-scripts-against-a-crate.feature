@@ -252,6 +252,8 @@ Feature: Check scripts against a crate
         pub fn pears<K: Ord, V>(name: K, count: V) -> Stock<K, V> { Stock(BTreeMap::from([(name, count)])) }
         pub fn close<T>(_: T) {}
         pub fn total<T>(of: Vec<T>) -> usize { of.len() }
+        pub fn contains<T: PartialEq>(one: T, all: Vec<T>) -> bool { all.contains(&one) }
+        pub fn holds<T: PartialEq>(all: Vec<T>, one: T) -> bool { all.contains(&one) }
 
         pub struct Value(());
         impl Value { pub fn size(&self) -> u32 { 1 } }
@@ -322,6 +324,8 @@ Feature: Check scripts against a crate
         shop.close({})
         shop.close(mine)
         print(shop.total({ "pears", "apples" }) + shop.total(mine:names()))
+        print(shop.contains("pears", { "pears" }), shop.contains("pears", mine:names()))
+        print(shop.holds({ "pears" }, "pears"), shop.holds(mine:names(), "pears"))
         local shelf: shop.Shelf<string> = shop.Shelf.new()
         shelf:add("pear")
         local label: shop.Value = shelf:label()

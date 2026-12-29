@@ -30,7 +30,7 @@ use neoc_disk::StartDirectory;
 use neoc_packages::installer;
 
 use crate::{
-    arguments::Arguments,
+    arguments::{About, Arguments},
     files::FilesAndLibrary,
     packages::Packages,
     permissions::{Grants, SharedGrants},
@@ -43,7 +43,31 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 const USAGE: &str = "\
 usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT...]
        neoc --forget FILE
-       neoc install [ARGUMENT...]";
+       neoc install [ARGUMENT...]
+       neoc -h | --help | -V | --version";
+
+/// The only command. It counts as the first argument.
+const INSTALL: &str = "install";
+
+/// What `--help` shows behind [`USAGE`].
+const HELP: &str = "\
+commands:
+  FILE     runs the script. All that is behind FILE is for the script.
+  install  installs packages into a project. `neoc install --help` says more.
+
+As the first argument, `install` is always the command. A script with that name runs as `./install`.
+
+flags, which come before FILE:
+  --allow MODULE,...  lets scripts load these modules
+  -A, --allow-all     lets scripts load every module
+  --no-prompt         refuses what is not allowed, and does not ask
+  --no-native         does not compile scripts to native code
+  --forget            takes back what was always allowed for the project of FILE, and runs nothing
+  -h, --help          shows this
+  -V, --version       shows the version
+
+environment:
+  NEOC_ALLOW  modules that scripts may load, written as for --allow";
 
 fn main() -> ExitCode {
     let status = run_command_line().unwrap_or_else(|error| {
@@ -59,15 +83,44 @@ fn main() -> ExitCode {
 fn run_command_line() -> Outcome<ExitCode> {
     // A script with this name runs as `./install`.
     let mut arguments = env::args_os().skip(1);
-    if arguments.next().is_some_and(|first| first == "install") {
-        return Ok(installer::run(arguments, installer::NEOC_ALIASES)?);
+    if arguments.next().is_some_and(|first| first == INSTALL) {
+        match installer::run(arguments, installer::NEOC_ALIASES)? {}
     }
-    let arguments = Arguments::get().map_err(|error| format!("{error}\n{USAGE}"))?;
-    let file = arguments.of_script.first().ok_or(USAGE)?;
+    let with_usage = |problem: &str| format!("{problem}\n{USAGE}");
+    let arguments = Arguments::get().map_err(with_usage)?;
+    if let Some(about) = &arguments.about {
+        tell(about);
+        return Ok(ExitCode::SUCCESS);
+    }
+    let file = arguments.of_script.first();
+    let file = file.ok_or_else(|| with_usage("no FILE is named"))?;
     if arguments.forgets {
         return forget(Path::new(file));
     }
     run_with_enough_stack(Path::new(file), arguments)
+}
+
+/// Goes on if nobody can read it.
+fn tell(about: &About) {
+    let mut stdout = io::stdout();
+    let _ = match about {
+        About::Help => writeln!(stdout, "Runs Luau scripts.\n\n{USAGE}\n\n{HELP}"),
+        About::Version => writeln!(stdout, "neoc {}", env!("CARGO_PKG_VERSION")),
+    };
+}
+
+/// Why the script cannot be read. A bare word can also be meant as a command, such as `run`.
+fn unreadable(file: &Path, error: &io::Error) -> String {
+    let name = file.display();
+    let is_bare_word =
+        file.extension().is_none() && !file.to_string_lossy().contains(std::path::is_separator);
+    if !is_bare_word || error.kind() != io::ErrorKind::NotFound {
+        format!("{name}: {error}")
+    } else if file == Path::new(INSTALL) {
+        format!("{name}: {error}. The command `{name}` has to be the first argument")
+    } else {
+        format!("{name}: {error}. There is also no command `{name}`, see neoc --help")
+    }
 }
 
 /// Takes back what was always allowed for the project of this script. Runs nothing.
@@ -134,7 +187,7 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
         &start_directory,
         script.as_deref(),
     )?;
-    let source = fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let source = fs::read(file).map_err(|error| unreadable(file, &error))?;
     let files = FilesAndLibrary::new(
         start_directory,
         packages,

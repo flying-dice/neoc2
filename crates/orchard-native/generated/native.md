@@ -2,22 +2,46 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 35 | 11 |
-| associated function | 0 | 1 |
+| all | 58 | 15 |
+| associated function | 3 | 1 |
 | crate | 1 | 0 |
-| function | 31 | 6 |
-| method | 0 | 2 |
+| enum | 1 | 0 |
+| function | 34 | 8 |
+| method | 12 | 1 |
 | module | 3 | 0 |
-| struct | 0 | 2 |
+| struct | 4 | 3 |
+| variant | 0 | 2 |
 
 ## Every public item
 
 - crate `orchard`: a table
-- struct `orchard::Basket`: not available: a native module has no function in it
-- method `orchard::Basket::count`: not available: a native module cannot take `&Basket`
-- associated function `orchard::Basket::new`: not available: a native module cannot return `Basket`
-- method `orchard::Basket::put`: not available: a native module cannot take `&mut Basket`
+- struct `orchard::Basket`: a table, without loops over a value: a native module cannot loop over values
+- method `orchard::Basket::add_all`: offered as `(&mut Basket, &Basket) -> ()`
+- method `orchard::Basket::count`: offered as `(&Basket) -> usize`
+- method `orchard::Basket::into_fruits`: offered as `(Basket) -> Vec<String>`
+- associated function `orchard::Basket::new`: offered as `() -> Basket`
+- method `orchard::Basket::put`: offered as `(&mut Basket, &str) -> ()`
+- method `orchard::Basket::top`: offered as `(&Basket) -> &str`
+- struct `orchard::Ripeness`: a table
+- method `orchard::Ripeness::days`: offered as `(Ripeness) -> u32`
+- associated function `orchard::Ripeness::new`: offered as `(u32) -> Ripeness`
+- method `orchard::Ripeness::ripen`: offered as `(&mut Ripeness) -> ()`
 - struct `orchard::Rotten`: not available: a native module has no function in it
+- enum `orchard::Season`: a table
+- variant `orchard::Season::Autumn`: not available: scripts only get functions
+- variant `orchard::Season::Spring`: not available: scripts only get functions
+- method `orchard::Season::name`: offered as `(&Season) -> &str`
+- struct `orchard::Seed`: a table
+- method `orchard::Seed::generation`: offered as `(&Seed) -> u32`
+- associated function `orchard::Seed::new`: offered as `() -> Seed`
+- method `orchard::Seed::sprout`: offered as `(Seed) -> Tree`
+- struct `orchard::Stamp`: not available: a native module has no function in it, but scripts can hold its values
+- struct `orchard::Stock`: not available: a native module has no function in it
+- associated function `orchard::Stock::empty`: not available: a native module cannot return `Stock<T>`: what is in it has a type of `luau-vm`, which no library has
+- method `orchard::Stock::size`: not available: a native module cannot take `&Stock<T>`: what is in it has a type of `luau-vm`, which no library has
+- struct `orchard::Tree`: a table
+- method `orchard::Tree::ripeness`: offered as `(&Tree) -> &Ripeness`
+- method `orchard::Tree::seed`: offered as `(&Tree) -> Seed`
 - function `orchard::bruise`: offered as `(&str) -> u32`
 - module `orchard::cellar`: a table
 - function `orchard::cellar::jars`: offered as `() -> u32`
@@ -47,14 +71,19 @@
 - function `orchard::next_u64`: offered as `(u64) -> u64`
 - function `orchard::next_u8`: offered as `(u8) -> u8`
 - function `orchard::next_usize`: offered as `(usize) -> usize`
+- function `orchard::packed`: offered as `(&str) -> Basket, or the error 'rotten'`
+- function `orchard::pick`: not available: a native module cannot return `Option<Basket>`
 - function `orchard::rest`: offered as `() -> ()`
 - function `orchard::reversed`: offered as `(&[u8]) -> Vec<u8>`
 - function `orchard::ripen`: not available: a native module cannot run an `async` function
+- function `orchard::season`: offered as `(u8) -> Season`
 - function `orchard::shed`: not available: a module or a type has the same path
 - module `orchard::shed`: a table
 - function `orchard::shed::tools`: offered as `() -> u32`
 - function `orchard::smaller`: offered as `(&str, &str) -> &str`
+- function `orchard::stamp`: offered as `() -> Stamp`
 - function `orchard::stem`: offered as `(&str) -> Option<&str>`
 - function `orchard::variety`: offered as `(&str) -> Option<String>`
 - function `orchard::weigh`: offered as `(f64) -> f64, or the error 'rotten'`
 - function `orchard::words`: offered as `(&str) -> Vec<String>`
+- function `orchard::worm`: not available: a native module cannot return `orchard::soil::Worm`: the crate has no public name for the type

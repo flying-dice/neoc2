@@ -139,10 +139,31 @@ neoc_module::export!(|| Module::new().function("open", open));
 - **Scripts have to close large objects,** so offer a function for that. Their memory is the library's: `neoc` does not count it for the limit of the script, and it does not make `neoc` collect garbage. A script that
   opens many large ones in a loop and forgets them can fill the memory of the process.
 - An object stays on the thread of the script. So a function on another thread cannot have one, and a method cannot run there. **A slow method holds up the whole script,** and no limit can end it.
-  For what takes long, offer a function with `function_on_thread` that opens what it needs itself and returns plain data.
+  For what takes long, offer a function with `function_on_thread` that opens what it needs itself and returns plain data. If it needs something that
+  stays open, see [below](#wait-for-something-that-stays-open).
 - A function cannot take or return an `Option` of an object, and scripts cannot loop over one.
 - An object of one library is no object to another, also if both have the same Rust type.
 - A `neoc` that does not know objects refuses the whole module: "'open' needs a newer version of neoc".
+
+### Wait for something that stays open
+
+A connection stays open, and each of its operations can take long. An object cannot go to another thread, and a function there cannot have one. So split each operation in two,
+as [this example](../crates/neoc-module/examples/oven.rs) and [its Luau file](../crates/neoc-module/examples/oven.luau) do:
+
+1. A method starts the operation in a runtime of the library, does not wait for it, and returns a ticket, which is a text.
+2. A function with `function_on_thread` takes the ticket and waits for the result, half a second at most. Without one it returns `None`.
+3. A Luau function calls the first, then the second until there is a result. It also calls the script's callbacks: a library cannot.
+
+- **Have one runtime for the library,** in a `static`, and not one for each call. What `tokio` opens, such as a socket, works only as long as the runtime it was opened in.
+- **A stopped script does not stop the operation.** `neoc` does not tell the library that a coroutine was closed or a request has reached its limit. So give each operation a time limit of its own, and
+  offer a function that cancels one.
+- **Freeing the object must end its operations** and wake who waits for them, without waiting itself. The same code then serves a close, the collector and the end of the script.
+- **Hold the object in Luau while you wait,** as `self` does in the example. Otherwise the collector can close it meanwhile.
+- **Limit what nobody fetches:** how many operations an object can have, and how long a result is kept.
+- **After a cancel, a connection can still get the answer.** Do not give it to the next operation: number them, or close the connection.
+- A ticket must be hard to guess, because it works for whoever has it. Keep it inside of the package.
+
+### Say what the types are
 
 At the top of the repository, next to `Cargo.toml`, goes `native.luau`, which says what its functions take and return. Nothing checks yet that this is true:
 
@@ -198,6 +219,11 @@ module-bindgen --native . shop
 
 It writes `native.rs`, `native.luau`, which is then where a release needs it, and the report `native.md`. Commit the three. After an update of the
 crate, run it again. The diff then shows each function that has come, changed or been lost, and `native.md` says why one is not there.
+
+Scripts hold values of the crate's types as [objects](#objects), if the crate has a public name for the type and each of its type
+parameters has a default. Their methods are the functions in the table of the type that take such a value first, so `shop.Basket.count(basket)` and
+`basket:count()` are the same. Once one function takes or returns an object, the module needs a `neoc` that knows objects: an older one refuses
+the whole module, also its other functions.
 
 The files are for the system on which the command ran. A crate can offer different functions on others, so check that the library builds on
 each system that you release. If the functions differ between them, write such a module by hand.

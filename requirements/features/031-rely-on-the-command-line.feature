@@ -1,0 +1,255 @@
+Feature: Rely on the command line
+  As a developer who runs neoc by hand and in CI
+  I want the command line to behave the same every time
+  So that my scripts and pipelines can depend on it
+
+  What the script prints goes to stdout, what neoc has to say about a problem to stderr. The status is 0 when all went well, and 1 when something
+  failed, also for a command line that neoc cannot make sense of. A script can end with a status of its own, and a signal that ends neoc is seen as that signal.
+  [The contract](../../docs/command-line.md) says it all.
+
+  Other features have more: [what a failing script says](001-run-a-script.feature), [the arguments and status of a
+  script](013-run-my-lute-project.feature), [refused permissions](017-decide-what-a-script-may-reach.feature) and [failed
+  installs](009-install-packages.feature).
+
+  Scenario Outline: neoc says how to use it
+    When I run `neoc <flag>`
+    Then it exits with status 0
+    And stderr is empty
+    And it prints a line containing "neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT...]"
+    And it prints a line containing "NEOC_ALLOW"
+    And it prints a line containing "A script with that name runs as `./install`."
+
+    Examples:
+      | flag   |
+      | -h     |
+      | --help |
+
+  Scenario Outline: neoc says its version
+    When I run `neoc <flag>`
+    Then it exits with status 0
+    And stderr is empty
+    And stdout is "neoc" and the version
+
+    Examples:
+      | flag      |
+      | -V        |
+      | --version |
+
+  Scenario: Help and version behind the script are for the script
+    Given a file `main.luau` containing:
+      """
+      print(...)
+      """
+    When I run `neoc main.luau -h --help -V --version`
+    Then it exits with status 0
+    And stdout is "main.luau	-h	--help	-V	--version"
+
+  Scenario Outline: A wrong command line says what is wrong, and runs nothing
+    Given a file `main.luau` containing:
+      """
+      print("ran")
+      """
+    When I run `neoc <arguments>`
+    Then it exits with status 1
+    And stdout is empty
+    And stderr contains "<problem>"
+    And stderr contains "usage: neoc"
+    And stderr does not contain "secret"
+
+    Examples:
+      | arguments               | problem                              |
+      |                         | no FILE is named                     |
+      | -A                      | no FILE is named                     |
+      | --forget                | no FILE is named                     |
+      | --alow main.luau        | there is no option `--alow`          |
+      | --token=secret main.luau | there is no option `--token=…`      |
+      | --no-native=secret main.luau | there is no option `--no-native=…` |
+      | -- main.luau            | there is no option `--`              |
+      | --allow                 | --allow: no module is named          |
+      | --allow= main.luau      | --allow: no module is named          |
+
+  Scenario: A script gets its arguments as they were written
+    Given a file `main.luau` containing:
+      """
+      for place, argument in { ... } do
+        print(place .. " [" .. argument .. "]")
+      end
+      """
+    When I run `neoc main.luau "two  words" "" -x --allow=all -- "../a b/c.txt"`
+    Then stdout is:
+      """
+      1 [main.luau]
+      2 [two  words]
+      3 []
+      4 [-x]
+      5 [--allow=all]
+      6 [--]
+      7 [../a b/c.txt]
+      """
+
+  Scenario: A script in a folder with spaces runs from there
+    Given a file `my shop/sub folder/main.luau` containing:
+      """
+      print(require("./price"), ...)
+      """
+    And a file `my shop/sub folder/price.luau` containing:
+      """
+      return 3
+      """
+    When I run `neoc "my shop/sub folder/main.luau"`
+    Then stdout is "3	my shop/sub folder/main.luau"
+
+  Scenario: A file with a bare name runs
+    Given a file `tool` containing:
+      """
+      print("tool")
+      """
+    When I run `neoc tool`
+    Then stdout is "tool"
+
+  Scenario: A bare word that names no file is no command either
+    When I run `neoc run main.luau`
+    Then it exits with status 1
+    And stdout is empty
+    And stderr contains "There is also no command `run`"
+
+  Scenario: The command `install` behind a flag says where it belongs
+    When I run `neoc -A install`
+    Then it exits with status 1
+    And stdout is empty
+    And stderr contains "The command `install` has to be the first argument"
+
+  Scenario Outline: A missing file that is named like a path is only a missing file
+    When I run `neoc <file>`
+    Then it exits with status 1
+    And stderr contains "<file>: "
+    And stderr does not contain "no command"
+
+    Examples:
+      | file      |
+      | gone.luau |
+      | ./gone    |
+
+  Scenario: What a script prints and what goes wrong are kept apart
+    Given a file `main.luau` containing:
+      """
+      print("out")
+      error("wrong")
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stdout is "out"
+    And stderr contains "wrong"
+
+  Scenario: Without a terminal a refusal does not wait for stdin
+    Given a file `main.luau` containing:
+      """
+      require("@lute/process")
+      """
+    When I run `neoc main.luau` while stdin stays open and says nothing
+    Then it exits with status 1
+    And stdout is empty
+    And stderr contains "--allow @lute/process"
+    And stderr does not contain "> "
+
+  Scenario: A Lute project runs without a terminal
+    Given a file `shop/.luaurc` containing:
+      """
+      { "aliases": { "data": "./data" } }
+      """
+    And a file `shop/data/fruits.luau` containing:
+      """
+      return { "pears", "plums" }
+      """
+    And a file `shop/src/price.luau` containing:
+      """
+      return 3
+      """
+    And a file `shop/src/main.luau` containing:
+      """
+      local json = require("@std/json")
+      local process = require("@lute/process")
+      print(json.serialize(require("@data/fruits")))
+      print(require("./price"), process.args[2])
+      """
+    When I run `neoc --allow @lute/process shop/src/main.luau "ripe pears"`
+    Then it exits with status 0
+    And stderr is empty
+    And stdout is:
+      """
+      ["pears", "plums"]
+      3	ripe pears
+      """
+
+  @unix
+  Scenario Outline: A signal ends a busy script
+    Given a file `main.luau` containing:
+      """
+      require("@lute/io").write("busy\n")
+      while true do end
+      """
+    When I run `neoc --allow @lute/io main.luau` and send it `<signal>` once it has printed
+    Then `<signal>` has ended it
+
+    Examples:
+      | signal  |
+      | SIGINT  |
+      | SIGTERM |
+
+  Rule: The installer keeps the same contract
+
+    @neoc-install
+    Scenario Outline: neoc install says how to use it, and its version
+      When I run `neoc install <flag>`
+      Then it exits with status 0
+      And stderr is empty
+      And it prints a line containing "<line>"
+
+      Examples:
+        | flag      | line                      |
+        | -h        | usage: neoc install       |
+        | --help    | NEOC_GITHUB_URL           |
+        | -V        | neoc {my neoc}            |
+        | --version | neoc {my neoc}            |
+
+    @neoc-install
+    Scenario Outline: A wrong command line installs nothing
+      When I run `neoc install <arguments>`
+      Then it exits with status 1
+      And stdout is empty
+      And stderr contains "<problem>"
+      And stderr contains "usage: neoc install"
+      And stderr does not contain "secret"
+      And my project is as it was
+
+      Examples:
+        | arguments                 | problem                      |
+        | --force                   | there is no option `--force` |
+        | --locked https://example.com/pears.tgz?token=secret | --locked takes no package |
+        | --token=secret | there is no option `--token=…` |
+        | --locked=secret | there is no option `--locked=…` |
+        | example/pears https://me:secret@example.com/figs.tgz | only one package can be named |
+
+    @neoc-install
+    Scenario: `install` is the command, and `./install` a script
+      Given a file `install` containing:
+        """
+        print("my script")
+        """
+      When I run `neoc ./install`
+      Then stdout is "my script"
+      When I run `neoc install`
+      Then it exits with status 0
+      And stdout is "nothing to install"
+
+    @neoc-install
+    @unix
+    Scenario Outline: A signal ends an install
+      When I send `<signal>` to `neoc install example/pears` while the server does not answer
+      Then `<signal>` has ended it
+      And the server's connection is closed
+
+      Examples:
+        | signal  |
+        | SIGINT  |
+        | SIGTERM |

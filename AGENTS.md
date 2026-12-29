@@ -5,7 +5,7 @@
 1. **While you work, run only the tests that your change can affect**, and after a failure only what failed. Never `cargo test --workspace`: CI runs
    all tests on every merge request that changes more than text, so main stays protected without it. If no file changed since a run passed, do not
    run it again.
-2. **When those pass, have [Barricade](.claude/skills/barricade/SKILL.md) clear the proposed change**, before you raise a merge request and before
+2. **When those pass, have Barricade clear the proposed change**, before you raise a merge request and before
    every later push. Answer or fix its findings, run the affected tests again, and repeat until it approves.
 3. **Then push once.** Gather what is left to do into that push, since each one costs a whole pipeline. While reviews and pipelines run, go on with
    the next piece of work.
@@ -53,8 +53,9 @@
   is slow, use [the scripts in benchmarks](benchmarks/README.md) before you guess.
 - **A benchmark does only the work it is named for:** no formatting, nothing else on the side, and only so little input that making it takes next to
   no time. Read [how to add one](benchmarks/README.md#add-a-benchmark) before you write or change one, and check it when you review one.
-- **Clean code:** run the [clean-code skill](.claude/skills/clean-code/SKILL.md) before every commit and before every push, however small the
-  change. No hook does it for you. When you hand work to an agent that commits, tell it to do the same.
+- **Clean code:** use `clean-code` to audit the staged diff before every commit and the full branch diff against `main` before every push,
+  however small the change. Fix new findings above 0.5 and mark remaining ones at the affected lines with their scores. Report lower scores
+  and summarize the audit in the merge request. No hook does this. Pass these requirements to any agent that commits.
 - **In the pipeline, Barricade reviews last,** once all jobs that have started are over.
 - **When a second review round finds something again,** do not fix remark by remark. Put the findings of all rounds side by side, name the kind of
   mistake they share, and look for a design that rules it out: remove what keeps raising them, leave it to the compiler or a library, make the wrong

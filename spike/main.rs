@@ -24,7 +24,7 @@ fn main() -> Outcome<ExitCode> {
     let mut args = env::args_os().skip(1);
     let file = args.next().ok_or("expected script or install")?;
     if file == "install" {
-        return Ok(neoc_packages::installer::run(args, "")?);
+        match neoc_packages::installer::run(args, "")? {}
     }
     std::thread::Builder::new()
         .stack_size(Vm::STACK_SIZE)

@@ -10,16 +10,16 @@ use crate::{
     bindings::LINT_ATTRIBUTE,
     plan::Binding,
     rustc::Rustc,
-    source::{Alternatives, native_module_without_calls},
+    source::{Alternatives, Host, native_module_without_calls},
 };
 
-/// For each call the binding that rustc accepts, or what it says against the last one. With `has_native_module`, rustc also builds
-/// the sources for a native module, and each binding that it refuses there says so.
+/// For each call the binding that rustc accepts, or what it says against the last one. With `native_host`, rustc also builds the
+/// sources for a native module, and each binding that it refuses there says so.
 pub fn build(
     rustc: &Rustc<'_>,
     crates: &str,
     calls: Vec<Alternatives>,
-    has_native_module: bool,
+    native_host: Option<Host>,
 ) -> Result<Vec<Result<Binding, String>>, Box<dyn Error>> {
     let builder = Builder {
         rustc,
@@ -29,11 +29,12 @@ pub fn build(
     builder.check_without_calls(BindingToBuild::new("|| {}", false, None))?;
     let mut calls: Vec<_> = calls.into_iter().map(Ok).collect();
     builder.settle(&[], &mut calls)?;
-    if has_native_module {
-        let builder = Builder {
+    if let Some(host) = native_host {
+        let mut builder = Builder {
             to_build: BindingToBuild::of_native,
             ..builder
         };
+        builder.check_native_module(host)?;
         builder.settle_native(&mut calls)?;
     }
     let bindings = calls.into_iter().map(|call| call.map(|call| call.best));
@@ -107,13 +108,25 @@ impl Builder<'_> {
         }
     }
 
-    /// Settles the sources for a native module of the calls that rustc has accepted.
-    fn settle_native(&self, calls: &mut [Attempt]) -> Result<(), Box<dyn Error>> {
-        let without_calls = BindingToBuild {
-            expression: native_module_without_calls(),
+    /// Fails if `neoc-module` lacks what the sources for a native module use. From then on, each build of one has the type
+    /// that objects are of, for any value. Which types the library has is only known once rustc has settled the calls, and
+    /// [`NativePlan::build_source`](crate::NativePlan) builds it with those.
+    fn check_native_module(&mut self, host: Host) -> Result<(), Box<dyn Error>> {
+        let without_calls = || BindingToBuild {
+            expression: native_module_without_calls(host),
             function: None,
         };
-        self.check_without_calls(without_calls)?;
+        self.check_without_calls(without_calls())?;
+        let held = host.held("T");
+        self.preamble += &format!(
+            "struct {held}(T);\n\
+             impl<T: 'static> ::neoc_module::ScriptObject for {held} {{ const NAME: &'static str = \"\"; }}\n"
+        );
+        self.check_without_calls(without_calls())
+    }
+
+    /// Settles the sources for a native module of the calls that rustc has accepted.
+    fn settle_native(&self, calls: &mut [Attempt]) -> Result<(), Box<dyn Error>> {
         let with_native = calls.iter().enumerate().filter_map(|(place, call)| {
             let call = call.as_ref().ok()?;
             let source = call.best.native.as_ref()?.as_ref().ok()?.clone();
