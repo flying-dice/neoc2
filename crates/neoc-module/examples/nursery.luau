@@ -21,15 +21,14 @@ end
 
 -- Waits for a seedling. If the calling coroutine is closed meanwhile, the seedling is canceled, which else would grow for nobody.
 --
--- The calls of the library are in a coroutine that no script can reach. The calling one only yields until it gets `over`, which no script has. So
--- to resume it early changes nothing, and once it is closed, the calls end without an error in it.
+-- The calls of the library are in a coroutine that no script can reach. The calling one only yields until `is_over`. So to resume it early changes
+-- nothing, and once it is closed, the calls end without an error in it.
 local function grow(name: string, milliseconds: number): string
 	check_can_wait()
 	local routine = coroutine.running()
 	local seedling = native.start(name, milliseconds)
 	local ticket = seedling:ticket()
-	local over = table.freeze({})
-	local is_ok, result = false, nil :: any
+	local is_over, is_ok, result = false, false, nil :: any
 	neoc.spawn(function()
 		repeat
 			is_ok, result = pcall(native.wait, ticket)
@@ -40,11 +39,16 @@ local function grow(name: string, milliseconds: number): string
 				return
 			end
 		until result
-		neoc.defer(routine, over)
+		-- Two turns, one right after the other. If this set `is_over` itself, an early resume could end the wait before the turn that is meant
+		-- for it, which would then disturb what the coroutine waits for next.
+		neoc.defer(function()
+			is_over = true
+		end)
+		neoc.defer(routine)
 	end)
 	repeat
-		local reason = coroutine.yield()
-	until reason == over
+		coroutine.yield()
+	until is_over
 	if not is_ok then
 		error(result, 0)
 	end

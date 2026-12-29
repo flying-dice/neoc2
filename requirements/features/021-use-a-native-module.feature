@@ -736,9 +736,25 @@ Feature: Use a native module
         end)
         coroutine.resume(growing, "early")
         nursery.spawn(growing, "early")
+
+        -- At every turn, so also between the end of the wait and the turn that it gives the coroutine.
+        local has_grown, waited = false, 0
+        local restless = nursery.spawn(function()
+          print(nursery.grow("fig", 5))
+          has_grown = true
+          waited = nursery.wait(0.05)
+        end)
+        while not has_grown do
+          coroutine.resume(restless, "early")
+          nursery.yield()
+        end
+        while waited == 0 do nursery.wait(0.001) end
+        print(waited >= 0.05)
         """
       When I run `neoc --allow nursery main.luau`
-      Then stdout is "pear tree	plum tree"
+      Then it prints a line containing "pear tree	plum tree"
+      And it prints a line containing "fig tree"
+      And it prints a line containing "true"
       And it exits with status 0
 
     Scenario: An error after a wait is still the result of the script

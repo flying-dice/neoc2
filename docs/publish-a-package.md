@@ -181,7 +181,7 @@ The Luau files of the package then have `native.spawn` and `native.wait`. The li
 [This example](../crates/neoc-module/examples/nursery.rs) and [its Luau file](../crates/neoc-module/examples/nursery.luau) use them.
 
 - **Build the rest in Luau.** A callback is a call, and Lute's `task.deferSelf` is `native.defer(coroutine.running())` and a `coroutine.yield()`.
-- **Wait in a coroutine of the package's own,** as the example does. The script's coroutine only yields until that one gives it a value that no script has. Otherwise a script that resumes its coroutine early gives it
+- **Wait in a coroutine of the package's own,** as the example does. The script's coroutine only yields until a local variable says that it is over. The package's own sets that in one turn and resumes it in the next, with two calls of `defer`. Otherwise a script that resumes its coroutine early gives it
   a wrong result, and one that was closed still gets the error of the call that it waits for. Check `coroutine.isyieldable()` before you start anything.
 - **Cancel when the script's coroutine is closed:** the package's own sees by `coroutine.status` that it is dead. `coroutine.finally` is quicker, but an error of a script that has called it no longer
   decides the exit status. Once a host stops a request, no Luau runs at all, so keep a time limit for each operation.
