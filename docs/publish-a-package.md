@@ -190,7 +190,8 @@ fn methods(methods: Methods<Self>) -> Methods<Self> {
 }
 ```
 
-- The function cannot capture anything. It returns anything that a function can return, also an `Object`, but nothing that can be `nil`, where Luau would end the loop: no `Option`, `Data` or `()`.
+- The function cannot capture anything. It returns what a function can return, also an `Object`, with two exceptions. Nothing borrowed: return a `String` or `Vec<u8>` instead of a `&str` or `&[u8]`.
+  And nothing that can be `nil`, where Luau would end the loop: no `Option`, `Data` or `()`.
   If it returns a `Result`, an `Err` is an error at the `for`, with its code.
 - A type can be iterable in one way only.
 - During a loop, functions can read the object. One that changes or takes it ends the loop: the next step is an error that names it, such as

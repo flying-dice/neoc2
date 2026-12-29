@@ -230,7 +230,8 @@ impl<T: ScriptObject> Methods<T> {
     /// During a loop, functions can read the object. One that changes or takes it ends the loop: the next step is an error that
     /// names the function. The function cannot capture anything.
     ///
-    /// It can also return a `Result`: a script gets an `Err` as an error at the `for`, as from a function.
+    /// What it returns cannot borrow from the entry, so a text is a `String`, as above. It can also return a `Result`: a script gets an
+    /// `Err` as an error at the `for`, as from a function.
     ///
     /// Luau ends a loop at `nil`, so no entry can be one. A function that returns an `Option`, [`Data`](crate::Data) or `()` does
     /// not compile:
