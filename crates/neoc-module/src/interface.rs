@@ -254,8 +254,8 @@ pub mod kind {
 /// - The method with [`flag::STARTS_LOOP`] takes exactly its object, as an [`OBJECT`](kind::OBJECT), and returns an `OBJECT` of an iterator type.
 ///   A type has one such method at most.
 /// - An iterator type has exactly one method, which has [`flag::NEXT`] and takes exactly its object, as an [`OBJECT_TO_CHANGE`](kind::OBJECT_TO_CHANGE).
-///   It returns the next entry: [`Returned::kind`] is the kind that the method declares, or [`NOTHING`](kind::NOTHING) at the end. As Luau ends a
-///   loop at `nil`, it cannot declare [`NOTHING`](kind::NOTHING), [`DATA`](kind::DATA) or [`OPTIONAL_OBJECT`](kind::OPTIONAL_OBJECT).
+///   It returns the next entry: [`Returned::kind`] is the kind that the method declares, or [`NOTHING`](kind::NOTHING) at the end. An
+///   [`ERROR`](kind::ERROR) or [`PANIC`](kind::PANIC) is an error in the script, as from any function. As Luau ends a loop at `nil`, it cannot declare [`NOTHING`](kind::NOTHING), [`DATA`](kind::DATA) or [`OPTIONAL_OBJECT`](kind::OPTIONAL_OBJECT).
 /// - An iterator type is used nowhere else: not by another function, as an argument or a result, and not as an entry.
 /// - Neither flag goes with the other one, or with any other flag.
 /// - The iterator can point into the object that it was started from. `neoc` frees it before that object is changed, taken or freed, so the library

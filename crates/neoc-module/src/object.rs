@@ -13,7 +13,7 @@ use crate::{
     interface::{self, Payload, Returned, flag, kind},
     module::Described,
     typed::{
-        Argument, Function, Sealed, Value, catch_panic, drop_panic, forget_function,
+        Argument, Function, Outcome, Sealed, Value, catch_panic, drop_panic, forget_function,
         forgotten_function, plain,
     },
 };
@@ -230,6 +230,8 @@ impl<T: ScriptObject> Methods<T> {
     /// During a loop, functions can read the object. One that changes or takes it ends the loop: the next step is an error that
     /// names the function. The function cannot capture anything.
     ///
+    /// It can also return a `Result`: a script gets an `Err` as an error at the `for`, as from a function.
+    ///
     /// Luau ends a loop at `nil`, so no entry can be one. A function that returns an `Option`, [`Data`](crate::Data) or `()` does
     /// not compile:
     ///
@@ -293,7 +295,7 @@ impl<T: ScriptObject> Methods<T> {
     where
         for<'a> &'a T: IntoIterator,
         F: for<'a> Fn(<&'a T as IntoIterator>::Item) -> R + Sync + 'static,
-        R: for<'call> Value<During<'call> = R> + 'static,
+        R: for<'call> Outcome<During<'call> = R> + 'static,
     {
         const {
             assert!(
@@ -357,7 +359,7 @@ unsafe extern "C" fn next_entry<T: 'static, F, R>(arguments: *const Payload, res
 where
     for<'a> &'a T: IntoIterator,
     F: for<'a> Fn(<&'a T as IntoIterator>::Item) -> R + 'static,
-    R: for<'call> Value<During<'call> = R>,
+    R: for<'call> Outcome<During<'call> = R>,
 {
     let returned = catch_panic(|| {
         // SAFETY: as above.
@@ -377,7 +379,7 @@ fn describe_iterator<T: ScriptObject, F, R>() -> DescribedType
 where
     for<'a> &'a T: IntoIterator,
     F: for<'a> Fn(<&'a T as IntoIterator>::Item) -> R + 'static,
-    R: for<'call> Value<During<'call> = R> + 'static,
+    R: for<'call> Outcome<During<'call> = R> + 'static,
 {
     DescribedType {
         of: TypeOf::of_iterator::<T, F, R>(),
@@ -419,7 +421,7 @@ impl TypeOf {
     where
         for<'a> &'a T: IntoIterator,
         F: for<'a> Fn(<&'a T as IntoIterator>::Item) -> R + 'static,
-        R: for<'call> Value<During<'call> = R> + 'static,
+        R: for<'call> Outcome<During<'call> = R> + 'static,
     {
         Self {
             id: TypeId::of::<IteratorOf<T>>,

@@ -148,7 +148,7 @@ fn close(_: Object<Shelf>) {}
 
 fn read_and_change(_: &Shelf, _: &mut Shelf) {}
 
-/// Its entries are objects.
+/// Its entries are objects, or an error for one that is sold.
 struct Rack(Vec<String>);
 
 struct Label(String);
@@ -175,7 +175,10 @@ impl ScriptObject for Rack {
 
     fn methods(methods: Methods<Self>) -> Methods<Self> {
         methods
-            .iterable(|name: &String| Object::new(Label(name.clone())))
+            .iterable(|name: &String| match &**name {
+                "sold" => Err(Sold),
+                name => Ok(Object::new(Label(name.to_owned()))),
+            })
             .add("clear", |rack: &mut Rack| rack.0.clear())
     }
 }
@@ -242,6 +245,9 @@ macro_rules! shelves {
                     Counts::get(&COUNTS.get().expect("as above").shelves_freed)
                 })
                 .function("read_and_change", read_and_change)
+                .function("rack_with_sold", || {
+                    Object::new(Rack(vec!["pears".to_owned(), "sold".to_owned()]))
+                })
                 .function("rack", || {
                     Object::new(Rack(vec!["pears".to_owned(), "plums".to_owned()]))
                 })
@@ -488,6 +494,24 @@ fn a_panic_of_the_library_in_a_loop_is_an_error() {
         fragile:put("a")
         local step = getmetatable(fragile).__iter(fragile)
         assert(step() == "fragile")
+        "#,
+    );
+}
+
+#[test]
+fn an_entry_that_fails_is_an_error_with_its_code() {
+    let (libraries, counts) = shelves!();
+    run_shelves(
+        libraries,
+        counts,
+        r#"
+        local rack, labels = native.rack_with_sold(), {}
+        local ok, problem = pcall(function()
+            for label in rack do table.insert(labels, label) end
+        end)
+        assert(not ok and problem.code == "sold" and problem.message == "sold")
+        assert(#labels == 1 and labels[1]:text() == "pears")
+        rack:clear()
         "#,
     );
 }
