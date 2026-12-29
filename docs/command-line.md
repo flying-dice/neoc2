@@ -14,12 +14,24 @@ What `neoc` and `neocloud` promise to people and CI. The features
 
 | Status | Meaning |
 |---|---|
-| 0 | All went well. |
-| 1 | Something failed: the script cannot be read or raised an error, a permission was refused, an install failed, a server could not start. Also a wrong command line, such as an unknown option or a missing argument: stderr then says what is wrong, and shows the usage. |
+| 0 | All went well. For a script, [the last thing that ran](#the-status-of-a-script) decides that. |
+| 1 | Something failed: the script cannot be read or ended with an error, a permission was refused, an install failed, a server could not start. Also a wrong command line, such as an unknown option or a missing argument: stderr then says what is wrong, and shows the usage. |
 | The script's own | The script ended the program with `exit`. |
 | A signal | A signal ended the program, such as Ctrl-C (`SIGINT`), `SIGTERM`, or `SIGPIPE` when nobody reads what a script prints. |
 
-On Unix, `neoc install` turns into the installer. So a signal reaches the one program that does the work.
+A message about a wrong command line leaves out the values of unknown options and all packages, because they can have passwords in them.
+
+On Unix, `neoc install` turns into the installer, so a signal to that process ends the installer. A `git` that it has started goes on, unless the
+signal goes to the whole group, as with Ctrl-C.
+
+As the first process of a container, `neoc` and `neocloud` do not end with `SIGINT` or `SIGTERM`, because Linux leaves these out for a program that does
+not handle them. Start the container with an init, as in `docker run --init`.
+
+### The status of a script
+
+As in Lute, only the last thing that ran decides, and not always. An error in a [task that has waited](../requirements/features/019-do-several-things-at-once.feature)
+or in [another VM](../requirements/features/020-run-a-module-in-another-vm.feature) is on stderr, and the status can still be 0. If CI must fail then, catch the error
+and end with `exit(1)` of `@lute/process`.
 
 ## Arguments
 
@@ -40,11 +52,11 @@ Compared with [`flying-dice/nc/neoc`](https://gitlab.beluga-sirius.ts.net/flying
 | A wrong command line: status 2 | Status 1, as for all else that fails, because pipelines for this `neoc` may count on it. |
 | A word that is no command and no file: status 2 | Status 1. The message says that there is no such command. |
 | `neoc.json`, searched from the current folder, allows what it lists | Searched from the script's folder. What it lists counts once you [accept it at a terminal](../requirements/features/017-decide-what-a-script-may-reach.feature). |
-| Ctrl-C or `SIGTERM` ends `neoc` with status 130 or 143. A script could wait for it and clean up first. | The signal ends `neoc` at once. A shell still shows 130 or 143. |
-| `neocloud`, alone or with only flags, means `neocloud serve` | It fails with status 1. Name the command. |
+| Ctrl-C or `SIGTERM` ends `neoc` with status 130 or 143. A script could wait for it and clean up first. | The signal ends `neoc` at once, but for [the first process of a container](#status). A shell still shows 130 or 143. |
+| `neocloud`, alone or with only settings such as `--listen`, means `neocloud serve` | It fails with status 1. Name the command. |
 | `neocloud dev` takes several folders or none, and deploys again when a file changes | One `FOLDER`, loaded once. |
 | Settings of the server are flags, and each has a variable | Only `--listen` is a flag. The rest are the variables `NEOCLOUD_DATABASE_URL` and `NEOCLOUD_API_TOKEN`. |
 | `serve` without a database starts its own PostgreSQL | `serve` needs `NEOCLOUD_DATABASE_URL`. |
 | `serve` without a token takes requests from anyone | `serve` needs `NEOCLOUD_API_TOKEN`. |
-| Ctrl-C or `SIGTERM` lets `neocloud` answer the requests that run, then it ends | The signal ends `neocloud` at once. Those requests get no answer. |
+| Ctrl-C or `SIGTERM` lets `neocloud` answer the requests that run, then it ends | The signal ends `neocloud` at once, but for [the first process of a container](#status). Those requests get no answer. |
 | `neocloud` has `init`, `deploy`, `install`, `apps`, `logs`, `secret`, `rollback` | Not there. Deploy and roll back [through the API](../requirements/NEOCLOUD.md). |

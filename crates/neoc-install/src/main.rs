@@ -152,6 +152,7 @@ fn parse_reserved_aliases(
     arguments.next()?.into_string().ok()
 }
 
+/// The errors leave out what an address could have in it, such as a password. Logs keep what is on stderr.
 fn parse_request(mut arguments: impl Iterator<Item = OsString>) -> Result<Asked, String> {
     let request = match arguments.next() {
         None => Request::All,
@@ -159,19 +160,22 @@ fn parse_request(mut arguments: impl Iterator<Item = OsString>) -> Result<Asked,
         Some(argument) if argument == "-V" || argument == "--version" => return Ok(Asked::Version),
         Some(argument) if argument == "--locked" => Request::Locked,
         Some(argument) => {
-            let package = argument.into_string().map_err(|argument| {
-                format!("`{}` is not a text in UTF-8", argument.to_string_lossy())
-            })?;
+            let package = argument.into_string();
+            let package = package.map_err(|_| "the name of the package is not a text in UTF-8")?;
             if package.starts_with('-') {
-                return Err(format!("there is no option `{package}`"));
+                let name = package.split('=').next().unwrap_or_default();
+                return Err(format!("there is no option `{name}`"));
             }
             Request::Package(package)
         }
     };
-    match arguments.next() {
-        None => Ok(Asked::Install(request)),
-        Some(extra) => Err(format!("unexpected argument `{}`", extra.to_string_lossy())),
+    if arguments.next().is_none() {
+        return Ok(Asked::Install(request));
     }
+    Err(match request {
+        Request::Locked => "--locked takes no package".to_owned(),
+        _ => "only one package can be named".to_owned(),
+    })
 }
 
 #[cfg(test)]

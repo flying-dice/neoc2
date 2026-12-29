@@ -175,7 +175,7 @@ impl Arguments {
             Some("serve") => false,
             Some("--listen") => return Err("--listen comes behind `dev` or `serve`".into()),
             _ if is_flag(&name) => {
-                return Err(format!("there is no option `{}`", name.to_string_lossy()));
+                return Err(no_option(&name));
             }
             _ => return Err(format!("there is no command `{}`", name.to_string_lossy())),
         };
@@ -192,13 +192,13 @@ impl Arguments {
                 };
                 listen = Some(address);
             } else if is_flag(&argument) {
-                let option = argument.to_string_lossy();
-                return Err(format!("there is no option `{option}`"));
+                return Err(no_option(&argument));
             } else if takes_folder && folder.is_none() {
                 folder = Some(PathBuf::from(argument));
+            } else if takes_folder {
+                return Err("`dev` takes only one FOLDER".into());
             } else {
-                let extra = argument.to_string_lossy();
-                return Err(format!("unexpected argument `{extra}`"));
+                return Err("`serve` takes only options".into());
             }
         }
         let command = match folder {
@@ -208,6 +208,13 @@ impl Arguments {
         };
         Ok(Self { listen, command })
     }
+}
+
+/// Leaves out what is behind a `=`. It can be a password, and logs keep what is on stderr.
+fn no_option(argument: &OsStr) -> String {
+    let argument = argument.to_string_lossy();
+    let name = argument.split('=').next().unwrap_or_default();
+    format!("there is no option `{name}`")
 }
 
 fn is_flag(argument: &OsStr) -> bool {
@@ -308,10 +315,15 @@ mod tests {
             ("--port 1", "there is no option `--port`"),
             ("--listen a", "--listen comes behind `dev` or `serve`"),
             ("dev", "`dev` needs a FOLDER"),
-            ("dev a b", "unexpected argument `b`"),
+            ("dev a b", "`dev` takes only one FOLDER"),
             ("dev --port 1 a", "there is no option `--port`"),
             ("dev a --listen", "--listen needs an ADDRESS"),
-            ("serve a", "unexpected argument `a`"),
+            ("serve a", "`serve` takes only options"),
+            ("--api-token=secret", "there is no option `--api-token`"),
+            (
+                "serve --api-token=secret",
+                "there is no option `--api-token`",
+            ),
         ] {
             assert_eq!(parse(line), Err(problem.to_owned()), "{line}");
         }

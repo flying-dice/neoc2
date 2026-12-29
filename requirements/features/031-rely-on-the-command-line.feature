@@ -54,6 +54,7 @@ Feature: Rely on the command line
     And stdout is empty
     And stderr contains "<problem>"
     And stderr contains "usage: neoc"
+    And stderr does not contain "secret"
 
     Examples:
       | arguments               | problem                              |
@@ -61,6 +62,7 @@ Feature: Rely on the command line
       | -A                      | no FILE is named                     |
       | --forget                | no FILE is named                     |
       | --alow main.luau        | there is no option `--alow`          |
+      | --token=secret main.luau | there is no option `--token`        |
       | -- main.luau            | there is no option `--`              |
       | --allow                 | --allow: no module is named          |
       | --allow= main.luau      | --allow: no module is named          |
@@ -216,13 +218,15 @@ Feature: Rely on the command line
       And stdout is empty
       And stderr contains "<problem>"
       And stderr contains "usage: neoc install"
+      And stderr does not contain "secret"
       And my project is as it was
 
       Examples:
         | arguments                 | problem                      |
         | --force                   | there is no option `--force` |
-        | --locked more             | unexpected argument `more`   |
-        | example/pears example/figs | unexpected argument `example/figs` |
+        | --locked https://example.com/pears.tgz?token=secret | --locked takes no package |
+        | --token=secret | there is no option `--token` |
+        | example/pears https://me:secret@example.com/figs.tgz | only one package can be named |
 
     @neoc-install
     Scenario: `install` is the command, and `./install` a script

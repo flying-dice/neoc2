@@ -73,7 +73,11 @@ impl Arguments {
                 }
                 other => match other.strip_prefix("--allow=") {
                     Some(names) => result.allow(names)?,
-                    None => return Err(format!("there is no option `{flag}`")),
+                    None => {
+                        // What is behind a `=` can be a password, and logs keep what is on stderr.
+                        let name = other.split('=').next().unwrap_or_default();
+                        return Err(format!("there is no option `{name}`"));
+                    }
                 },
             }
         }
