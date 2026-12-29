@@ -23,6 +23,8 @@ use super::{Arguments, CanceledWithCall, MOST_THREADS, NativeModule, OwnArgument
 use crate::{Everything, Files, NativeLibrary, Permissions, Vm};
 
 mod objects;
+mod shop;
+mod waits;
 
 /// Every file is this module, and none has a content.
 struct Library(&'static Module);
