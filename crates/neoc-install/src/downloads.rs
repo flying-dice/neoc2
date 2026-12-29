@@ -25,6 +25,7 @@ use crate::{
     project::Project,
     release::{Release, Repository},
     requested_modules::line_for_requested_modules,
+    shown::{end_of_path, list_of},
     source::Source,
     system,
     web::{LARGEST_DOWNLOAD, Web},
@@ -238,6 +239,8 @@ impl<'a> Downloads<'a> {
         write_record(folder, package).map_err(in_folder)?;
         let mut lines = warnings_for_names(package, &files, &configurations);
         lines.extend(line_for_requested_modules(source, &files));
+        let left_out = note_on_others(&files, &format!("`{source}`"));
+        lines.extend(left_out.map(|note| format!("warning: {note}")));
         Ok(lines)
     }
 
@@ -268,6 +271,20 @@ impl<'a> Downloads<'a> {
     }
 }
 
+/// Names what was left out of a folder, if anything was. `folder` is how the sentence calls that.
+fn note_on_others(files: &Files, folder: &str) -> Option<String> {
+    let paths = files.others().iter();
+    let names: Vec<_> = paths
+        .map(|path| format!("`{}`", end_of_path(path)))
+        .collect();
+    (!names.is_empty()).then(|| {
+        format!(
+            "neoc left out what is no file or folder in {folder}, such as a link: {}",
+            list_of(&names)
+        )
+    })
+}
+
 /// What is in a package. Whoever has one knows that it is a package.
 struct Contents {
     files: Files,
@@ -291,8 +308,11 @@ impl Contents {
     fn new(source: &Source, files: Files, commit: Option<String>) -> Result<Self, Error> {
         // It can be of use without an `init.luau`: scripts can load its files one by one.
         if !files.has_scripts() {
+            // A link can be where one was expected.
+            let left_out = note_on_others(&files, "it");
+            let left_out = left_out.map_or(String::new(), |note| format!(", and {note}"));
             return Err(format!(
-                "`{source}` is not a package: it has no file of Luau"
+                "`{source}` is not a package: it has no file of Luau{left_out}"
             ));
         }
         let mut manifest = manifest_of(source, &files)?;

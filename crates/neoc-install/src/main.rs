@@ -30,6 +30,7 @@ mod release;
 mod requested_modules;
 mod rust_types;
 mod select;
+mod shown;
 mod source;
 mod system;
 mod user_files;
