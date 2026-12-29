@@ -975,7 +975,7 @@ fn a_script_that_is_not_allowed_the_module_loads_no_library() {
     struct Refuse;
 
     impl Permissions for Refuse {
-        fn is_allowed(&self, _: &str) -> bool {
+        fn is_allowed(&self, _: &str, _: Option<&str>) -> bool {
             false
         }
 

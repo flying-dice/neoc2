@@ -191,20 +191,80 @@ fn an_answer_for_a_native_module_is_for_its_source() {
     assert!(!keeps_for(other, "other/pears/pears@fedcba9876543210"));
 }
 
-/// Both have the name and the place of one module, but only one was accepted.
+/// Both have the name and the place of one module, but only one was accepted. The other one is refused, and takes nothing
+/// from that answer.
 #[test]
 fn an_answer_for_one_source_does_not_load_another_with_its_name() {
     let folder = |id| format!("neoc_packages/other/pears/pears@{id}/pears");
-    let load = |id| format!("print(pcall(require, './{}/native'))", folder(id));
+    let load = |id| format!("print(pcall(require, './{}/native'))\n", folder(id));
     let [one, other] = ["0123456789abcdef", "fedcba9876543210"];
     let dir = shop(&load(one));
     for id in [one, other] {
         native_module(&dir.path().join("shop").join(folder(id)));
     }
     run(dir.path(), &["a\n"]);
-    write(dir.path(), "shop/main.luau", &(load(one) + &load(other)));
-    let shown = run_without_terminal(dir.path(), &["main.luau"]);
-    assert_eq!(shown.matches("permission denied").count(), 1, "{shown}");
+    let refusal = |id| {
+        let from = format!("from {}/native.luau", folder(id));
+        format!("permission denied for module `pears` {from}")
+    };
+    for script in [load(other) + &load(one), load(one) + &load(other)] {
+        write(dir.path(), "shop/main.luau", &script);
+        let shown = run_without_terminal(dir.path(), &["main.luau"]);
+        assert_eq!(shown.matches("permission denied").count(), 1, "{shown}");
+        assert!(shown.contains(&refusal(other)), "{shown}");
+    }
+}
+
+/// What a pipe in a project gives can be anything, so an answer for the project is not for it.
+#[test]
+fn a_pipe_in_a_project_gets_no_answer_of_the_project() {
+    let dir = shop(PROCESS);
+    write(dir.path(), "shop/neoc.json", "{}");
+    run(dir.path(), &["a\n"]);
+    let mut shell = Command::new("sh");
+    let command = "mkfifo pipe.luau && { cat main.luau > pipe.luau & \"$0\" pipe.luau; }";
+    shell.args(["-c", command, env!("CARGO_BIN_EXE_neoc")]);
+    let shown = answer_on(SCREEN, shell, dir.path(), &["o\n"]);
+    assert!(
+        shown.contains("Allow @lute/process? [n]o / allow [o]nce > "),
+        "{shown}"
+    );
+    assert!(!shown.contains("always"), "{shown}");
+    assert!(shown.ends_with("loaded\r\n"), "{shown}");
+}
+
+/// Its project would be the one further out.
+#[test]
+fn a_folder_has_no_answers_to_forget() {
+    let dir = shop(PROCESS);
+    write(dir.path(), "shop/neoc.json", "{}");
+    write(dir.path(), "shop/inner/neoc.json", "{}");
+    run(dir.path(), &["a\n"]);
+    let output = neoc(dir.path(), &["--forget", "inner"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(error.contains("inner: it is no file"), "{error}");
+    assert_eq!(run_without_terminal(dir.path(), &["main.luau"]), "loaded\n");
+}
+
+/// Else a later run would count what neoc has said is only for this one.
+#[test]
+fn nothing_is_left_of_an_answer_that_cannot_be_written() {
+    let dir = shop(BOTH);
+    write(dir.path(), "shop/neoc.json", LIST);
+    let mut shell = Command::new("sh");
+    // Files can be made, but nothing can be written into them.
+    let command = "trap '' XFSZ; ulimit -f 0; exec \"$0\" main.luau";
+    shell.args(["-c", command, env!("CARGO_BIN_EXE_neoc")]);
+    let shown = answer_on(SCREEN, shell, dir.path(), &["a\n"]);
+    assert!(
+        shown.contains("warning: neoc could not keep this answer, so it counts for this run only"),
+        "{shown}"
+    );
+    assert!(!shown.contains("permission denied"), "{shown}");
+    let folder = answers_folder(dir.path());
+    assert_eq!(fs::read_dir(folder).unwrap().count(), 0);
+    run(dir.path(), &["n\n"]);
 }
 
 #[test]

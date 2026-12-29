@@ -48,6 +48,11 @@ impl Scope {
 /// with links. The error says why nothing can be kept for it.
 pub fn scope_of(directory: &StartDirectory, script: Option<&Path>) -> Result<Scope, String> {
     let script = script.ok_or("the system does not say where it is")?;
+    // What a pipe or a device gives is not the same the next time, also inside a project. And a folder is no script, whose
+    // project would be one further out.
+    if !directory.is_file(script) {
+        return Err("it is no file, so neoc keeps no answers for it".to_owned());
+    }
     let mut project = None;
     for folder in script.ancestors().skip(1) {
         // If neoc cannot tell, a folder further out must not stand in for this one.
@@ -56,10 +61,6 @@ pub fn scope_of(directory: &StartDirectory, script: Option<&Path>) -> Result<Sco
             project = Some(folder);
             break;
         }
-    }
-    // What a pipe or a device gives is not the same the next time.
-    if project.is_none() && !directory.is_file(script) {
-        return Err("it is no file".to_owned());
     }
     let path = project.unwrap_or(script);
     let real_path = directory.real_path(path);
@@ -99,12 +100,19 @@ mod tests {
     }
 
     #[test]
-    fn what_is_no_file_has_no_scope_of_its_own() {
+    fn what_is_no_file_has_no_scope() {
         let dir = TempDir::new().unwrap();
         let directory = StartDirectory::of_process();
         for script in [dir.path(), &dir.path().join("gone.luau")] {
             assert!(scope_of(&directory, Some(script)).is_err(), "{script:?}");
         }
         assert!(scope_of(&directory, None).is_err());
+        // Not even the one of the project around it.
+        fs::write(dir.path().join("neoc.json"), "{}").unwrap();
+        let folder = dir.path().join("tools");
+        fs::create_dir(&folder).unwrap();
+        for script in [dir.path(), &folder, &dir.path().join("gone.luau")] {
+            assert!(scope_of(&directory, Some(script)).is_err(), "{script:?}");
+        }
     }
 }

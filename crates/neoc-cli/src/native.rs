@@ -58,13 +58,6 @@ impl NativeOrigins {
         ))
     }
 
-    /// Whether this holds for each source that was found for this name. `false` for a name that was not found.
-    pub fn holds_for_all_sources(&self, name: &str, mut holds: impl FnMut(&[u8]) -> bool) -> bool {
-        let origins = self.origins();
-        let origin = origins.get(name);
-        origin.is_some_and(|origin| origin.sources.iter().all(|(_, source)| holds(source)))
-    }
-
     /// The source of the module with this name whose file with types is shown like this. `None` if two are.
     pub fn source_of(&self, name: &str, shown: &str) -> Option<Vec<u8>> {
         let origins = self.origins();

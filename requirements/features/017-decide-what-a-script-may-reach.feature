@@ -188,7 +188,7 @@ Feature: Decide what a script may reach
   Rule: I answer once for a project
 
     A project is the nearest folder with a `neoc.json`, from the one with the script outwards. `{}` in that file is enough. Without one, `always` is for that script only. The
-    question shows which of the two it is.
+    question shows which of the two it is. A script that comes through a pipe can be another one each time, so for it neoc keeps and uses no answers.
 
     An answer is for one module. For a native module it is also for where that is from: all releases of a repository are one source, but a package from
     anywhere else needs a new answer once its content has changed. An answer counts without a terminal too, and with `--no-prompt`.
@@ -269,6 +269,32 @@ Feature: Decide what a script may reach
       Then it exits with status 1
 
     @unix
+    Scenario Outline: A native module from another source needs a new answer, also if it has the same name
+      Given the folder `neoc_packages/<first>/pears` has the native module
+      And the folder `neoc_packages/<second>/pears` has the native module
+      And a file `neoc.json` containing:
+        """
+        { "allow": ["pears"] }
+        """
+      And a file `main.luau` containing:
+        """
+        print(require("./neoc_packages/<first>/pears/native").count())
+        """
+      And I answered `always` at a terminal when I ran `neoc main.luau`
+      And a file `main.luau` containing:
+        """
+        print(require("./neoc_packages/<second>/pears/native").count())
+        """
+      When I run `neoc main.luau`
+      Then it exits with status <status>
+
+      Examples:
+        | first                               | second                              | status |
+        | github.com/example/pears@v1.2.0     | github.com/example/pears@v1.3.0     | 0      |
+        | github.com/example/pears@v1.2.0     | github.com/other/pears@v1.2.0       | 1      |
+        | other/pears/pears@0123456789abcdef  | other/pears/pears@fedcba9876543210  | 1      |
+
+    @unix
     Scenario: I take my answers for a project back
       Given I answered `always` at a terminal when I ran `neoc main.luau`
       When I run `neoc --forget main.luau`
@@ -329,11 +355,18 @@ Feature: Decide what a script may reach
         """
         require("@lute/process")
         require("@lute/fs")
+        print("both")
         """
       When I run `neoc main.luau`
       Then it exits with status 1
       And stderr contains "main.luau:2: permission denied for module `@lute/fs`"
       And stderr contains "neoc.json asks for it"
+      When I run `neoc --no-prompt main.luau`
+      Then it exits with status 1
+      And stderr contains "main.luau:2: permission denied for module `@lute/fs`"
+      Given I answered `always` at a terminal when I ran `neoc main.luau`
+      When I run `neoc main.luau`
+      Then stdout is "both"
 
     Scenario Outline: A list that neoc cannot use is a warning, and allows nothing
       Given a file `neoc.json` containing:

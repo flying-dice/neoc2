@@ -4,7 +4,7 @@
 use std::{
     cell::{LazyCell, RefCell},
     collections::BTreeSet,
-    env,
+    env, io,
     path::{Path, PathBuf},
     str,
     sync::{
@@ -21,7 +21,7 @@ use lute_library::{
 use neoc_packages::allow_list;
 
 use crate::{
-    answers::Answers,
+    answers::{Answers, ToKeep},
     arguments::{Arguments, flag_to_allow, names_in},
     native::NativeOrigins,
     project::{self, Scope},
@@ -81,19 +81,17 @@ impl SharedGrants {
         allowed.unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Whether an earlier run got the answer `always` for this module.
-    fn is_kept(&self, module: &str) -> bool {
+    /// Whether an earlier run got the answer `always` for this module. `origin` is for a native one.
+    fn is_kept(&self, module: &str, origin: Option<&str>) -> bool {
         let Some((_, answers)) = &self.0.answers else {
             return false;
         };
-        if module.starts_with('@') {
-            names_that_cover(module).any(|name| answers.has(name, None))
-        } else {
-            // The name does not say which file is being loaded, so the answer must be there for each.
-            let is_answered = |source: &[u8]| answers.has(module, Some(source));
-            self.0
-                .native_origins
-                .holds_for_all_sources(module, is_answered)
+        match origin {
+            Some(origin) => {
+                let source = self.0.native_origins.source_of(module, origin);
+                source.is_some_and(|source| answers.has(module, Some(&source)))
+            }
+            None => names_that_cover(module).any(|name| answers.has(name, None)),
         }
     }
 
@@ -102,15 +100,23 @@ impl SharedGrants {
         let Some((scope, answers)) = &self.0.answers else {
             return;
         };
-        for &module in modules {
-            let source = origin.and_then(|origin| self.0.native_origins.source_of(module, origin));
+        let to_keep = modules.iter().map(|&module| {
+            // Without its source, a native module must not pass for one of neoc's own.
+            let source = origin.map(|origin| {
+                let source = self.0.native_origins.source_of(module, origin);
+                source.ok_or_else(|| io::Error::other("neoc cannot tell where it is from"))
+            });
             let from = origin.map_or_else(String::new, |origin| format!(" from {origin}"));
-            let line = visible(&format!("{module}{from} for {}", scope.always_for()));
-            if let Err(error) = answers.keep(module, source.as_deref(), &line) {
-                let problem = "neoc could not keep this answer, so it counts for this run only";
-                warn(format_args!("{problem}: {error}"));
-                return;
-            }
+            Ok(ToKeep {
+                module,
+                source: source.transpose()?,
+                line: visible(&format!("{module}{from} for {}", scope.always_for())),
+            })
+        });
+        let result = to_keep.collect::<io::Result<Vec<_>>>();
+        if let Err(error) = result.and_then(|to_keep| answers.keep(&to_keep)) {
+            let problem = "neoc could not keep this answer, so it counts for this run only";
+            warn(format_args!("{problem}: {error}"));
         }
     }
 
@@ -269,7 +275,7 @@ impl Grants {
             return vec![module];
         }
         let refused = self.refused.borrow();
-        let is_open = |name: &&str| !self.is_allowed(name) && !is_covered(name, &refused);
+        let is_open = |name: &&str| !self.is_allowed(name, None) && !is_covered(name, &refused);
         let names = listed.iter().map(String::as_str);
         let names = names.filter(|name| name.starts_with('@'));
         names.filter(is_open).collect()
@@ -292,12 +298,12 @@ impl Grants {
 }
 
 impl Permissions for Grants {
-    fn is_allowed(&self, module: &str) -> bool {
+    fn is_allowed(&self, module: &str, origin: Option<&str>) -> bool {
         let module = &*name_to_allow(module);
         self.of_all_vms.0.everything
             || REACH_NOTHING.contains(&module)
             || is_covered(module, &self.of_all_vms.allowed())
-            || self.of_all_vms.is_kept(module)
+            || self.of_all_vms.is_kept(module, origin)
     }
 
     fn ask(&self, module: &str, origin: Option<&str>, place: &str) -> Result<(), String> {

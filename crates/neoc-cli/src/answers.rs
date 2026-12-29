@@ -8,6 +8,7 @@ use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
+    process,
 };
 
 use sha2::{Digest, Sha256};
@@ -57,26 +58,42 @@ impl Answers {
                 .contains(&*OsString::from(self.name(module, source)))
     }
 
-    /// `line` is for people who look into the file. neoc never reads it.
-    pub fn keep(&self, module: &str, source: Option<&[u8]>, line: &str) -> io::Result<()> {
+    /// Keeps all of them, or none, so that what neoc says about them is true also if the disk is full.
+    pub fn keep(&self, answers: &[ToKeep]) -> io::Result<()> {
         let mut folders = fs::DirBuilder::new();
         folders.recursive(true);
-        let mut file = fs::OpenOptions::new();
-        file.write(true).create_new(true);
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-
-            folders.mode(0o700);
-            file.mode(0o600);
-        }
+        std::os::unix::fs::DirBuilderExt::mode(&mut folders, 0o700);
         folders.create(&self.folder)?;
         check_only_ours(&self.folder)?;
-        match file.open(self.folder.join(self.name(module, source))) {
-            Ok(mut file) => writeln!(file, "{line}"),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-            Err(error) => Err(error),
+        let files: Vec<_> = answers
+            .iter()
+            .map(|answer| {
+                let name = self.name(answer.module, answer.source.as_deref());
+                // A name with a dot is no answer. The process makes it its own.
+                let temporary = self.folder.join(format!("{name}.{}", process::id()));
+                (temporary, self.folder.join(name), &answer.line)
+            })
+            .collect();
+        // All are written before the first one counts.
+        let mut published = 0;
+        let result = files
+            .iter()
+            .try_for_each(|(temporary, _, line)| write_new(temporary, line))
+            .and_then(|()| {
+                files.iter().try_for_each(|(temporary, file, _)| {
+                    fs::rename(temporary, file)?;
+                    published += 1;
+                    Ok(())
+                })
+            });
+        if result.is_err() {
+            for (index, (temporary, file, _)) in files.iter().enumerate() {
+                // Nothing can be done if this fails too.
+                let _ = fs::remove_file(if index < published { file } else { temporary });
+            }
         }
+        result
     }
 
     fn name(&self, module: &str, source: Option<&[u8]>) -> String {
@@ -92,6 +109,26 @@ impl Answers {
             source,
         ])
     }
+}
+
+/// One answer `always`.
+pub struct ToKeep<'a> {
+    pub module: &'a str,
+    /// For a native module.
+    pub source: Option<Vec<u8>>,
+    /// For people who look into the file. neoc never reads it.
+    pub line: String,
+}
+
+/// With the line in it, which is on the disk once this returns.
+fn write_new(path: &Path, line: &str) -> io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(path)?;
+    writeln!(file, "{line}")?;
+    file.sync_all()
 }
 
 /// Removes all that was kept for this scope. `false` if there was nothing.
