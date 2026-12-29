@@ -16,7 +16,7 @@ use lute_library::{
 use crate::{app::App, database, serving};
 
 /// Nothing else is there, so that a mistake in [`Allowed`] opens nothing.
-pub const MODULES: &[Module] = &[
+const MODULES: &[Module] = &[
     Module {
         modules: modules_of_lute,
         ..nothing_in(c"@rust/lute")
@@ -100,7 +100,31 @@ impl Permissions for Allowed {
 }
 
 /// The files of an app, whose folder is `/`, and Lute's library and `@sqlx`, whose paths start with `@`.
-pub struct FilesOfApp(pub Arc<App>);
+pub struct FilesOfApp(Arc<App>, Packages);
+
+/// The host selects trusted providers. Never derive this from uploaded files.
+#[derive(Clone, Copy, Default)]
+pub struct Packages {
+    pub lute: bool,
+    pub sqlx: bool,
+}
+
+impl Packages {
+    pub fn provision(self, vm: &mut luau_vm::Vm, app: Arc<App>) -> Result<(), String> {
+        let modules = if self.lute { MODULES } else { &[] };
+        vm.add_require(FilesOfApp(app, self), modules, Allowed)
+    }
+}
+
+impl FilesOfApp {
+    fn offered(&self, path: &Path) -> bool {
+        if path.starts_with(database::FOLDER) {
+            self.1.sqlx
+        } else {
+            self.1.lute
+        }
+    }
+}
 
 /// The path from the folder of the app, for one that [`FilesOfApp::locate`] has made or that `require` has made of that.
 fn path_in_app(path: &Path) -> Option<String> {
@@ -120,7 +144,7 @@ fn path_in_app(path: &Path) -> Option<String> {
 impl Files for FilesOfApp {
     fn locate(&self, name: &Path) -> Option<PathBuf> {
         if has_library_prefix(name) {
-            return Some(name.to_owned());
+            return self.offered(name).then(|| name.to_owned());
         }
         if name.starts_with("~") {
             return None;
@@ -134,6 +158,9 @@ impl Files for FilesOfApp {
 
     fn real_path(&self, path: &Path) -> Option<PathBuf> {
         if has_library_prefix(path) {
+            if !self.offered(path) {
+                return None;
+            }
             let of_library = library::find(path).map(|(file, _)| file.into());
             return of_library.or_else(|| Some(database::find(path)?.0.into()));
         }
@@ -144,13 +171,17 @@ impl Files for FilesOfApp {
 
     fn is_directory(&self, path: &Path) -> bool {
         if has_library_prefix(path) {
-            return library::is_directory(path) || path == Path::new(database::FOLDER);
+            return self.offered(path)
+                && (library::is_directory(path) || path == Path::new(database::FOLDER));
         }
         path_in_app(path).is_some_and(|path| self.0.files.is_directory(&path))
     }
 
     fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
         let content = if has_library_prefix(file) {
+            if !self.offered(file) {
+                return Err(io::ErrorKind::NotFound.into());
+            }
             let of_library = library::find(file).map(|(_, source)| source);
             let source = of_library.or_else(|| Some(database::find(file)?.1));
             source.map(str::as_bytes)
@@ -161,11 +192,13 @@ impl Files for FilesOfApp {
     }
 
     fn native_library(&self, file: &Path) -> Result<Option<NativeLibrary>, String> {
-        Ok(database::is_native(file).then(|| NativeLibrary {
-            path: file.to_owned(),
-            module_to_allow: database::FOLDER.to_owned(),
-            origin: file.display().to_string(),
-        }))
+        Ok(
+            (self.1.sqlx && database::is_native(file)).then(|| NativeLibrary {
+                path: file.to_owned(),
+                module_to_allow: database::FOLDER.to_owned(),
+                origin: file.display().to_string(),
+            }),
+        )
     }
 
     /// Only for the one of [`Self::native_library`].
@@ -175,8 +208,8 @@ impl Files for FilesOfApp {
     }
 
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {
-        let is_offered =
-            library::is_offered(name, from) || database::FOLDER.strip_prefix('@') == Some(name);
+        let is_offered = (self.1.lute && library::is_offered(name, from))
+            || (self.1.sqlx && database::FOLDER.strip_prefix('@') == Some(name));
         is_offered.then(|| format!("@{name}").into())
     }
 
@@ -189,5 +222,34 @@ impl Files for FilesOfApp {
         folders
             .find(|folder| neoc_packages::is_package(folder))
             .map(Path::to_owned)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::{AppFiles, Name};
+    #[test]
+    fn host_selects_packages() {
+        let app = Arc::new(App {
+            name: Name::new("demo").unwrap(),
+            files: AppFiles::default(),
+        });
+        for lute in [false, true] {
+            for sqlx in [false, true] {
+                let mut vm = luau_vm::Vm::new().unwrap();
+                Packages { lute, sqlx }
+                    .provision(&mut vm, app.clone())
+                    .unwrap();
+                let script = format!(
+                    r#"
+                    assert(pcall(require,"@lute/time") == {lute})
+                    assert(pcall(require,"@sqlx/native") == {sqlx})
+                    assert(not pcall(require,"@lute/fs"))
+                "#
+                );
+                vm.run(c"@./main.luau", script.as_bytes()).unwrap();
+            }
+        }
     }
 }
