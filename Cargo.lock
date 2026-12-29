@@ -2622,6 +2622,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "spike-counter"
+version = "0.0.0"
+dependencies = [
+ "neoc-module",
+]
+
+[[package]]
 name = "spike-lute"
 version = "0.0.0"
 dependencies = [
