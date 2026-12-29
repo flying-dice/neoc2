@@ -1,7 +1,6 @@
 mod arguments;
 mod errors;
 mod files;
-mod install;
 mod native;
 mod opening;
 mod permissions;
@@ -25,6 +24,7 @@ use std::{
 };
 
 use luau_vm::{CountingAllocator, Files, Module, Vm, flush_output};
+use neoc_packages::installer;
 
 use crate::{
     arguments::Arguments,
@@ -72,7 +72,7 @@ fn run_command_line() -> Outcome<ExitCode> {
     // A script with this name runs as `./install`.
     let mut arguments = env::args_os().skip(1);
     if arguments.next().is_some_and(|first| first == "install") {
-        return install::run(arguments);
+        return Ok(installer::run(arguments, installer::NEOC_ALIASES)?);
     }
     let arguments = Arguments::get().map_err(|error| format!("{error}\n{USAGE}"))?;
     let file = arguments.of_script.first().ok_or(USAGE)?;

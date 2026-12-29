@@ -19,6 +19,7 @@ use crate::{
     layout::{files_in, library_in, write_record},
     lock::{self, Package},
     manifest::{self, Manifest},
+    names::ReservedAliases,
     package_aliases::{
         Configuration, configurations_without_aliases_of_author, warnings_for_names,
     },
@@ -39,6 +40,7 @@ pub struct Downloads<'a> {
     web: &'a Web,
     github: GitHub<'a>,
     project: &'a Project,
+    reserved: &'a ReservedAliases,
     /// Not in memory, which many packages could fill.
     archives: BTreeMap<Source, Archive<TempPath>>,
 }
@@ -51,11 +53,16 @@ struct Archive<Content> {
 }
 
 impl<'a> Downloads<'a> {
-    pub fn new(web: &'a Web, project: &'a Project) -> Result<Self, Error> {
+    pub fn new(
+        web: &'a Web,
+        project: &'a Project,
+        reserved: &'a ReservedAliases,
+    ) -> Result<Self, Error> {
         Ok(Self {
             web,
             github: GitHub::new(web)?,
             project,
+            reserved,
             archives: BTreeMap::new(),
         })
     }
@@ -226,7 +233,7 @@ impl<'a> Downloads<'a> {
         let in_folder = |error| in_file(folder, &error);
         let place = files_in(folder, source);
         files.write(&place).map_err(in_folder)?;
-        let configurations = configurations_without_aliases_of_author(&files);
+        let configurations = configurations_without_aliases_of_author(&files, self.reserved);
         for Configuration { path, text, .. } in &configurations {
             fs::write(place.join(path), &**text).map_err(in_folder)?;
         }
@@ -237,7 +244,7 @@ impl<'a> Downloads<'a> {
             file.map_err(|error| in_file(&path, &error))?;
         }
         write_record(folder, package).map_err(in_folder)?;
-        let mut lines = warnings_for_names(package, &files, &configurations);
+        let mut lines = warnings_for_names(package, &files, &configurations, self.reserved);
         lines.extend(line_for_requested_modules(source, &files));
         let left_out = note_on_others(&files, &format!("`{source}`"));
         lines.extend(left_out.map(|note| format!("warning: {note}")));

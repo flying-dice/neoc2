@@ -5,7 +5,7 @@ use crate::{
     downloads::Downloads,
     lock::Lock,
     manifest::{self, Manifest},
-    names::{self, Dependencies},
+    names::{Dependencies, ReservedAliases},
     release::{Release, parse_version},
     rust_types,
     source::Source,
@@ -24,11 +24,12 @@ pub fn add(
     current_folder: &str,
     lock: &Lock,
     downloads: &mut Downloads,
+    reserved: &ReservedAliases,
 ) -> Result<Added, Error> {
     let source = parse(wanted, downloads)?.seen_from(current_folder);
     let name = match known_name(&source, &manifest.dependencies)? {
         Some(name) => name,
-        None => new_name(&source, &manifest.dependencies, lock, downloads)?,
+        None => new_name(&source, &manifest.dependencies, lock, downloads, reserved)?,
     };
     let known = manifest.dependencies.get(&name);
     let replaced = known
@@ -93,14 +94,16 @@ fn new_name(
     dependencies: &Dependencies,
     lock: &Lock,
     downloads: &mut Downloads,
+    reserved: &ReservedAliases,
 ) -> Result<String, Error> {
     let own_name = downloads.fetch_own_name(source, lock.locked(source))?;
-    let can_have = |name: &String| names::check_free(name).is_ok() || rust_types::is_named(name);
+    let can_have =
+        |name: &String| reserved.check_free(name).is_ok() || rust_types::is_named(name, reserved);
     let name = match own_name.filter(can_have) {
         Some(name) => name,
         None => {
             let name = downloads.name_of(source);
-            names::check_free(&name)?;
+            reserved.check_free(&name)?;
             name
         }
     };

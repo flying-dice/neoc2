@@ -1,6 +1,8 @@
 //! Where packages are in a project. `neoc install` puts them there, and `neoc` must know a package when it loads one. It is a crate
 //! without dependencies, so that `neoc` does not start later for what only an installation needs.
 
+pub mod installer;
+
 use std::path::{Path, PathBuf};
 
 /// The folder of all packages, next to the manifest.

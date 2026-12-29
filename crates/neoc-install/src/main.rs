@@ -7,7 +7,7 @@
 //! and editors need to know nothing about packages.
 //!
 //! `neoc` starts this program, and does not have it built in: every script would start later, by the time that it takes to
-//! load the code for downloads.
+//! load the code for downloads. Other hosts start it in the same way, and [say which aliases they have](installer).
 
 mod add;
 mod aliases;
@@ -38,22 +38,35 @@ mod web;
 
 use std::{
     env,
+    ffi::OsString,
     io::{self, Write},
+    iter::Peekable,
     process::ExitCode,
 };
 
+use neoc_packages::installer;
+
 use install::{Request, install};
+use names::ReservedAliases;
 
 /// What went wrong, for the person who ran the command.
 type Error = String;
 
+const USAGE: &str = "usage: neoc install [--locked | OWNER/REPOSITORY[@VERSION] | PATH | URL | GIT_REPOSITORY[#TAG]]";
+
 fn main() -> ExitCode {
-    let Some(request) = parse_arguments() else {
-        return fail(
-            "usage: neoc install [--locked | OWNER/REPOSITORY[@VERSION] | PATH | URL | GIT_REPOSITORY[#TAG]]",
-        );
+    let mut arguments = env::args_os().skip(1).peekable();
+    let (Some(reserved), Some(request)) = (
+        parse_reserved_aliases(&mut arguments),
+        parse_request(arguments),
+    ) else {
+        return fail(USAGE);
     };
-    match install(&request) {
+    let reserved = match ReservedAliases::parse(&reserved) {
+        Ok(reserved) => reserved,
+        Err(error) => return fail(&format!("{}: {error}", installer::RESERVED_ALIASES)),
+    };
+    match install(&request, &reserved) {
         Ok(report) => {
             // The packages are installed, also if nobody reads this.
             let lines: Vec<_> = report.lines.iter().map(|line| visible(line)).collect();
@@ -86,8 +99,20 @@ fn visible(line: &str) -> String {
     visible
 }
 
-fn parse_arguments() -> Option<Request> {
-    let mut arguments = env::args_os().skip(1);
+/// Those of `neoc`, unless a host says others with the first argument.
+fn parse_reserved_aliases(
+    arguments: &mut Peekable<impl Iterator<Item = OsString>>,
+) -> Option<String> {
+    if arguments
+        .next_if(|first| first == installer::RESERVED_ALIASES)
+        .is_none()
+    {
+        return Some(installer::NEOC_ALIASES.to_owned());
+    }
+    arguments.next()?.into_string().ok()
+}
+
+fn parse_request(mut arguments: impl Iterator<Item = OsString>) -> Option<Request> {
     let request = match arguments.next() {
         None => Request::All,
         Some(argument) if argument == "--locked" => Request::Locked,

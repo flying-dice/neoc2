@@ -20,7 +20,7 @@ use crate::{
     },
     lock::{self, Lock, Package, Packages},
     manifest::{self, Manifest},
-    names::Dependencies,
+    names::{Dependencies, ReservedAliases},
     project::Project,
     rust_types,
     select::select,
@@ -51,13 +51,13 @@ pub struct Report {
 
 /// Installs into the project around the current directory, completely or not at all. Old packages
 /// that cannot be removed are only a warning.
-pub fn install(request: &Request) -> Result<Report, Error> {
+pub fn install(request: &Request, reserved: &ReservedAliases) -> Result<Report, Error> {
     let project = Project::find()?;
     let before = UserFiles::read(&project)?;
     let mut manifest = before.manifest(&project)?;
     let mut old_lock = before.lock(&project)?;
     let web = Web::new();
-    let mut downloads = Downloads::new(&web, &project)?;
+    let mut downloads = Downloads::new(&web, &project, reserved)?;
     let added = match request {
         Request::Package(wanted) => {
             let folder = project.current_folder()?;
@@ -67,6 +67,7 @@ pub fn install(request: &Request) -> Result<Report, Error> {
                 &folder,
                 &old_lock,
                 &mut downloads,
+                reserved,
             )?)
         }
         _ => None,
@@ -86,7 +87,8 @@ pub fn install(request: &Request) -> Result<Report, Error> {
     };
     let has_no_packages = lock_fits && manifest.dependencies.is_empty() && nothing_is_installed();
     if has_no_packages
-        && updated_settings(&project, &before.settings, &old_lock)? == before.settings.text
+        && updated_settings(&project, &before.settings, &old_lock, reserved)?
+            == before.settings.text
     {
         return Ok(Report {
             lines: vec!["nothing to install".to_owned()],
@@ -110,8 +112,14 @@ pub fn install(request: &Request) -> Result<Report, Error> {
 
     // Nothing in the project changes before all of it is ready.
     let mut prepared = Prepared::new(&project)?;
-    let mut lines = prepare_packages(&missing, &lock.packages, &mut downloads, &mut prepared)?;
-    prepare_files(&project, &before, &lock, &mut prepared)?;
+    let mut lines = prepare_packages(
+        &missing,
+        &lock.packages,
+        &mut downloads,
+        &mut prepared,
+        reserved,
+    )?;
+    prepare_files(&project, &before, &lock, &mut prepared, reserved)?;
     if matches!(request, Request::Package(_)) {
         prepared.add_file(Path::new(manifest::FILE), manifest.text())?;
     }
@@ -132,7 +140,7 @@ pub fn install(request: &Request) -> Result<Report, Error> {
     }
     Ok(Report {
         lines,
-        warning_for_types: rust_types::warning_for_version(&lock),
+        warning_for_types: rust_types::warning_for_version(&lock, reserved),
     })
 }
 
@@ -274,11 +282,12 @@ fn prepare_packages(
     packages: &Packages,
     downloads: &mut Downloads,
     prepared: &mut Prepared,
+    reserved: &ReservedAliases,
 ) -> Result<Vec<String>, Error> {
     let mut report = Vec::new();
     for package in packages.values() {
         let place = folder_from_project(package);
-        let aliases = package_aliases(package, packages)?;
+        let aliases = package_aliases(package, packages, reserved)?;
         if !missing.contains(&package.source) {
             // Its dependencies can have other versions now.
             prepared.add_file(&place.join(ConfigurationFile::Json.name()), &aliases)?;
@@ -299,9 +308,10 @@ fn prepare_files(
     before: &UserFiles,
     lock: &Lock,
     prepared: &mut Prepared,
+    reserved: &ReservedAliases,
 ) -> Result<(), Error> {
     prepared.add_file(&Path::new(PACKAGES).join(".gitignore"), IGNORE_ALL)?;
-    if let Some(settings) = updated_settings(project, &before.settings, lock)? {
+    if let Some(settings) = updated_settings(project, &before.settings, lock, reserved)? {
         prepared.add_file(Path::new(before.settings.file.name()), &settings)?;
     }
     Ok(())
@@ -372,24 +382,30 @@ fn updated_settings(
     project: &Project,
     settings: &Settings,
     lock: &Lock,
+    reserved: &ReservedAliases,
 ) -> Result<Option<String>, Error> {
     let text = settings.text.as_deref();
-    let wanted = aliases_for_project(lock);
+    let wanted = aliases_for_project(lock, reserved);
     if text.is_none() && wanted.is_empty() {
         return Ok(None);
     }
     settings
         .file
-        .replace_aliases(text.unwrap_or_default(), FROM_PROJECT, &wanted)
+        .replace_aliases(text.unwrap_or_default(), FROM_PROJECT, &wanted, reserved)
         .map(Some)
         .map_err(|error| in_file(&project.path(settings.file.name()), &error))
 }
 
-fn package_aliases(package: &Package, packages: &Packages) -> Result<String, Error> {
+fn package_aliases(
+    package: &Package,
+    packages: &Packages,
+    reserved: &ReservedAliases,
+) -> Result<String, Error> {
     ConfigurationFile::Json.replace_aliases(
         "{}",
         FROM_PACKAGE,
-        &aliases_for_package(package, packages),
+        &aliases_for_package(package, packages, reserved),
+        reserved,
     )
 }
 
