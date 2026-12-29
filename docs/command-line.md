@@ -15,7 +15,7 @@ What `neoc` and `neocloud` promise to people and CI. The features
 | Status | Meaning |
 |---|---|
 | 0 | All went well. For a script, [the last thing that ran](#the-status-of-a-script) decides that. |
-| 1 | Something failed: the script cannot be read or ended with an error, a permission was refused, an install failed, a server could not start. Also a wrong command line, such as an unknown option or a missing argument: stderr then says what is wrong, and shows the usage. |
+| 1 | Something failed: the script cannot be read or ended with an error, a permission was refused, an install failed, a server could not start. Also a wrong command line, such as an unknown option or a missing argument: stderr then says what is wrong, and shows the usage. For a module in `--allow` or `NEOC_ALLOW` that is not there, it shows no usage, but the modules that are. |
 | The script's own | The script ended the program with `exit`. |
 | A signal | A signal ended the program, such as Ctrl-C (`SIGINT`), `SIGTERM`, or `SIGPIPE` when nobody reads what a script prints. |
 
