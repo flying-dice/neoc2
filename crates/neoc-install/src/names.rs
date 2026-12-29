@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use neoc_packages::installer::NEOC_ALIASES;
+
 use crate::{Error, source::Source};
 
 /// What a project or a package calls the packages that it uses, as in `require("@pears")`.
@@ -9,7 +11,11 @@ pub type Dependencies = BTreeMap<String, Source>;
 const OF_LUAU: &str = "self";
 
 /// The aliases that the host and Luau have themselves.
-pub struct ReservedAliases(Vec<String>);
+pub struct ReservedAliases {
+    names: Vec<String>,
+    /// Whether the host is `neoc`, as errors say.
+    are_of_neoc: bool,
+}
 
 impl ReservedAliases {
     /// Reads names as [a host gives them](neoc_packages::installer::RESERVED_ALIASES).
@@ -21,13 +27,15 @@ impl ReservedAliases {
             }
             Ok(name.to_owned())
         });
-        reserved.collect::<Result<_, _>>().map(Self)
+        Ok(Self {
+            names: reserved.collect::<Result<_, _>>()?,
+            are_of_neoc: names == NEOC_ALIASES,
+        })
     }
 
     /// In upper or lower case.
     pub fn has(&self, name: &str) -> bool {
-        let Self(reserved) = self;
-        reserved
+        self.names
             .iter()
             .any(|reserved| reserved.eq_ignore_ascii_case(name))
     }
@@ -38,8 +46,13 @@ impl ReservedAliases {
             return Err(cannot_be(name));
         }
         if self.has(name) {
+            let reason = if self.are_of_neoc {
+                format!("neoc has an `@{name}` itself")
+            } else {
+                format!("`@{name}` is reserved")
+            };
             return Err(format!(
-                "`{name}` cannot be the name of a package, because neoc has an `@{name}` itself"
+                "`{name}` cannot be the name of a package, because {reason}"
             ));
         }
         Ok(())
@@ -123,7 +136,7 @@ mod tests {
         assert!(collect(&["Lute", "lute"]).unwrap_err().contains("twice"));
         let error = collect(&["my pears"]).unwrap_err();
         assert!(error.contains("cannot be the name"));
-        let reserved = ReservedAliases::parse(neoc_packages::installer::NEOC_ALIASES).unwrap();
+        let reserved = ReservedAliases::parse(NEOC_ALIASES).unwrap();
         assert!(
             reserved
                 .check_free("std")

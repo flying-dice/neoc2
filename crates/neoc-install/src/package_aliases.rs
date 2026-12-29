@@ -59,6 +59,9 @@ pub fn configurations_without_aliases_of_author<'a>(
 
 /// A line for each name that a file of the package loads and that nothing explains. It is no error: whoever installs a package
 /// cannot repair it, and may never need that file, such as a test.
+///
+/// Limit: only a package that gets installed now is read. One that is there already gets no new warning for a host that reserves
+/// other names, but `require` still says which name it does not find.
 pub fn warnings_for_names(
     package: &Package,
     files: &Files,

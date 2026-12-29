@@ -445,7 +445,7 @@ Feature: Install packages
         | init.luau | return 1 |
       When a host that reserves "Vendor" runs `neoc install example/vendor`
       Then it exits with status 1
-      And stderr contains "`vendor` cannot be the name of a package"
+      And stderr contains "`vendor` cannot be the name of a package, because `@vendor` is reserved"
       And my project is as it was
 
     Scenario: A name of the host needs no explanation from a package
