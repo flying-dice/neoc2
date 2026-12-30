@@ -14,7 +14,8 @@ require("@lute/net/server").serve(function(request)
 end)
 ```
 
-Apps get some of Lute's library, as `@lute` and `@std`, and `@sqlx`. These are part of NeoCloud, which selects them for all apps, and no app can change it.
+Apps get some of Lute's library as `@lute`, and `@sqlx`. These are part of NeoCloud, which selects them for all apps, and no app can change it.
+Some of Lute's `@std` is there too, but only if NeoCloud was [built with it](../crates/neocloud/BUNDLE.md).
 `neoc` has no `@lute` itself. To run the same folder with it, the project needs [the packages with Lute's library](../docs/command-line.md#coming-from-a-neoc-with-lute-built-in).
 
 The server owns the cores, [as OpenResty does](../decisions/2026-12-28-serve-apps-as-openresty-does.md): an app has one VM for each core, and each request is a task in one of them.

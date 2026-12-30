@@ -1,4 +1,0 @@
-# Nothing here differs from Lute 1.0.0. The script leaves out a known difference: `@self`, and an alias with the name `self`, are also
-# found beside a configuration that cannot be read, or beside two of them, because the newer Luau does not read any for `@self`.
-# It also leaves out more than 1,000 aliases that each name the next one. Each takes some of the stack of the thread, and Lute, which has no
-# limit, crashes with 40,000. Here the limit keeps a thread with a small stack from that.

@@ -2,6 +2,8 @@
 //!
 //! The programs are always release builds, because the spec has time limits.
 
+#[path = "example_library/luau_files.rs"]
+mod luau_files;
 #[cfg(unix)]
 mod pseudo_terminal;
 
@@ -20,6 +22,7 @@ use std::{
 };
 
 use cucumber::{World as _, cli, gherkin::Step, given, then, when, writer::Stats as _};
+use luau_files::luau_files;
 use tempfile::TempDir;
 
 const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
@@ -178,28 +181,7 @@ fn an_example_module(world: &mut World, folder: String, example: String) {
     regex = "^the folder `(.+)` has the example `(oven|hive|nursery|ledger|sluice)` as a package(?:, with this in it:)?$"
 )]
 fn an_example_package(world: &mut World, folder: String, example: String) {
-    let [init, native] = match example.as_str() {
-        "oven" => [
-            include_str!("../../neoc-module/examples/oven.luau"),
-            include_str!("../../neoc-module/examples/oven-native.luau"),
-        ],
-        "hive" => [
-            include_str!("../../neoc-module/examples/hive.luau"),
-            include_str!("../../neoc-module/examples/hive-native.luau"),
-        ],
-        "ledger" => [
-            include_str!("../../neoc-module/examples/ledger.luau"),
-            include_str!("../../neoc-module/examples/ledger-native.luau"),
-        ],
-        "sluice" => [
-            include_str!("../../neoc-module/examples/sluice.luau"),
-            include_str!("../../neoc-module/examples/sluice-native.luau"),
-        ],
-        _ => [
-            include_str!("../../neoc-module/examples/nursery.luau"),
-            include_str!("../../neoc-module/examples/nursery-native.luau"),
-        ],
-    };
+    let [init, native] = luau_files(&example);
     world.write(&format!("{folder}/init.luau"), init);
     world.write(&format!("{folder}/native.luau"), native);
     world.copy_library(&example, &format!("{folder}/native"));

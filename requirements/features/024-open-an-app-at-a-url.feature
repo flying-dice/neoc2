@@ -4,15 +4,17 @@ Feature: Open an app at a URL
   I want NeoCloud to answer requests with my app
   So that others can open it at a URL
 
-  An app is a folder with a `main.luau` that calls `serve` of Lute's `@lute/net/server`. It also runs with `neoc`, which takes the address from that call. On
+  An app is a folder with a `main.luau` that calls `serve` of Lute's `@lute/net/server`. With [the packages of
+  Lute's library](../../docs/command-line.md#coming-from-a-neoc-with-lute-built-in) it also runs with `neoc`, which takes the address from that call. On
   NeoCloud the server has the address: the app is at `/apps/NAME/`, where `NAME` is the one of its folder, and it gets the path behind that. Whatever the app gives as
   `hostname`, `port`, `reuseport` and `tls` changes nothing. An app can serve once at a time in each VM.
 
   The host owns the cores, as in OpenResty. The app runs in one VM for each core, each on a thread of its own, and each request is a task in one of them. A request goes to
   whichever VM is free first. So `main.luau` runs once for each core, and a variable is only shared by the requests of one VM: an app cannot keep a login in one.
 
-  An app gets Luau's own libraries, its own files with `require`, and these modules of Lute: `@lute/task`, `@lute/time`, `@lute/crypto` and `@lute/net/server`, and what
-  `@std` does with these, and [`@sqlx` for its own database](026-store-data-in-an-app.feature). It gets no other module: nothing for files, programs, other servers or Rust's std, and no native module. The password functions of `@lute/crypto`
+  An app gets Luau's own libraries, its own files with `require`, and these modules of Lute: `@lute/task`, `@lute/time`, `@lute/crypto` and `@lute/net/server`, and
+  [`@sqlx` for its own database](026-store-data-in-an-app.feature). What `@std` does with these is there if NeoCloud was [built with it](../../crates/neocloud/BUNDLE.md).
+  It gets no other module: nothing for files, programs, other servers or Rust's std, and no native module. The password functions of `@lute/crypto`
   are refused too, because each call takes 1 GiB.
 
   Each VM of an app may hold 64 MiB. One that needs more is stopped with all of its requests, and NeoCloud starts a new one. A VM whose app ends starts again too, at most
@@ -168,6 +170,7 @@ Feature: Open an app at a URL
       | require("@internal/arguments")                             | @internal is not a valid alias                             |
       | require("@neoc/program")                                   | could not resolve child component "program"                |
       | require("@neoc/fs")                                        | could not resolve child component "fs"                     |
+      | require("@neoc/handles")                                   | could not resolve child component "handles"                |
       | require("@lute/net").client.request("http://127.0.0.1:1")  | NeoCloud does not let apps reach other servers             |
       | require("@lute/crypto").password.hash("pears")             | NeoCloud does not offer the password functions             |
       | require("../hello/pages")                                  | ../hello/pages                                             |

@@ -1,5 +1,7 @@
 //! The examples of `neoc-module`, as packages of a project.
 
+mod luau_files;
+
 use std::{
     collections::HashMap,
     fs,
@@ -8,25 +10,12 @@ use std::{
     sync::{Mutex, PoisonError},
 };
 
+use luau_files::luau_files;
 use serde_json::Value;
 
 /// Makes the folder the package of this example, with its library and the Luau files that are beside it.
 pub fn write_package(folder: &Path, example: &str) {
-    let [init, types] = match example {
-        "ledger" => [
-            include_str!("../../../neoc-module/examples/ledger.luau"),
-            include_str!("../../../neoc-module/examples/ledger-native.luau"),
-        ],
-        "nursery" => [
-            include_str!("../../../neoc-module/examples/nursery.luau"),
-            include_str!("../../../neoc-module/examples/nursery-native.luau"),
-        ],
-        "sluice" => [
-            include_str!("../../../neoc-module/examples/sluice.luau"),
-            include_str!("../../../neoc-module/examples/sluice-native.luau"),
-        ],
-        _ => panic!("no Luau files are known for {example}"),
-    };
+    let [init, types] = luau_files(example);
     fs::create_dir_all(folder).unwrap();
     fs::write(folder.join("init.luau"), init).unwrap();
     fs::write(folder.join("native.luau"), types).unwrap();

@@ -8,8 +8,7 @@ use std::{
 
 use luau_vm::{
     Error, Files, Module, NativeLibrary, NativeModule, Offer, Permissions, TextError, Vm,
-    handle_functions, hash_functions, request_functions, task_functions, time_functions,
-    vm_functions,
+    hash_functions, request_functions, task_functions, time_functions, vm_functions,
 };
 
 use crate::{
@@ -51,7 +50,6 @@ const MODULES: &[Module] = &[
         ..module(c"@rust/lute", Vec::new)
     },
     module(c"@neoc/crypto", hash_functions),
-    module(c"@neoc/handles", handle_functions),
     module(c"@neoc/requests", request_functions),
     module(c"@neoc/task", task_functions),
     module(c"@neoc/time", time_functions),
@@ -70,7 +68,7 @@ fn refuse_client() -> Result<(), TextError> {
 }
 
 /// These reach nothing but a clock, random bytes, the requests to the app and its own database.
-const ALLOWED: [&str; 17] = [
+const ALLOWED: [&str; 16] = [
     database::FOLDER,
     "@lute/crypto",
     "@lute/net",
@@ -82,7 +80,6 @@ const ALLOWED: [&str; 17] = [
     // With the limits that NeoCloud gives a VM, each call is an error.
     "@lute/vm",
     "@neoc/crypto",
-    "@neoc/handles",
     "@neoc/requests",
     "@neoc/task",
     "@neoc/time",

@@ -68,7 +68,7 @@ Up to commit `02c17f8f` of this repository, Lute's library was a part of `neoc`.
 | `@lute/task`, `@lute/time`, `@lute/crypto` and `@lute/vm` need no permission | They need one too: `lute-task`, `lute-time`, `lute-crypto` and `lute-vm`. |
 | `typeofModule("-")` of `@lute/luau` reads standard input with `--allow @lute/luau,@lute/io` | It needs `--allow lute-luau,@rust/std/io`. |
 | `@std/json` and the rest of Lute's `@std` are built in | `neoc` has no `@std`. A package can use that name for its own files. |
-| `neocloud` gives apps a part of `@lute` and `@std` | The same. These modules are part of NeoCloud, and apps need no package for them. |
+| `neocloud` gives apps a part of `@lute` and `@std` | The same part of `@lute`, for which apps need no package. `@std` is only in a `neocloud` that was [built with it](../crates/neocloud/BUNDLE.md). |
 | `@rust/std` is built in, and allowed as `@rust/std/fs` | The same. |
 
 ## Coming from the `neoc` before this repository

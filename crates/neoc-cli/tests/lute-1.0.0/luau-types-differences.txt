@@ -1,2 +1,0 @@
-# A folder has no source. In Lute that depends on the file system.
-/folder/ => nil

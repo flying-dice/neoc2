@@ -8,9 +8,8 @@ use std::{
     fs::{self, File},
     io::{Read, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink},
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
-    sync::OnceLock,
+    path::Path,
+    process::Command,
 };
 
 use pseudo_terminal::{SCREEN, open_terminal};
@@ -96,7 +95,7 @@ fn answers_folder(dir: &Path) -> std::path::PathBuf {
     folders[0].clone()
 }
 
-const PROCESS: &str = "require('@lute/process') print('loaded')";
+const PROCESS: &str = "local _ = require('@rust/std').process print('loaded')";
 
 #[test]
 fn always_is_not_asked_about_again() {
@@ -119,8 +118,9 @@ fn always_is_not_asked_about_again() {
     assert_eq!(shown, "loaded\r\n");
 }
 
-const LIST: &str = r#"{ "allow": ["@lute/process", "@lute/system"] }"#;
-const BOTH: &str = "print(pcall(require, '@lute/process')) print(pcall(require, '@lute/system'))";
+const LIST: &str = r#"{ "allow": ["@rust/std/process", "@rust/std/env"] }"#;
+const BOTH: &str = "local std = require('@rust/std')
+    print(pcall(function() return std.process end)) print(pcall(function() return std.env end))";
 
 #[test]
 fn a_question_about_a_list_shows_all_of_it_and_the_folder() {
@@ -130,8 +130,8 @@ fn a_question_about_a_list_shows_all_of_it_and_the_folder() {
     let folder = dir.path().canonicalize().unwrap().join("shop");
     let folder = folder.display();
     for line in [
-        "A script wants to load @lute/process\r\n".to_owned(),
-        format!("  {folder}/neoc.json asks for: @lute/process, @lute/system\r\n"),
+        "A script wants to load @rust/std/process\r\n".to_owned(),
+        format!("  {folder}/neoc.json asks for: @rust/std/process, @rust/std/env\r\n"),
         format!("  always is for whatever is in {folder}, now or later, until neoc --forget\r\n"),
         "Allow these 2? [n]o / allow [o]nce / allow [a]lways > ".to_owned(),
     ] {
@@ -156,13 +156,13 @@ fn a_no_refuses_all_of_a_list_and_once_lasts_one_run() {
 
 #[test]
 fn a_native_module_in_a_list_is_asked_for_by_itself() {
-    let dir = shop("require('@lute/process') require('./pears/native')");
+    let dir = shop("local _ = require('@rust/std').process require('./pears/native')");
     native_module(&dir.path().join("shop/pears"));
-    let list = r#"{ "allow": ["pears", "@lute/process", "@lute/time"] }"#;
+    let list = r#"{ "allow": ["pears", "@rust/std/process", "@rust/std/cmp"] }"#;
     write(dir.path(), "shop/neoc.json", list);
     let shown = run(dir.path(), &["o\n", "n\n"]);
-    // The one question for names with an `@` leaves it out, and it has none for `@lute/time`, which needs no permission.
-    assert!(shown.contains("Allow @lute/process? [n]o"), "{shown}");
+    // The one question for names with an `@` leaves it out, and it has none for `@rust/std/cmp`, which needs no permission.
+    assert!(shown.contains("Allow @rust/std/process? [n]o"), "{shown}");
     assert!(!shown.contains("asks for:"), "{shown}");
     assert!(shown.contains("  from pears/native.luau\r\n"), "{shown}");
     assert!(shown.contains("Allow pears? [n]o"), "{shown}");
@@ -308,7 +308,7 @@ fn a_no_for_one_source_is_for_the_name() {
 
 #[test]
 fn another_vm_gets_only_the_accepted_source() {
-    let script = load(ONE) + "print(require('@lute/vm').create('./child').found())";
+    let script = load(ONE) + "print(require('./nursery').create_vm('./child').found())";
     let dir = shop_with_packages(&[ONE, OTHER], &script);
     let child = format!(
         "local shown = {{}}
@@ -318,7 +318,8 @@ fn another_vm_gets_only_the_accepted_source() {
         load(OTHER)
     );
     write(dir.path(), "shop/child.luau", &child);
-    let shown = run(dir.path(), &["o\n"]);
+    let command = allow_packages(dir.path(), &["nursery"]);
+    let shown = answer_on(SCREEN, command, dir.path(), &["o\n"]);
     assert_eq!(shown.matches("permission denied").count(), 1, "{shown}");
     assert!(shown.contains(&refusal_of(OTHER)), "{shown}");
 }
@@ -334,7 +335,7 @@ fn a_pipe_in_a_project_gets_no_answer_of_the_project() {
     shell.args(["-c", command, env!("CARGO_BIN_EXE_neoc")]);
     let shown = answer_on(SCREEN, shell, dir.path(), &["o\n"]);
     assert!(
-        shown.contains("Allow @lute/process? [n]o / allow [o]nce > "),
+        shown.contains("Allow @rust/std/process? [n]o / allow [o]nce > "),
         "{shown}"
     );
     assert!(!shown.contains("always"), "{shown}");
@@ -421,7 +422,7 @@ fn answers_that_others_can_change_do_not_count() {
     assert!(shown.contains("warning: "), "{shown}");
     assert!(shown.contains("No earlier answer counts"), "{shown}");
     assert!(
-        shown.contains("Allow @lute/process? [n]o / allow [o]nce > "),
+        shown.contains("Allow @rust/std/process? [n]o / allow [o]nce > "),
         "{shown}"
     );
     // To forget them still works.
@@ -462,11 +463,12 @@ fn an_answer_that_cannot_be_kept_counts_for_the_run() {
 fn a_kept_answer_counts_in_another_vm() {
     let dir = shop(PROCESS);
     run(dir.path(), &["a\n"]);
-    let child = "require('@lute/process') return { found = function() return 'there' end }";
+    let child = "local _ = require('@rust/std').process return { found = function() return 'there' end }";
     write(dir.path(), "shop/child.luau", child);
-    let script = "print(require('@lute/vm').create('./child').found())";
+    let script = "print(require('./nursery').create_vm('./child').found())";
     write(dir.path(), "shop/main.luau", script);
-    assert_eq!(run_without_terminal(dir.path(), &["main.luau"]), "there\n");
+    let output = allow_packages(dir.path(), &["nursery"]).output().unwrap();
+    assert_eq!(output.stdout, b"there\n", "{output:?}");
 }
 
 /// What a pipe gives is another script each time.
@@ -479,7 +481,7 @@ fn always_is_not_offered_for_a_pipe() {
     shell.args(["-c", command, env!("CARGO_BIN_EXE_neoc")]);
     let shown = answer_on(SCREEN, shell, dir.path(), &["a\n", "o\n"]);
     assert!(
-        shown.contains("Allow @lute/process? [n]o / allow [o]nce > "),
+        shown.contains("Allow @rust/std/process? [n]o / allow [o]nce > "),
         "{shown}"
     );
     assert!(!shown.contains("always"), "{shown}");
@@ -488,36 +490,34 @@ fn always_is_not_offered_for_a_pipe() {
 
 #[test]
 fn each_module_is_asked_for_once_per_run() {
-    let script = "require('@lute/process') require('@lute/system')
-        print(#{ require('@lute/process'), require('@lute/system') })";
+    let script = "local std = require('@rust/std') local _, _ = std.process, std.env
+        print(#{ std.process, std.env })";
     let dir = shop(script);
     let shown = run(dir.path(), &["o\n", "o\n"]);
-    assert!(
-        shown.contains("at ./main.luau:1   require('@lute/process')"),
-        "{shown}"
-    );
+    let line = "at ./main.luau:1   local std = require('@rust/std') local _, _ = std.process, std.env\r\n";
+    assert_eq!(shown.matches(line).count(), 2, "{shown}");
     assert!(shown.ends_with("2\r\n"), "{shown}");
     // The next run knows nothing of that.
     let shown = run(dir.path(), &["n\n"]);
     assert!(
-        shown.contains("permission denied for module `@lute/process`"),
+        shown.contains("permission denied for module `@rust/std/process`"),
         "{shown}"
     );
 }
 
 #[test]
 fn a_no_is_not_asked_about_again() {
-    let dir = shop("for _ = 1, 2 do print(pcall(require, '@lute/process')) end");
+    let dir = shop("for _ = 1, 2 do print(pcall(function() return require('@rust/std').process end)) end");
     let shown = run(dir.path(), &["n\n"]);
     assert_eq!(shown.matches("permission denied").count(), 2, "{shown}");
 }
 
 #[test]
 fn an_answer_typed_before_the_question_does_not_count() {
-    let script = "require('@lute/system')
+    let script = "local _ = require('@rust/std').env
         local start = os.clock()
         while os.clock() - start < 0.3 do end
-        require('@lute/process') print('loaded')";
+        local _ = require('@rust/std').process print('loaded')";
     let dir = shop(script);
     // Another answer, a line without its end, and more than the terminal holds, so that the rest only gets in once neoc
     // has dropped the first part.
@@ -526,7 +526,7 @@ fn an_answer_typed_before_the_question_does_not_count() {
         // Nothing of it is shown behind the question, which could push that off the screen.
         assert!(
             shown.contains(
-                "allow [a]lways > n\r\n./main.luau:4: permission denied for module `@lute/process`"
+                "allow [a]lways > n\r\n./main.luau:4: permission denied for module `@rust/std/process`"
             ),
             "{shown}"
         );
@@ -536,11 +536,11 @@ fn an_answer_typed_before_the_question_does_not_count() {
 #[test]
 fn the_question_shows_the_line_of_a_module_behind_a_link() {
     let dir = shop("require('./pears')");
-    fs::write(dir.path().join("pears.luau"), "return\nrequire('@lute/fs')").unwrap();
+    fs::write(dir.path().join("pears.luau"), "local std = require('@rust/std')\nreturn std.fs").unwrap();
     symlink("../pears.luau", dir.path().join("shop/pears.luau")).unwrap();
     let shown = run(dir.path(), &["n\n"]);
     assert!(
-        shown.contains("at ./pears.luau:2   require('@lute/fs')"),
+        shown.contains("at ./pears.luau:2   return std.fs"),
         "{shown}"
     );
 }
@@ -548,12 +548,13 @@ fn the_question_shows_the_line_of_a_module_behind_a_link() {
 /// The source chooses the name of the script, whose own third line asks for nothing.
 #[test]
 fn a_loaded_source_does_not_pass_for_a_line_of_the_script() {
-    let dir = shop(
-        "local luau = require('@lute/luau')
-        local source = '\\n\\nrequire(\"@lute/process\")'
-        print('a line of the script') luau.load(luau.compile(source), '@./main.luau')()",
+    let (dir, command) = shop_with(
+        &["nursery"],
+        "local neoc = require('./nursery/native').neoc
+        local source = '\\n\\nlocal _ = require(\"@rust/std\").process'
+        print('a line of the script') neoc.load(neoc.compile(source), '@./main.luau')()",
     );
-    let shown = run(dir.path(), &["o\n", "n\n"]);
+    let shown = answer_on(SCREEN, command, dir.path(), &["n\n"]);
     let place = "at ./main.luau:3, or source that a script has loaded under this name";
     assert!(shown.contains(place), "{shown}");
     assert!(!shown.contains("a line of the script')"), "{shown}");
@@ -562,26 +563,27 @@ fn a_loaded_source_does_not_pass_for_a_line_of_the_script() {
 /// A VM remembers the names of 1,000 sources. After that, each name may be one that a script has made up.
 #[test]
 fn after_very_many_loaded_sources_any_place_can_be_one() {
-    let dir = shop(
-        "local luau = require('@lute/luau')
-        for name = 1, 2000 do luau.load(luau.compile(''), `@{name}`) end
-        require('@lute/process')",
+    let (dir, command) = shop_with(
+        &["nursery"],
+        "local neoc = require('./nursery/native').neoc
+        for name = 1, 2000 do neoc.load(neoc.compile(''), `@{name}`) end
+        local _ = require('@rust/std').process",
     );
-    let shown = run(dir.path(), &["o\n", "n\n"]);
+    let shown = answer_on(SCREEN, command, dir.path(), &["n\n"]);
     let place = "at ./main.luau:3, or source that a script has loaded under this name";
     assert!(shown.contains(place), "{shown}");
 }
 
 #[test]
 fn a_question_that_does_not_fit_is_a_no() {
-    let dir = shop("require('@lute/fs')");
+    let dir = shop("local _ = require('@rust/std').fs");
     // All but the first line: where the script asks, what `always` is for, and the last one.
     let shown = run_on((2, 1000), dir.path(), &[]);
     assert!(shown.contains("the terminal is too small"), "{shown}");
-    assert!(!shown.contains("Allow @lute/fs?"), "{shown}");
+    assert!(!shown.contains("Allow @rust/std/fs?"), "{shown}");
     assert!(shown.contains("permission denied"), "{shown}");
     let shown = run_on((3, 1000), dir.path(), &["o\n"]);
-    assert!(shown.contains("Allow @lute/fs?"), "{shown}");
+    assert!(shown.contains("Allow @rust/std/fs?"), "{shown}");
     assert!(!shown.contains("permission denied"), "{shown}");
 }
 
@@ -601,7 +603,7 @@ fn the_question_for_a_native_module_shows_where_it_is_from() {
 /// Not in the home folder, and not in the library.
 #[test]
 fn the_question_for_a_native_module_shows_that_a_strange_folder_is_a_folder() {
-    for folder in ["~", "@lute"] {
+    for folder in ["~", "@rust"] {
         let dir = shop(&format!("require('./{folder}/pears/native')"));
         native_module(&dir.path().join("shop").join(folder).join("pears"));
         let shown = run(dir.path(), &["n\n"]);
@@ -626,40 +628,29 @@ fn native_module(folder: &Path) {
     fs::write(folder.join(neoc_module::files::library()), "").unwrap();
 }
 
-/// The example `ledger` of `neoc-module`, built once.
-fn ledger() -> &'static Path {
-    static LIBRARY: OnceLock<PathBuf> = OnceLock::new();
-    LIBRARY.get_or_init(|| example_library::build("ledger"))
+/// Gives the project these examples of `neoc-module` as packages, and returns the `neoc` that runs `main.luau` and loads them without a question.
+fn allow_packages(dir: &Path, packages: &[&str]) -> Command {
+    for package in packages {
+        example_library::write_package(&dir.join("shop").join(package), package);
+    }
+    neoc(dir, &["--allow", &packages.join(","), "main.luau"])
 }
 
-/// A project that has the example `ledger` as a package, which `neoc --allow ledger` loads without a question.
-fn shop_with_ledger(script: &str) -> (TempDir, Command) {
+fn shop_with(packages: &[&str], script: &str) -> (TempDir, Command) {
     let dir = shop(script);
-    example_library::write_package(
-        &dir.path().join("shop/ledger"),
-        ledger(),
-        include_str!("../../neoc-module/examples/ledger.luau"),
-        include_str!("../../neoc-module/examples/ledger-native.luau"),
-    );
-    let command = neoc(dir.path(), &["--allow", "ledger", "main.luau"]);
+    let command = allow_packages(dir.path(), packages);
     (dir, command)
 }
 
 #[test]
 fn a_question_closes_nothing_that_a_package_has_open() {
-    let dir = shop(
+    let (dir, command) = shop_with(
+        &["sluice"],
         "local gate = require('./sluice').open()
-        require('@lute/process')
+        local _ = require('@rust/std').process
         gate:write('water')
         print('written')",
     );
-    example_library::write_package(
-        &dir.path().join("shop/sluice"),
-        &example_library::build("sluice"),
-        include_str!("../../neoc-module/examples/sluice.luau"),
-        include_str!("../../neoc-module/examples/sluice-native.luau"),
-    );
-    let command = neoc(dir.path(), &["--allow", "sluice", "main.luau"]);
     let shown = answer_on(SCREEN, command, dir.path(), &["o\n"]);
     assert!(shown.contains("A script wants"), "{shown}");
     assert!(shown.ends_with("written\r\n"), "{shown}");
@@ -667,12 +658,12 @@ fn a_question_closes_nothing_that_a_package_has_open() {
 
 #[test]
 fn nobody_is_asked_while_a_package_reads() {
-    let (dir, command) = shop_with_ledger(
-        "local task = require('@lute/task')
-        local ledger = require('./ledger')
+    let (dir, command) = shop_with(
+        &["ledger", "nursery"],
+        "local ledger = require('./ledger')
         -- It counts at once, before a thread reads.
-        task.spawn(function() print(`got {ledger.read_input()}`) end)
-        require('@lute/process')",
+        require('./nursery').spawn(function() print(`got {ledger.read_input()}`) end)
+        local _ = require('@rust/std').process",
     );
     let mut has_typed = false;
     let shown = talk(command, dir.path(), SCREEN, |shown, controller| {
@@ -692,12 +683,13 @@ fn nobody_is_asked_while_a_package_reads() {
 
 #[test]
 fn a_question_is_asked_once_a_package_has_read() {
-    let (dir, command) = shop_with_ledger(
+    let (dir, command) = shop_with(
+        &["ledger"],
         "local ledger = require('./ledger')
         print('type')
         ledger.flush_output()
         print(`got {ledger.read_input()}`)
-        require('@lute/process')
+        local _ = require('@rust/std').process
         print('loaded')",
     );
     let mut typed = 0;
@@ -718,11 +710,12 @@ fn a_question_is_asked_once_a_package_has_read() {
 
 #[test]
 fn what_a_library_has_on_the_way_comes_before_a_question() {
-    let (dir, command) = shop_with_ledger(
+    let (dir, command) = shop_with(
+        &["ledger"],
         "local ledger = require('./ledger')
         ledger.hold(60000)
         ledger.queue('queued by the library')
-        require('@lute/process')",
+        local _ = require('@rust/std').process",
     );
     let shown = answer_on(SCREEN, command, dir.path(), &["n\n"]);
     let queued = shown.find("queued by the library").expect(&shown);
@@ -736,11 +729,12 @@ const SHARED_INPUT: &str =
 /// The program has ended, and what it has left behind still has the terminal.
 #[test]
 fn nobody_is_asked_once_a_package_has_started_a_program() {
-    let (dir, command) = shop_with_ledger(
+    let (dir, command) = shop_with(
+        &["ledger"],
         "local ledger = require('./ledger')
         -- Without the descriptor 3, a shell gives what runs behind it no input. It ends by itself, or the test would not.
         ledger.start('exec 3<&0; sleep 5 <&3 >/dev/null 2>&1 &')
-        require('@lute/process')",
+        local _ = require('@rust/std').process",
     );
     let shown = answer_on(SCREEN, command, dir.path(), &[]);
     assert!(!shown.contains("A script wants"), "{shown}");
@@ -750,13 +744,14 @@ fn nobody_is_asked_once_a_package_has_started_a_program() {
 
 #[test]
 fn a_package_that_has_shared_the_input_still_reads_it_and_nobody_is_asked() {
-    let (dir, command) = shop_with_ledger(
+    let (dir, command) = shop_with(
+        &["ledger"],
         "local ledger = require('./ledger')
         ledger.share_input()
         print('type')
         ledger.flush_output()
         print(`got {ledger.read_input()}`)
-        require('@lute/process')",
+        local _ = require('@rust/std').process",
     );
     let mut has_typed = false;
     let shown = talk(command, dir.path(), SCREEN, |shown, controller| {
@@ -777,9 +772,10 @@ fn a_package_that_has_shared_the_input_still_reads_it_and_nobody_is_asked() {
 /// What it may still write could change what the question seems to say.
 #[test]
 fn nobody_is_asked_while_a_library_does_not_write_out() {
-    let (dir, command) = shop_with_ledger(
+    let (dir, command) = shop_with(
+        &["ledger"],
         "require('./ledger').hang()
-        require('@lute/process')",
+        local _ = require('@rust/std').process",
     );
     let shown = answer_on(SCREEN, command, dir.path(), &[]);
     assert!(!shown.contains("A script wants"), "{shown}");
@@ -790,7 +786,7 @@ fn nobody_is_asked_while_a_library_does_not_write_out() {
 
 #[test]
 fn nobody_is_asked_if_the_output_could_come_later() {
-    let dir = shop("print('loaded') require('@lute/process')");
+    let dir = shop("print('loaded') local _ = require('@rust/std').process");
     let neoc = env!("CARGO_BIN_EXE_neoc");
     for (redirection, asks) in [("| cat", false), ("> log", true), ("> /dev/null", true)] {
         let mut shell = Command::new("sh");
@@ -807,7 +803,7 @@ fn nobody_is_asked_if_the_output_could_come_later() {
 
 #[test]
 fn an_invalid_answer_repeats_the_whole_question() {
-    let dir = shop("require('@lute/process') print('loaded')");
+    let dir = shop(PROCESS);
     let shown = run(dir.path(), &["yes\n", "o\n"]);
     assert_eq!(
         shown.matches("A script wants to load").count(),
@@ -819,7 +815,7 @@ fn an_invalid_answer_repeats_the_whole_question() {
 
 #[test]
 fn nobody_is_asked_at_another_terminal() {
-    let dir = shop("require('@lute/process')");
+    let dir = shop("local _ = require('@rust/std').process");
     let (mut other, path) = open_terminal();
     let mut shell = Command::new("sh");
     shell.args([
@@ -844,7 +840,7 @@ fn nobody_is_asked_at_another_terminal() {
 
 #[test]
 fn nobody_is_asked_at_a_terminal_with_unusual_settings() {
-    let dir = shop("require('@lute/fs')");
+    let dir = shop("local _ = require('@rust/std').fs");
     for setting in [
         "-icanon",
         "-echo",
@@ -871,7 +867,7 @@ fn nobody_is_asked_at_a_terminal_with_unusual_settings() {
 
 #[test]
 fn what_was_typed_for_another_program_stays() {
-    let dir = shop("require('@lute/fs')");
+    let dir = shop("local _ = require('@rust/std').fs");
     let mut shell = Command::new("sh");
     // Each `dd` reads one key. After the first, the second one is there too.
     let command = "stty -icanon && echo ready && dd bs=1 count=1
@@ -893,7 +889,7 @@ fn what_was_typed_for_another_program_stays() {
 #[cfg(target_os = "linux")]
 #[test]
 fn nobody_is_asked_in_capital_letters() {
-    let dir = shop("require('@lute/fs')");
+    let dir = shop("local _ = require('@rust/std').fs");
     let mut shell = Command::new("sh");
     shell.args([
         "-c",
@@ -908,57 +904,36 @@ fn nobody_is_asked_in_capital_letters() {
 /// It could print something over the question.
 #[test]
 fn nobody_is_asked_once_there_is_another_vm() {
-    let script = "require('@lute/system')
-        require('@lute/vm').create('./pears')
-        print(pcall(require, '@lute/system'))
-        require('@lute/process')";
-    let dir = shop(script);
+    let (dir, command) = shop_with(
+        &["nursery"],
+        "local std = require('@rust/std') local _ = std.env
+        require('./nursery').create_vm('./pears')
+        print(pcall(function() return std.env end))
+        local _ = std.process",
+    );
     // This one is not asked about either.
-    let pears = "return { refused = pcall(require, '@lute/fs'), found = require('@lute/system') }";
+    let pears = "local std = require('@rust/std')
+        return { refused = pcall(function() return std.fs end), found = std.env }";
     fs::write(dir.path().join("shop/pears.luau"), pears).unwrap();
-    let shown = run(dir.path(), &["o\n"]);
+    let shown = answer_on(SCREEN, command, dir.path(), &["o\n"]);
     assert!(shown.contains("true"), "{shown}");
     assert!(
-        shown.contains("main.luau:4: permission denied for module `@lute/process`"),
+        shown.contains("main.luau:4: permission denied for module `@rust/std/process`"),
         "{shown}"
     );
 }
 
-/// Its read would get the answer.
+/// There was a question before it started. What is typed after that is for what the program has left behind.
 #[test]
-fn nobody_is_asked_while_the_script_reads() {
-    let dir = shop(
-        "local io, task = require('@lute/io'), require('@lute/task')
-        task.spawn(function() print('got', io.read()) end)
-        task.wait(0.1)
-        require('@lute/process')",
+fn a_program_gets_what_is_typed_once_a_package_has_started_it() {
+    let (dir, command) = shop_with(
+        &["ledger"],
+        "local std = require('@rust/std') local _ = std.env
+        require('./ledger').start('exec 3<&0; (read answer; echo got $answer) <&3 &')
+        print(pcall(function() return std.fs end))",
     );
-    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
-    neoc.args(["--allow", "@lute/io", "main.luau"]);
-    let mut has_typed = false;
-    let shown = talk(neoc, dir.path(), SCREEN, |shown, controller| {
-        let is_denied = String::from_utf8_lossy(shown).contains("permission denied");
-        if is_denied && !has_typed {
-            controller.write_all(b"pears\n").unwrap();
-            has_typed = true;
-        }
-    });
-    assert!(!shown.contains("A script wants"), "{shown}");
-    assert!(shown.contains("got\tpears"), "{shown}");
-}
-
-/// Also a program that it has started could get it, and those that go on after the end of that one.
-#[test]
-fn nobody_is_asked_once_a_program_can_read() {
-    let dir = shop(
-        "require('@lute/system')
-        require('@lute/process').system('exec 3<&0; (read answer; echo got $answer) <&3 &', { stdio = 'inherit' })
-        print(pcall(require, '@lute/fs'))",
-    );
-    let mut neoc = Command::new(env!("CARGO_BIN_EXE_neoc"));
-    neoc.args(["--allow", "@lute/process", "main.luau"]);
     let mut typed = 0;
-    let shown = talk(neoc, dir.path(), SCREEN, |shown, controller| {
+    let shown = talk(command, dir.path(), SCREEN, |shown, controller| {
         let shown = String::from_utf8_lossy(shown);
         let signs = ["[a]lways > ", "permission denied"];
         if signs.get(typed).is_some_and(|sign| shown.contains(sign)) {
@@ -967,38 +942,6 @@ fn nobody_is_asked_once_a_program_can_read() {
         }
     });
     assert_eq!(shown.matches("A script wants").count(), 1, "{shown}");
-    assert!(shown.contains("wants to load @lute/system"), "{shown}");
+    assert!(shown.contains("wants to load @rust/std/env"), "{shown}");
     assert!(shown.contains("got o"), "{shown}");
-}
-
-#[test]
-fn a_terminal_that_shows_nothing_holds_up_only_who_writes() {
-    let dir = shop(
-        "local io, task = require('@lute/io'), require('@lute/task')
-        task.spawn(io.write, string.rep('hello world\\n', 90000))
-        error('told', 0)",
-    );
-    let (mut controller, path) = open_terminal();
-    let terminal = File::options()
-        .write(true)
-        .custom_flags(OFlags::NOCTTY.bits().cast_signed())
-        .open(path.to_str().unwrap())
-        .unwrap();
-    let mut neoc = neoc(dir.path(), &["-A", "main.luau"]);
-    let neoc = neoc.stdout(terminal).stderr(Stdio::piped());
-    let mut child = neoc.spawn().unwrap();
-    // It holds the terminal open.
-    neoc.stdout(Stdio::null());
-    let mut told = [0; 4];
-    let errors = child.stderr.as_mut().unwrap();
-    errors.read_exact(&mut told).unwrap();
-    assert_eq!(&told, b"told");
-    let mut shown = 0;
-    let mut part = [0; 1 << 16];
-    while let Ok(size @ 1..) = controller.read(&mut part) {
-        shown += size;
-    }
-    // With a carriage return in each line.
-    assert_eq!(shown, 90_000 * 13);
-    child.wait().unwrap();
 }
