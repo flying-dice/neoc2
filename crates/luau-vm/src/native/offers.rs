@@ -42,6 +42,7 @@ impl NativeOffer {
     /// Ends the process with [`end_program`]. A host that has something of its own to do first uses [`Self::exit`].
     pub const EXIT: Self = Self::exit(|_| {});
     pub const READ_INPUT: Self = Self::new(NeocFunction::ReadInput, program::READ_INPUT);
+    pub const SHARE_INPUT: Self = Self::new(NeocFunction::ShareInput, program::SHARE_INPUT);
 
     /// As [`Self::EXIT`], for a host that has something of its own to do first: `before` gets the status that the script gives. It
     /// cannot capture anything, and any VM can call it on its thread. If it returns, [`end_program`] ends the process.
@@ -83,6 +84,7 @@ impl NativeOffer {
         Self::FLUSH_OUTPUT,
         Self::EXIT,
         Self::READ_INPUT,
+        Self::SHARE_INPUT,
     ];
 
     /// The [names](neoc_module::needs) of what a VM with these offers has for native modules.

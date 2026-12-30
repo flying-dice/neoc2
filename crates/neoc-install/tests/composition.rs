@@ -232,7 +232,7 @@ fn release_ledger_and_journal(github: &GitHub) {
             include_str!("../../neoc-module/examples/ledger-native.luau"),
         ),
     ];
-    let needs = r#"needs = { "exit", "flush_output", "read_input" }"#;
+    let needs = r#"needs = { "exit", "flush_output", "read_input", "share_input" }"#;
     let library = example_library("ledger");
     for name in ["ledger", "journal"] {
         release_library(github, &repository(name), &files, library.clone(), needs);
@@ -721,6 +721,7 @@ local journal = require("journal")
 print("first")
 ledger.say("second")
 print("third")
+ledger.share_input()
 assert(ledger.read_input() == nil, "there is no input")
 journal.hold(60000)
 journal.queue("fourth")
@@ -730,8 +731,7 @@ print("never")
 
 #[test]
 fn installed_packages_share_the_program_only_with_a_host_that_offers_it() {
-    const REFUSAL: &str =
-        "it needs what is not offered by this program: `exit`, `flush_output`, `read_input`";
+    const REFUSAL: &str = "it needs what is not offered by this program: `exit`, `flush_output`, `read_input`, `share_input`";
     let published = Published::new();
     release_ledger_and_journal(&published.github);
     let project = project();

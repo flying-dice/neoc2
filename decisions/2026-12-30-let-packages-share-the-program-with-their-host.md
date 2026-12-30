@@ -53,3 +53,4 @@ Nothing that exists changes:
 - If the coroutine of a `read_input` is closed, the read goes on, and what it gets is lost, as for `@neoc/stdio`.
 - **What stays open:** the lock only knows of who reads through `neoc`. A library that reads stdin by itself, or a program that a library starts with the same stdin, can get the answer to a question.
   The permission for a native module already lets it do what a program can, so this is about mistakes, and not about a library that means harm.
+  A package can now [say that another program gets its input](2026-12-30-let-packages-give-their-input-away.md).

@@ -352,7 +352,7 @@ The Luau files of the package then have `native.spawn` and `native.wait`. The li
 
 ### Share the program with the host
 
-A library runs inside of the program that runs the script. Three functions of `neoc` help a package not to get in its way:
+A library runs inside of the program that runs the script. Four functions of `neoc` help a package not to get in its way:
 
 ```rust
 use neoc_module::{Module, NeocFunction};
@@ -360,12 +360,14 @@ use neoc_module::{Module, NeocFunction};
 let neoc = Module::new()
     .from_neoc(NeocFunction::FlushOutput)
     .from_neoc(NeocFunction::Exit)
-    .from_neoc(NeocFunction::ReadInput);
+    .from_neoc(NeocFunction::ReadInput)
+    .from_neoc(NeocFunction::ShareInput);
 ```
 
 - **Call `flush_output()` before your library writes to stdout.** What `print` wrote waits in a buffer, so your text can come out first. This does not flush your library's own buffer: Rust in your library has one of its own, so call `flush()` there.
 - **End the program with `exit(status)`,** and not from the library. `_exit` loses what the script printed. `std::process::exit` and C's `exit` write that out, but lose what other libraries still have on the way, and clean up what other VMs may still use on their threads.
 - **Read stdin with `read_input()`.** It gives up to 64 KiB, which need not be a whole line, and `nil` at the end. The other coroutines go on, and `neoc` does not ask its permission question while it reads, so the answer and your input cannot get mixed up.
+- **Call `share_input()` before your library starts a program that gets its stdin.** It waits for a question that `neoc` is asking, and reads nothing. From then on `neoc` asks nothing for the rest of the run, so that program cannot get an answer. Nothing takes this back, also if the program does not start, or has ended: what it has started can still read. `read_input` goes on as before.
 
 A library with output of its own on the way, such as in a queue for a thread that writes it, would lose it when the program ends. Add a flush hook:
 
@@ -384,11 +386,11 @@ neoc_module::export!(Module::new, flush: flush);
 
 - `neoc` calls it before the program ends, also after an error of the script, and before it asks something at the terminal. It waits for 2 seconds at most, and asks nothing if you are not done.
 - It runs on any thread, several times, and also while other calls into your library run. Return within the limit.
-- [This example](../crates/neoc-module/examples/ledger.rs) has a queue, and [its Luau file](../crates/neoc-module/examples/ledger.luau) calls `flush_output` before it writes.
+- [This example](../crates/neoc-module/examples/ledger.rs) has a queue, and [its Luau file](../crates/neoc-module/examples/ledger.luau) calls `flush_output` before it writes, and `share_input` before it starts a program.
 - An older `neoc` loads a library with a hook and does not call it.
 - What ends the program from outside, such as a signal or a reader of stdout that is gone, calls no hook.
 
-`neoc` only knows of who reads through it. **A library that reads stdin by itself, or a program that your library starts with the same stdin, can still get the answer to a question of `neoc`,** or take what another part of the script waits for.
+`neoc` only knows of who reads through it, or says so. **A library that reads stdin by itself, or that starts a program with the same stdin without `share_input()`, can still get the answer to a question of `neoc`.** Either can also take what another part of the script waits for, with or without `share_input()`.
 
 #### Without these functions
 

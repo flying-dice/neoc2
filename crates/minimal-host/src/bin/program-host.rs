@@ -7,5 +7,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         NativeOffer::FLUSH_OUTPUT,
         NativeOffer::EXIT,
         NativeOffer::READ_INPUT,
+        NativeOffer::SHARE_INPUT,
     ])
 }

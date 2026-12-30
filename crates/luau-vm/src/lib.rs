@@ -82,8 +82,8 @@ pub use neoc_module::{
 pub use object::{Object, ObjectType};
 pub use permissions::{Everything, Permissions};
 pub use program::{
-    FLUSH_LIMIT, Input, end_program, flush_library_at_the_end, flush_native_libraries, lock_input,
-    read_input, reserve_input,
+    FLUSH_LIMIT, Input, end_program, flush_library_at_the_end, flush_native_libraries,
+    has_shared_input, lock_input, read_input, reserve_input, share_input,
 };
 pub use requests::request_functions;
 pub use require::{Files, Module, NativeLibrary, Refused};
