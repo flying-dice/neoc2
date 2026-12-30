@@ -51,8 +51,8 @@ use crate::{
 /// # assert!(!neoc_module_v2().is_null());
 /// ```
 ///
-/// A function that takes an `Object<T>` cannot also have an `Option`, a `Vec<&str>` or a `Vec<&[u8]>`. The library checks
-/// these after `neoc` has given the object away, so a wrong value would destroy it:
+/// A function that takes an `Object<T>` cannot also have an `Option`, a `Vec<&str>`, a `Vec<&[u8]>` or an [`Exact`](crate::Exact), but it can have an
+/// `Option` of a 64-bit integer, which `neoc` checks. The library checks the others after `neoc` has given the object away, so a wrong value would destroy it:
 ///
 /// ```compile_fail
 /// use neoc_module::{Module, Object, ScriptObject};
@@ -233,8 +233,8 @@ impl<T: ScriptObject> Methods<T> {
     /// What it returns cannot borrow from the entry, so a text is a `String`, as above. It can also return a `Result`: a script gets an
     /// `Err` as an error at the `for`, as from a function.
     ///
-    /// Luau ends a loop at `nil`, so no entry can be one. A function that returns an `Option`, [`Data`](crate::Data) or `()` does
-    /// not compile:
+    /// Luau ends a loop at `nil`, so no entry can be one. An entry is also one value. A function that returns an `Option`,
+    /// [`Data`](crate::Data), `()` or a tuple does not compile:
     ///
     /// ```compile_fail
     /// # use neoc_module::{Methods, ScriptObject};
@@ -290,6 +290,24 @@ impl<T: ScriptObject> Methods<T> {
     /// # neoc_module::Module::new().function("open", || neoc_module::Object::new(Basket(Vec::new()))).into_libraries();
     /// ```
     ///
+    /// ```compile_fail
+    /// # use neoc_module::{Methods, ScriptObject};
+    /// # struct Basket(Vec<String>);
+    /// # impl<'a> IntoIterator for &'a Basket {
+    /// #     type Item = &'a String;
+    /// #     type IntoIter = std::slice::Iter<'a, String>;
+    /// #     fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+    /// # }
+    /// impl ScriptObject for Basket {
+    ///     const NAME: &'static str = "Basket";
+    ///
+    ///     fn methods(methods: Methods<Self>) -> Methods<Self> {
+    ///         methods.iterable(|name: &String| (name.clone(), 1.0))
+    ///     }
+    /// }
+    /// # neoc_module::Module::new().function("open", || neoc_module::Object::new(Basket(Vec::new()))).into_libraries();
+    /// ```
+    ///
     /// # Panics
     /// The module that has this type panics when it is made if this is there twice.
     pub fn iterable<F, R>(mut self, give: F) -> Self
@@ -300,8 +318,8 @@ impl<T: ScriptObject> Methods<T> {
     {
         const {
             assert!(
-                !matches!(R::KIND, kind::NOTHING | kind::DATA | kind::OPTIONAL_OBJECT),
-                "an entry of a loop cannot be `nil`, where Luau would end it: not an `Option`, `Data` or `()`"
+                kind::can_be_entry(R::KIND),
+                "an entry of a loop is one value that cannot be `nil`, where Luau would end it: not an `Option`, `Data`, `()` or a tuple"
             );
         }
         forget_function(give);

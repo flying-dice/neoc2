@@ -37,6 +37,11 @@ crate-type = ["cdylib"]
 name = "oven"
 crate-type = ["cdylib"]
 
+# Its `async fn`s use state of their thread, so their futures are not `Send`.
+[[example]]
+name = "hive"
+crate-type = ["cdylib"]
+
 # It gets tasks, VMs and Luau from neoc.
 [[example]]
 name = "nursery"

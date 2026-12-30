@@ -28,6 +28,9 @@ Feature: Use a native module
       fn sell(count: u32) -> Result<u32, SoldOut>       // of 3 pears
       fn list(options: Data) -> Data                    // the name and size of each pear, from the size `smallest` on
       fn size_of(name: &str) -> Option<f64>
+      fn split(text: &str) -> (&str, &str)              // the first word, and what follows it
+      fn find(name: &str) -> Option<(f64, u32)>         // the size and the place of a pear
+      fn weigh(count: Option<u64>) -> Option<u64>       // of 150 grams each
       fn visit() -> u32                                 // how often it was called
       fn broken()                                       // panics with "a bug"
       mod numbers {
@@ -63,6 +66,16 @@ Feature: Use a native module
       | pears.size_of("Williams")         | 5                    |
       | pears.size_of("Beth")             | nil                  |
       | select(2, pcall(pears.sell, 4)).code | sold_out          |
+      | table.concat({ pears.split("green pears") }, "+") | green+pears |
+      | select("#", pears.split("pears")) | 2                    |
+      | table.concat({ pears.find("Williams") }, "+") | 5+2      |
+      | select("#", pears.find("Beth"))   | 1                    |
+      | pears.find("Beth")                | nil                  |
+      | pears.weigh(3)                    | 450                  |
+      | typeof(pears.weigh(3))            | u64                  |
+      | pears.weigh(pears.weigh(1))       | 22500                |
+      | pears.weigh()                     | nil                  |
+      | pears.weigh(nil)                  | nil                  |
 
   Scenario Outline: A mistake is an error in the script
     Given a file `main.luau` containing:
@@ -82,6 +95,10 @@ Feature: Use a native module
       | pears.sell(4)                | main.luau:2: there are no pears                                                    |
       | pears.broken()               | main.luau:2: broken: a bug                                                         |
       | pears.count = nil            | attempt to modify a readonly table                                                 |
+      | pears.split()                | main.luau:2: missing argument #1 to 'split'                                        |
+      | pears.split({})              | main.luau:2: invalid argument #1 to 'split' (string expected, got table)           |
+      | pears.weigh("3")             | main.luau:2: invalid argument #1 to 'weigh' (u64 expected, got string)             |
+      | pears.weigh(-1)              | main.luau:2: invalid argument #1 to 'weigh' (whole number from 0 to 18446744073709551615 expected) |
 
   Scenario Outline: A library that cannot be used says why
     Given a file `main.luau` containing:
@@ -740,6 +757,204 @@ Feature: Use a native module
       When I run `neoc --allow oven main.luau`
       Then stdout is "1"
       And it exits with status 0
+
+  Rule: A module can keep futures on the thread of their script
+
+    The future of an `async fn` that uses state of its thread, such as a `thread_local!`, is not `Send`: it cannot go to a runtime of the library. So a call
+    is an object that keeps the future, and only the thread of the script polls it. A function that can take long waits until the future wants that, and a Luau file
+    of the package joins the two in a coroutine of its own. A future that nobody polls stands still, so that one cancels the call once the script has closed its coroutine.
+
+    Background:
+      Given the folder `hive` has the example `hive` as a package, with this in it:
+        """
+        -- init.luau, which polls and waits
+        function open(name): Hive
+        function Hive:gather(ticks): string                      // a tick takes 10 ms
+        function Hive:close()
+
+        -- native, the library
+        fn open(name: &str) -> Result<Opening, Error>
+        fn wait(ticket: &str) -> bool                            // can take long
+        spawn, defer                                             // of neoc
+        fn opened() -> u32                                       // how many hives, and how many are closed again
+        fn closed() -> u32
+        fn unfinished() -> u32                                   // how many calls were dropped before they had a result
+        impl Hive {
+            fn gather(&self, ticks: u32) -> Result<Gathering, Error>
+            fn close(self) -> Result<Closing, Error>
+        }
+        impl Opening, Gathering and Closing {
+            fn ticket(&self) -> &str
+            fn poll(&mut self)                                   // the hive, the text or whether it is done, if it is there now
+            fn cancel(self)
+        }
+        """
+
+    Scenario: A script opens a hive, gathers and closes it, while others have their turn
+      Given a file `main.luau` containing:
+        """
+        local task = require("@lute/task")
+        local hives = require("./hive")
+        local native = require("./hive/native")
+        task.spawn(function()
+          local hive = hives.open("clover")
+          print(hive:gather(20))
+          print(hive:gather(1))
+          hive:close()
+          print(native.opened(), native.closed(), native.unfinished())
+          print(select(2, pcall(hive.gather, hive, 1)))
+        end)
+        print("meanwhile")
+        """
+      When I run `neoc --allow hive main.luau`
+      Then it prints a line containing "meanwhile"
+      And it prints a line containing "clover load 1 in hive 1"
+      And it prints a line containing "clover load 2 in hive 1"
+      And it prints a line containing "1	1	0"
+      And it prints a line containing "the Hive is gone, 'close' took it"
+      And it exits with status 0
+
+    Scenario: A canceled opening leaves no hive behind
+      Given a file `main.luau` containing:
+        """
+        local native = require("./hive/native")
+        local opening = native.open("clover")
+        print(opening:poll(), native.opened(), native.closed())
+        opening:cancel()
+        print(native.closed(), native.unfinished())
+        """
+      When I run `neoc --allow hive main.luau`
+      Then stdout is:
+        """
+        nil	1	0
+        1	1
+        """
+
+    Scenario: To close a coroutine cancels the call that it waits for, and the hive goes on
+      Given a file `main.luau` containing:
+        """
+        local task = require("@lute/task")
+        local hives = require("./hive")
+        local native = require("./hive/native")
+        local hive = hives.open("clover")
+        local gathering = task.spawn(function()
+          hive:gather(100000)
+          print("not here")
+        end)
+        coroutine.close(gathering)
+        while native.unfinished() == 0 do task.wait(0.01) end
+        print(hive:gather(1))
+        print(native.closed(), native.unfinished())
+        """
+      When I run `neoc --allow hive main.luau`
+      Then stdout is:
+        """
+        clover load 1 in hive 1
+        0	1
+        """
+      And it exits with status 0
+      And it finishes within 5000 ms
+
+    Scenario: Whoever resumes a coroutine early cannot give it or its next call a wrong result
+      Given a file `main.luau` containing:
+        """
+        local task = require("@lute/task")
+        local hives = require("./hive")
+        local hive = hives.open("clover")
+        local has_gathered, waited = false, 0
+        local gathering = task.spawn(function()
+          print(hive:gather(5))
+          has_gathered = true
+          waited = task.wait(0.05)
+        end)
+        while not has_gathered do
+          coroutine.resume(gathering, "early")
+          task.wait()
+        end
+        while waited == 0 do task.wait(0.001) end
+        print(waited >= 0.05)
+        """
+      When I run `neoc --allow hive main.luau`
+      Then stdout is:
+        """
+        clover load 1 in hive 1
+        true
+        """
+
+    Scenario: Where a script cannot wait, no call is started
+      Given a file `main.luau` containing:
+        """
+        local hives = require("./hive")
+        local native = require("./hive/native")
+        local ok, problem = pcall(table.sort, { 2, 1 }, function() hives.open("clover") return false end)
+        print(ok, string.match(problem, "attempt to yield"), native.opened(), native.unfinished())
+        """
+      When I run `neoc --allow hive main.luau`
+      Then stdout is "false	attempt to yield	0	0"
+
+    Scenario: Each VM has its own hive 1
+      Given a file `apiary.luau` containing:
+        """
+        local hives = require("./hive")
+        local hive
+        return {
+          open = function() hive = hives.open("heather") end,
+          gather = function() return hive:gather(1) end,
+          close = function() hive:close() end,
+          take = function(other) end,
+        }
+        """
+      And a file `main.luau` containing:
+        """
+        local apiary = require("@lute/vm").create("./apiary")
+        local hive = require("./hive").open("clover")
+        apiary.open()
+        print(hive:gather(1))
+        print(apiary.gather())
+        print((pcall(apiary.take, hive)), (pcall(apiary.take, hive.native)))
+        apiary.close()
+        print(hive:gather(1))
+        """
+      When I run `neoc --allow hive main.luau`
+      Then stdout is:
+        """
+        clover load 1 in hive 1
+        heather load 1 in hive 1
+        false	false
+        clover load 2 in hive 1
+        """
+
+    Scenario: The end of a VM closes its hive and drops its calls
+      Given a file `apiary.luau` containing:
+        """
+        local hives = require("./hive")
+        local hive, gathering
+        return {
+          use = function()
+            hive = hives.open("heather")
+            gathering = hive.native:gather(100000)
+            gathering:poll()
+          end,
+        }
+        """
+      And a file `main.luau` containing:
+        """
+        local task = require("@lute/task")
+        local vm = require("@lute/vm")
+        local native = require("./hive/native")
+        do vm.create("./apiary").use() end
+        for _ = 1, 1000 do
+          if native.closed() > 0 then break end
+          for _ = 1, 1000 do table.create(100) end
+          task.wait(0.01)
+        end
+        print(native.closed(), native.unfinished())
+        local opening = native.open("clover")
+        opening:poll()
+        """
+      When I run `neoc --allow hive main.luau`
+      Then stdout is "1	1"
+      And it finishes within 5000 ms
 
   Rule: A module can bring functions of neoc to its package
 

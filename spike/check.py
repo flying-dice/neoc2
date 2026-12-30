@@ -78,7 +78,11 @@ def check(root, mirror, packages):
                   'assert(longer and longer:as_secs_f64() == 2.5)',
                   'assert(duration:checked_sub(longer) == nil)',
                   'assert(duration:as_secs_f64() == 1.25)',
-                  'assert(s.cmp.max("a","z") == "z" and s.cmp.min("a","z") == "a")']
+                  'assert(s.cmp.max("a","z") == "z" and s.cmp.min("a","z") == "a")',
+                  'for _, compare in {s.cmp.max, s.cmp.min} do',
+                  '    local ok, message = pcall(compare, 10, 9)',
+                  '    assert(not ok and string.find(message, "string expected, got number", 1, true))',
+                  'end']
     if "lute" in packages:
         tests += ['local fs = require("@lute/fs")',
                   'assert(fs.exists("main.luau") and not fs.exists("missing"))',

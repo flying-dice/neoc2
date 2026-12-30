@@ -2,9 +2,9 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
-use super::{Either, Function, into_data};
+use super::{Either, Exact, Function, Inner, give_text, into_data, together};
 use crate::{
-    Data, Module, ScriptObject,
+    Data, ErrorCode, Module, Object, ScriptObject,
     data::KeptData,
     interface::{self, List, Payload, Returned, kind},
 };
@@ -130,6 +130,46 @@ fn what_a_script_leaves_out_is_none() {
     assert_eq!(
         call(show(), &[Data::Nothing, Data::Nothing, list(&[])]),
         wrong(3, "string expected, got table")
+    );
+}
+
+#[test]
+fn an_exact_argument_takes_no_number_for_a_text_and_no_text_for_a_number() {
+    let parameters = of(|_: Exact<&str>, _: Exact<u8>| 1.0).into_library();
+    // SAFETY: the module is there forever.
+    let parameters = unsafe { parameters.functions.items()[0].parameters.items() };
+    assert_eq!(parameters, [kind::DATA, kind::DATA]);
+
+    let show = || of(|text: Exact<&str>, number: Exact<u8>| format!("{} {}", text.0, number.0));
+    assert_eq!(call(show(), &["1".into(), 1.0.into()]), Ok("1 1".into()));
+    assert_eq!(
+        call(show(), &[1.0.into(), 1.0.into()]),
+        wrong(1, "string expected, got number")
+    );
+    assert_eq!(
+        call(show(), &["a".into(), "1".into()]),
+        wrong(2, "number expected, got string")
+    );
+    assert_eq!(
+        call(show(), &["a".into(), 256.0.into()]),
+        wrong(2, "whole number from 0 to 255 expected")
+    );
+    assert_eq!(call(show(), &[]), wrong(1, "string expected, got nil"));
+}
+
+#[test]
+fn exact_arguments_in_an_either() {
+    let choose = || {
+        of(Either(
+            |number: Exact<f64>| number.0,
+            |text: Exact<&str>| text.0.to_owned(),
+        ))
+    };
+    assert_eq!(call(choose(), &[2.0.into()]), Ok(2.0.into()));
+    assert_eq!(call(choose(), &["2".into()]), Ok("2".into()));
+    assert_eq!(
+        call(choose(), &[true.into()]),
+        wrong(1, "number expected, got boolean")
     );
 }
 
@@ -443,4 +483,294 @@ fn a_refused_argument_leaves_an_object_that_is_to_change_alone() {
     assert_eq!(DROPPED.load(SeqCst), 0);
     // SAFETY: made with a `Box` above, and no call uses it any more.
     drop(unsafe { Box::from_raw(basket) });
+}
+
+struct SoldOut;
+
+impl std::fmt::Display for SoldOut {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("there are no pears")
+    }
+}
+
+impl ErrorCode for SoldOut {
+    fn code(&self) -> &str {
+        "sold_out"
+    }
+}
+
+/// Calls the only function of the module with these payloads, and gives what it returns to `look`, which `free` follows.
+fn with_result<T>(module: Module, payloads: &[Payload], look: impl FnOnce(&Returned) -> T) -> T {
+    let module = module.into_library();
+    let mut returned = std::mem::MaybeUninit::<Returned>::uninit();
+    // SAFETY: the callers give payloads of the kinds of the function, which stay until this returns.
+    unsafe {
+        (module.functions.items()[0].call)(payloads.as_ptr(), returned.as_mut_ptr());
+        let returned = returned.assume_init();
+        let seen = look(&returned);
+        if let Some(free) = returned.free {
+            free(returned.owner);
+        }
+        seen
+    }
+}
+
+fn optional(value: Option<u64>) -> Payload {
+    Payload {
+        optional: value.into(),
+    }
+}
+
+/// The values of several results.
+///
+/// # Safety
+/// The result must be one of these, and not be freed while they are used.
+unsafe fn items(returned: &Returned) -> Vec<Payload> {
+    let count = kind::items_of(returned.kind)
+        .into_iter()
+        .take_while(|&item| item != kind::NOTHING)
+        .count();
+    // SAFETY: as above.
+    unsafe { std::slice::from_raw_parts(returned.payload.several, count).to_vec() }
+}
+
+/// # Safety
+/// It must be the payload of a text, which is there while the result of this is used.
+unsafe fn text_of<'a>(payload: Payload) -> &'a str {
+    // SAFETY: as above.
+    unsafe { str::from_utf8(payload.text.items()).unwrap() }
+}
+
+#[test]
+fn the_kind_of_several_results_says_them_all() {
+    let two = kind::several(&[kind::TEXT, kind::U64], true);
+    assert_eq!(two, 5 | 10 << 8 | 1 << 24);
+    assert_eq!(kind::items_of(two), [kind::TEXT, kind::U64, kind::NOTHING]);
+    let three = kind::several(&[kind::BOOL, kind::DATA, kind::OPTIONAL_I64], false);
+    assert_eq!(
+        kind::items_of(three),
+        [kind::BOOL, kind::DATA, kind::OPTIONAL_I64]
+    );
+    assert!(kind::is_several(two) && kind::is_several(three));
+    assert!(!kind::is_several(kind::OPTIONAL_I64));
+}
+
+#[test]
+fn an_optional_integer_is_the_bits_and_a_word() {
+    fn kind_and_optional(returned: &Returned) -> (u32, u64, u64) {
+        // SAFETY: the kind of the callers is one of an optional integer.
+        let optional = unsafe { returned.payload.optional };
+        (returned.kind, optional.bits, optional.is_there)
+    }
+
+    let unsigned = || of(|value: Option<u64>| value);
+    for value in [None, Some(0), Some(u64::MAX)] {
+        let expected = (
+            kind::OPTIONAL_U64,
+            value.unwrap_or(0),
+            value.is_some().into(),
+        );
+        assert_eq!(
+            with_result(unsigned(), &[optional(value)], kind_and_optional),
+            expected
+        );
+    }
+    let signed = || of(|value: Option<i64>| value);
+    let smallest = i64::MIN.cast_unsigned();
+    for value in [None, Some(smallest)] {
+        let expected = (
+            kind::OPTIONAL_I64,
+            value.unwrap_or(0),
+            value.is_some().into(),
+        );
+        assert_eq!(
+            with_result(signed(), &[optional(value)], kind_and_optional),
+            expected
+        );
+    }
+}
+
+#[test]
+fn several_results_come_in_their_order() {
+    fn split(text: &str) -> (&str, String, Option<u64>) {
+        let (first, rest) = text.split_once(' ').unwrap_or((text, ""));
+        (first, rest.to_owned(), rest.parse().ok())
+    }
+    let text = Payload {
+        text: List::new(b"pears 12"),
+    };
+    with_result(of(split), &[text], |returned| {
+        let declared = kind::several(&[kind::TEXT, kind::TEXT, kind::OPTIONAL_U64], false);
+        assert_eq!(returned.kind, declared);
+        // SAFETY: of the kinds just checked, before the result is freed.
+        unsafe {
+            let [first, rest, count] = items(returned).try_into().ok().unwrap();
+            assert_eq!(text_of(first), "pears");
+            // Borrowed from the argument, not copied.
+            assert_eq!(first.text.first, text.text.first);
+            assert_eq!(text_of(rest), "12");
+            assert_eq!((count.optional.bits, count.optional.is_there), (12, 1));
+        }
+    });
+}
+
+#[test]
+fn several_results_can_be_missing_together() {
+    let find = || of(|count: Option<u64>| count.map(|count| (count, "pears".to_owned())));
+    let declared = kind::several(&[kind::U64, kind::TEXT], true);
+    let module = find().into_library();
+    // SAFETY: the module is there forever.
+    assert_eq!(unsafe { module.functions.items() }[0].result, declared);
+    with_result(find(), &[optional(None)], |returned| {
+        assert_eq!(returned.kind, kind::NOTHING);
+        assert!(returned.free.is_none());
+    });
+    with_result(find(), &[optional(Some(3))], |returned| {
+        assert_eq!(returned.kind, declared);
+        // SAFETY: of the kinds just checked, before the result is freed.
+        unsafe {
+            let [count, name] = items(returned).try_into().ok().unwrap();
+            assert_eq!(count.unsigned, 3);
+            assert_eq!(text_of(name), "pears");
+        }
+    });
+}
+
+#[test]
+fn several_results_can_be_in_the_ok_of_a_result() {
+    let sell = || {
+        of(|count: bool| match count {
+            true => Ok((1.0, "pears".to_owned())),
+            false => Err(SoldOut),
+        })
+    };
+    let count = |count: bool| {
+        [Payload {
+            unsigned: count.into(),
+        }]
+    };
+    with_result(sell(), &count(true), |returned| {
+        assert_eq!(
+            returned.kind,
+            kind::several(&[kind::F64, kind::TEXT], false)
+        );
+    });
+    with_result(sell(), &count(false), |returned| {
+        assert_eq!(returned.kind, kind::ERROR);
+    });
+}
+
+/// Counts what is dropped of it.
+struct Counted(&'static AtomicUsize);
+
+impl AsRef<[u8]> for Counted {
+    fn as_ref(&self) -> &[u8] {
+        b"pears"
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, SeqCst);
+    }
+}
+
+fn counted(dropped: &'static AtomicUsize) -> Inner {
+    Inner(give_text(kind::TEXT, Counted(dropped)))
+}
+
+#[test]
+fn what_several_results_own_is_freed_once() {
+    static DROPPED: AtomicUsize = AtomicUsize::new(0);
+    let declared = kind::several(&[kind::TEXT, kind::TEXT], false);
+    let returned = together(declared, [counted(&DROPPED), counted(&DROPPED)]);
+    assert_eq!(DROPPED.load(SeqCst), 0);
+    drop(Inner(returned));
+    assert_eq!(DROPPED.load(SeqCst), 2);
+}
+
+#[test]
+fn an_item_that_fails_is_the_result_and_frees_the_others() {
+    static DROPPED: AtomicUsize = AtomicUsize::new(0);
+    let declared = kind::several(&[kind::TEXT, kind::TEXT, kind::TEXT], false);
+    let failed = Inner(give_text(kind::PANIC, Counted(&DROPPED)));
+    let returned = together(declared, [counted(&DROPPED), failed, counted(&DROPPED)]);
+    assert_eq!(returned.kind, kind::PANIC);
+    assert_eq!(DROPPED.load(SeqCst), 2);
+    drop(Inner(returned));
+    assert_eq!(DROPPED.load(SeqCst), 3);
+}
+
+#[test]
+fn a_later_item_that_is_beyond_plain_numbers_is_the_error() {
+    let large = || of(|| ("pears".to_owned(), Some(usize::MAX)));
+    with_result(large(), &[], |returned| {
+        assert_eq!(returned.kind, kind::PANIC);
+        // SAFETY: a panic is a text.
+        let message = unsafe { text_of(returned.payload) };
+        assert!(message.starts_with("result is beyond 2^53"), "{message}");
+    });
+    // Without an `Option`, `neoc` sees the number, as for a single result.
+    with_result(of(|| (1.0, usize::MAX)), &[], |returned| {
+        // SAFETY: of the kinds of the function.
+        let [_, large] = unsafe { items(returned) }.try_into().ok().unwrap();
+        // SAFETY: a `usize`.
+        assert_eq!(unsafe { large.unsigned }, u64::MAX);
+    });
+}
+
+#[test]
+fn texts_of_plain_data_can_be_borrowed_by_several_results() {
+    fn both<'call>(one: &'call str, other: Option<&'call str>) -> (&'call str, &'call str) {
+        (one, other.unwrap_or("none"))
+    }
+    let mut kept = KeptData::default();
+    let plums = Data::from("plums");
+    let other = plums.to_interface(&mut kept, 0).unwrap();
+    let payloads = [
+        Payload {
+            text: List::new(b"pears"),
+        },
+        Payload {
+            data: kept.pointer_to(other),
+        },
+    ];
+    with_result(of(both), &payloads, |returned| {
+        // SAFETY: two texts, before the result is freed.
+        unsafe {
+            let [one, other] = items(returned).try_into().ok().unwrap();
+            assert_eq!((text_of(one), text_of(other)), ("pears", "plums"));
+        }
+    });
+}
+
+#[test]
+fn either_keeps_kinds_that_plain_data_cannot_hold_if_they_are_alike() {
+    let same = of(Either(
+        |count: Option<u64>| (count, 1.0),
+        |count: Option<u64>| (count, 2.0),
+    ));
+    let module = same.into_library();
+    // SAFETY: the module is there forever.
+    let (function, parameters) = unsafe {
+        let function = &module.functions.items()[0];
+        (function, function.parameters.items())
+    };
+    assert_eq!(parameters, [kind::OPTIONAL_U64]);
+    assert_eq!(
+        function.result,
+        kind::several(&[kind::OPTIONAL_U64, kind::F64], false)
+    );
+}
+
+#[test]
+fn an_optional_integer_can_be_beside_an_object_that_is_taken() {
+    struct Basket;
+    impl ScriptObject for Basket {
+        const NAME: &'static str = "Basket";
+    }
+    let module = of(|_: Object<Basket>, _: Option<u64>| {}).into_library();
+    // SAFETY: the module is there forever.
+    let parameters = unsafe { module.functions.items()[0].parameters.items() };
+    assert_eq!(parameters, [kind::OBJECT_TO_TAKE, kind::OPTIONAL_U64]);
 }

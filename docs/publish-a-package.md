@@ -85,9 +85,9 @@ neoc_module::export!(|| Module::new().function("copies", copies));
 To offer a crate as it is, [generate the module](#generate-one-from-a-crate) instead of writing it.
 
 A function that takes any table takes a [`neoc_module::Data`](../crates/neoc-module/src/data.rs), and one that returns a table returns that. A list of texts can also be
-a `Vec<&str>` or `Vec<&[u8]>`. A script can leave out an argument that is an `Option`, such as `Option<u32>` or `Option<&str>`, but not of a 64-bit integer. For an `Option<u32>`, the text `"1"` is an error, though a script can pass it for a `u32`. A table is either a list without gaps or a map with
+a `Vec<&str>` or `Vec<&[u8]>`. A script can leave out an argument that is an `Option`, such as `Option<u32>`, `Option<u64>` or `Option<&str>`. For an `Option<u32>`, the text `"1"` is an error, though a script can pass it for a `u32`. A table is either a list without gaps or a map with
 texts as names, and an empty one comes as a list. A result that is an `Option` is `nil` in the script if it is `None`, also
-of a number, a text, a list or `Data`, but not of a 64-bit integer. Two functions can share a name with [`neoc_module::Either`](../crates/neoc-module/src/typed.rs), and a script gets the one for the kinds of what it passed. Both take the same number of arguments, and if one returns `()`, so does the other. If they differ in the kind of an argument, or one has an `Option`, a list or `Data`, the text `"1"` is no number at any argument, and no argument can be a 64-bit integer. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
+of a number, a text, a list or `Data`. A function can return 2 or 3 of these as a tuple, such as `(&str, u64)`, and the script gets as many results. An `Option` of such a tuple is one `nil` if it is `None`. An object cannot be in a tuple. A library with a tuple, or with an `Option` of a 64-bit integer, needs a `neoc` that knows them: an older one refuses the whole module. Two functions can share a name with [`neoc_module::Either`](../crates/neoc-module/src/typed.rs), and a script gets the one for the kinds of what it passed. Both take the same number of arguments, and if one returns `()`, so does the other. If they differ in the kind of an argument, or one has an `Option`, a list or `Data`, the text `"1"` is no number at any argument, and no argument can be a 64-bit integer or an `Option` of one. If only one of the two returns a 64-bit integer, an `Option` of one or a tuple, or both return different ones, the pair does not compile. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
 the script gets an error with a `code` and a `message`. An argument or a result with more than 4,194,304 values or 256 MB of text in tables is an error too. What is in several
 places counts for each.
 
@@ -230,6 +230,24 @@ as [this example](../crates/neoc-module/examples/oven.rs) and [its Luau file](..
 - **After a cancel, a connection can still get the answer.** Do not give it to the next operation: number them, or close the connection.
 - A ticket must be hard to guess, because it works for whoever has it. Keep it inside of the package.
 
+#### Futures that stay on their thread
+
+The runtime of a library cannot run a future that is not `Send`, such as that of an `async fn` that uses a `thread_local!`. Keep it in an object instead, which never leaves the
+script's thread, as [this example](../crates/neoc-module/examples/hive.rs) and [its Luau file](../crates/neoc-module/examples/hive.luau) do:
+
+1. A function makes the future and returns an object that has it, with a ticket. Nothing runs yet.
+2. A method polls it once, inside of `runtime.enter()`, with a waker that sets a flag. It returns the result, or `None`.
+3. A function with `function_on_thread` takes the ticket and waits for the flag, half a second at most.
+4. A Luau function polls, waits and polls again until there is a result, and holds the object meanwhile.
+
+- **Clear the flag before the poll,** and nowhere else. Otherwise a wake between the poll and the wait is lost.
+- **Poll in [a coroutine of the package's own](#use-functions-of-neoc),** as the example does. It cancels the call once the script has closed the coroutine that waits. A future that nobody polls stands still, as after a limit
+  has stopped its request, until the collector drops it.
+- **Look at what your crate moves into a future.** If that is the connection or its queue, dropping the future loses it. Then keep the future in the object of the connection, so that a cancel only ends the wait.
+- **Drop the future inside of `runtime.enter()` too,** and wake who waits for it.
+- **Give scripts an object for each handle, and not its number.** Two VMs can be on one thread, and a number works in both.
+- **Put all functions that use a handle into one library.** Another one has its own copy of the crate, and of its `thread_local!`s.
+
 ### Use functions of neoc
 
 Some things only `neoc` can do: give a function a turn of its own, create a VM, or compile Luau. A library names the functions that it needs, and `neoc` puts its own there:
@@ -368,8 +386,13 @@ The command builds no library. What is still yours to do:
   [above](#write-a-native-module).
 - Run the command again with the same `--target`s after an update of the crate.
 
-`native.md` says at its end what a native module cannot carry. Two results, also as the entries of a loop, and optional 64-bit integers are among it,
-since no `neoc` takes those from a native module yet.
+A generated module has functions with up to two results, also ones that are missing together, and with 64-bit integers that can be missing. A pair with
+an object or another pair in it is not there, nor is a loop with a pair for each entry, and `native.md` says at its end what else is not. A module with several results or an optional
+64-bit integer needs a `neoc` that knows them: an older one refuses the whole module with "needs a newer version of neoc".
+
+A generated module converts no number to a text, and no text to a number, where Rust's caller could pass either. So `max(10, 9)` of std is an
+error and not `"9"`. A function that takes only a text in Rust takes a number too, as Luau's own functions do. For this it uses
+[`neoc_module::Exact`](../crates/neoc-module/src/typed.rs), so the package needs a `neoc-module` that has it.
 
 Each function holds up the script until it returns, but for an `async fn`. Write a module by hand for any other that can take long, with
 `function_on_thread`.
@@ -386,7 +409,8 @@ runtime of the library, with timers and whatever else your crate turns on in `to
 - **A call that waits holds one of the threads of `neoc`,** of which there are 512. Further calls wait for a free one.
 - **The future must be `Send`,** because the module runs it on another thread than the script's. A function whose future is not is left out, and
   the report says so. If an `async fn` of your crate uses state of its thread, such as a `thread_local!`, make its future stay there:
-  [how](../requirements/MODULE-BINDGEN.md#now). **A function that uses such state and has a `Send` future cannot be recognised:** it is in the
+  [how](../requirements/MODULE-BINDGEN.md#now). To offer it all the same,
+  write [an object that keeps the future](#futures-that-stay-on-their-thread). **A function that uses such state and has a `Send` future cannot be recognised:** it is in the
   module, and does not find there what the thread of the script has.
 - **An object cannot go with it:** an `async fn` that gives one is not in the module. One that takes one is not in the bindings either.
 - The module needs a `neoc` that knows [functions that can ask](#stop-when-nobody-waits): an older one refuses the whole module.

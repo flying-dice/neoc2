@@ -8,9 +8,12 @@ mod common;
 
 use std::{
     collections::HashMap,
-    env,
+    env::{
+        self,
+        consts::{DLL_EXTENSION, DLL_PREFIX, DLL_SUFFIX},
+    },
     fs::{self, File},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Output},
     sync::LazyLock,
 };
@@ -284,6 +287,29 @@ fn the_package_builds(world: &mut World, source: String) {
     assert!(output.status.success(), "{output:?}");
 }
 
+/// As `neoc` would, a program loads the library from a folder beside the script, with its types. The folder is `out`.
+#[when(regex = r"^the package runs `main\.luau` with `(.+)` as its native module:$")]
+fn run_with_native_module(world: &mut World, step: &Step, source: String) {
+    let neoc_disk = format!("{REPOSITORY}/crates/neoc-disk");
+    let dependency = format!("neoc-disk = {{ path = {neoc_disk:?} }}\n");
+    world.append("package/Cargo.toml", &dependency);
+    the_package_builds(world, source);
+
+    let script = step.docstring().expect("the step has no text");
+    world.write("package/main.luau", script.trim_start());
+    let types = fs::read_to_string(world.dir.path().join("package/out/native.luau")).unwrap();
+    world.write("package/module/native.luau", &types);
+    let built = format!("{TARGET}/{}/debug", env!("SYSTEM"));
+    let library = Path::new(&built).join(format!("{DLL_PREFIX}uses{DLL_SUFFIX}"));
+    let installed = world.dir.path().join("package/module/native");
+    fs::copy(library, installed.with_extension(DLL_EXTENSION)).unwrap();
+    world.write(
+        "package/src/main.rs",
+        include_str!("sample/native_program.rs"),
+    );
+    run_the_program(world);
+}
+
 /// The driver takes it in place of the one that `luau-vm` comes with. The folder is `out`.
 #[when(regex = r"^I ask for a native module of `(\w+)` with that `neoc_module`$")]
 fn ask_with_another_neoc_module(world: &mut World, name: String) {
@@ -538,6 +564,11 @@ fn a_package_with_bindings(world: &mut World, name: String) {
 fn run_a_script_in_the_package(world: &mut World, step: &Step) {
     let script = step.docstring().expect("the step has no text");
     world.write("package/main.luau", script.trim_start());
+    run_the_program(world);
+}
+
+/// The program of the package, `src/main.rs`.
+fn run_the_program(world: &mut World) {
     let mut cargo = Command::new(env::var_os("CARGO").unwrap());
     // Where the program with the bindings has the crates from, so they are not built again.
     cargo.args([

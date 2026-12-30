@@ -218,6 +218,8 @@ return (nil :: any) :: {
     Tree: TreeFunctions,
     --- Only an `Option` gives it.
     Windfall: WindfallFunctions,
+    --- Several results, of two kinds.
+    added: (one: number, other: number) -> (number, boolean),
     back: (offset: number?) -> number?,
     --- Can be missing.
     blossom: (tree: string) -> string?,
@@ -247,6 +249,11 @@ return (nil :: any) :: {
     --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
     digits: (text: string, radix: number?) -> number?,
     double: (number: number) -> number,
+    doubled_i64: (number: (number | i64)?) -> i64?,
+    doubled_i64_later: (number: (number | i64)?) -> i64?,
+    --- Whole numbers of 64 bits that can be left out, and can be missing in the result.
+    doubled_u64: (number: (number | u64)?) -> u64?,
+    doubled_u64_later: (number: (number | u64)?) -> u64?,
     --- Only Windows has this.
     ---
     --- Scripts only get it on windows.
@@ -262,15 +269,23 @@ return (nil :: any) :: {
     --- Scripts only get it on linux and macos.
     graft: (twig: string) -> string,
     greeting: (name: string) -> string,
+    halves: (text: string) -> (string, string),
+    --- Two results, parts of the argument.
+    halves_later: (text: string) -> (string, string),
     head: (bytes: string, count: number) -> string,
     inked: (text: string) -> string?,
     is_ripe: (days: number) -> boolean,
     joined: (words: {string}) -> string,
+    --- Two texts that can both be missing, parts of the argument.
+    key_and_value: (line: string) -> (string?, string?),
+    --- Two results that can both be missing.
+    key_and_value_later: (line: string) -> (string?, string?),
     labels: (names: {string}?, marks: {string}?) -> {string}?,
     --- The larger of two, as `std::cmp::max`.
     larger: (one: string, other: string) -> string,
     lines: (bytes: string) -> {string}?,
     lower: (number: number?) -> number?,
+    measure: (value: number) -> number,
     --- More than a number of a script can say exactly.
     most_seeds: () -> u64,
     next_i16: (number: number) -> number,
@@ -326,6 +341,8 @@ return (nil :: any) :: {
     --- The script chooses the type, and gets one back.
     same: ((value: number) -> number) & ((value: string) -> string),
     season: (month: number) -> Season,
+    --- A 64-bit integer that can be missing, which plain data cannot carry.
+    seconds: (days: number) -> u64?,
     shed: {
         tools: () -> number,
     },

@@ -53,45 +53,33 @@ pub(crate) struct Missing {
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct NotNative {
     pub reason: String,
-    /// Whether it is because of what the signature does with an object.
-    pub for_object: bool,
-    /// Whether it is because the function is async.
-    pub for_async: bool,
+    /// What a native module would have to carry, if the reason says it. Otherwise the types of the signature do.
+    pub needs: Option<Needs>,
 }
 
 impl NotNative {
     pub fn new(reason: impl Into<String>) -> Self {
         Self {
             reason: reason.into(),
-            for_object: false,
-            for_async: false,
+            needs: None,
         }
     }
 
-    pub fn for_object(reason: impl Into<String>) -> Self {
+    pub fn needing(needs: Needs, reason: impl Into<String>) -> Self {
         Self {
-            for_object: true,
-            ..Self::new(reason)
-        }
-    }
-
-    pub fn for_async(reason: impl Into<String>) -> Self {
-        Self {
-            for_async: true,
+            needs: Some(needs),
             ..Self::new(reason)
         }
     }
 }
 
-/// What a native module would have to carry for a signature, by why it does not have it and by its types. The first that
-/// holds, in this order.
+/// What a native module would have to carry for a signature, by why it does not have it and by its types.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Needs {
     Async,
     Objects,
+    /// More than a pair of single values, or a pair beside signatures that it cannot be combined with.
     SeveralResults,
-    /// A `u64` or `i64` that can be missing.
-    OptionalLargeInteger,
     /// A value whose type the script chooses, or that the function only takes.
     AnyValue,
     Other,
