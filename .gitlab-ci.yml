@@ -42,7 +42,6 @@ barricade:
         - bench/src/**/*
         - crates/**/*
         - docs/neocloud-api.md
-        - spike/**/*
         - requirements/features/**/*
         - rust-toolchain.toml
         - vendor/*

@@ -1819,14 +1819,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "neoc-spike"
-version = "0.0.0"
-dependencies = [
- "luau-vm",
- "neoc-module",
-]
-
-[[package]]
 name = "neocloud"
 version = "0.0.1"
 dependencies = [
@@ -2701,21 +2693,6 @@ checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "spike-counter"
-version = "0.0.0"
-dependencies = [
- "neoc-module",
-]
-
-[[package]]
-name = "spike-lute"
-version = "0.0.0"
-dependencies = [
- "lute",
- "neoc-module",
 ]
 
 [[package]]
