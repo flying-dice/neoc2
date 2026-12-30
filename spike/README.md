@@ -8,7 +8,7 @@ It only implements the script, install and `NEOC_ALLOW` paths needed by this exp
 
 ```sh
 cargo build -p module-bindgen --bins
-(cd spike && "$CARGO_TARGET_DIR/debug/module-bindgen" --native std std)
+(cd spike && "$CARGO_TARGET_DIR/debug/module-bindgen" --native std --release std)
 cargo build --release --manifest-path spike/std/Cargo.toml
 cargo build --release -p neoc-cli -p neoc-install -p neoc-spike -p spike-lute -p spike-counter
 python3 spike/check.py
@@ -56,7 +56,7 @@ The project alias `@std` is also used by Lute's support library today. Keep Lute
 
 - The host project supplies the dependencies for !132's native generator. Build the resulting Linux std module separately. Its Rust source, Luau declarations and omission report are local outputs in spike/std. The matrix exercises borrowed string min and max, optional Duration results and both outcomes of checked byte addition. See the [std](../crates/rust-std/generated/native-gaps.md) and [Lute](../crates/lute-library/native-gaps.md) reports for signatures missing across targets.
 - `@lute/task` uses !142 to request four scheduling operations. The matrix checks deferred execution and verifies that the alias disappears without Lute.
-- `@lute/fs` calls the existing Rust async implementation of `exists`. The shared `neoc_module::block_on` helper from !148 runs the future on a worker and checks for cancellation through `Waiting`. That signal cannot interrupt an OS call or detect a coroutine being closed on its own. See the [nursery example](../crates/neoc-module/examples/nursery.rs).
+- `@lute/fs` calls the existing Rust async implementation of `exists`. The [shared async helper](../crates/neoc-module/src/block_on.rs) checks whether anyone still waits for the result. If Tokio fails to start, the module boundary reports the system message without the old fixture’s `io` code. A later call retries startup.
 - The counter uses !134's native objects. Closing one invalidates it while the second still advances. Callbacks stay in Luau. The compile-fail tests cover four unsupported direct signatures.
 - The host uses the VM’s opt-in Files::has_bare_packages from !125. Existing hosts stay unchanged. With !129 the test analyser can use the same aliases via `--bare-packages`, and typeofModule follows the host setting.
 - NeoCloud uses Packages::DEPLOYED from !135 to provision its restricted Lute and SQLx providers at VM creation. They remain linked. This step tests selection and isolation, not dynamic provisioning of tenant code.

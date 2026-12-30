@@ -40,6 +40,7 @@ fn plan(os: &str, modules: &[&str], functions: &[&str]) -> Plan {
         crate_ids: BTreeSet::new(),
         items: items.collect(),
         systems: systems.clone(),
+        own_allocator: Systems::new(),
     }
 }
 
@@ -123,6 +124,47 @@ fn a_native_module_asks_for_a_name_only_where_it_is_async() {
     ] {
         assert!(source.lines().any(|other| other == line), "{source}");
     }
+}
+
+#[test]
+fn a_native_module_installs_its_allocator_where_no_crate_has_one() {
+    let merged = |has_own: [bool; 2]| {
+        let plans = ["linux", "windows"].into_iter().zip(has_own);
+        let plans = plans.map(|(os, has_own)| {
+            let mut plan = plan(os, &[], &["shop::price"]);
+            if has_own {
+                plan.own_allocator = plan.systems.clone();
+            }
+            plan
+        });
+        Plan::merge(plans).unwrap()
+    };
+    let before_allocator = |plan: &Plan| {
+        let source = plan.native_source();
+        let (before, _) = source.split_once("#[global_allocator]\n")?;
+        before.lines().last().map(str::to_owned)
+    };
+    let note = "that one is wrapped in `neoc_module::Counting`";
+
+    let nowhere = merged([false, false]);
+    let comment =
+        "// So that `neoc` sees what this library holds, and collects its objects in time.";
+    assert_eq!(before_allocator(&nowhere).as_deref(), Some(comment));
+    assert!(!nowhere.to_string().contains(note));
+
+    let on_linux = merged([true, false]);
+    let condition = r#"#[cfg(target_os = "windows")]"#;
+    assert_eq!(before_allocator(&on_linux).as_deref(), Some(condition));
+    let report = on_linux.to_string();
+    assert!(
+        report.contains(&format!("{note} (only on linux).")),
+        "{report}"
+    );
+
+    let everywhere = merged([true, true]);
+    assert_eq!(before_allocator(&everywhere), None);
+    let report = everywhere.to_string();
+    assert!(report.contains(&format!("{note}.")), "{report}");
 }
 
 #[test]

@@ -190,6 +190,8 @@ fn start_loop(state: State<'_>) -> state::Returned<'_> {
     let types = Function::types(&state);
     // SAFETY: the library is there forever, and `Check` has found that the method takes its object, of a type that is there.
     let of = &types[unsafe { method.parameters.items() }[0].object as usize];
+    // As `call` does: before the borrow, so that a collection finds no object in use by this call.
+    state.collect_if_due();
     let object = object_of_type(&state, 1, of);
     let Ok(borrow) = object.content.try_borrow() else {
         state.refuse(1, about_used(|| type_name(of)))

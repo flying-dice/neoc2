@@ -34,11 +34,15 @@ struct Library<'a> {
     is_for_target: bool,
 }
 
-/// Has cargo build the package in this folder, for the system `target`. With the arguments, rustc finds the
-/// crates that the package uses, under the names that it has for them.
+/// Has cargo build the package in this folder, for the system `target`, with `release` as for a release. With the
+/// arguments, rustc finds the crates that the package uses, under the names that it has for them.
 ///
 /// It also gives them if the build fails. Then rustc says which crate is missing, if a plan needs it.
-pub fn rustc_arguments(folder: &Path, target: &str) -> Result<Vec<String>, Box<dyn Error>> {
+pub fn rustc_arguments(
+    folder: &Path,
+    target: &str,
+    release: bool,
+) -> Result<Vec<String>, Box<dyn Error>> {
     // Without the dependencies, because other packages of the workspace can have some that are not here.
     let mut metadata = cargo(folder, "metadata");
     metadata.args(["--format-version=1", "--no-deps"]);
@@ -56,6 +60,7 @@ pub fn rustc_arguments(folder: &Path, target: &str) -> Result<Vec<String>, Box<d
         "--config",
         no_unification,
     ];
+    selection.extend(release.then_some("--release"));
     // For another system, this computer may lack the C++ compiler that Luau needs. Nothing is linked to plan, so cargo can do
     // without what the build script of `luau-sys` would make.
     let without_luau = format!("target.{target}.luau.rustc-link-lib=[]");

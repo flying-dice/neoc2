@@ -439,6 +439,31 @@ Feature: Use a native module
       And stderr contains "it broke"
       And it exits with status 0
 
+    Scenario: Large objects that a script forgets are freed while it runs
+      It follows the decision "Count what native libraries hold". The library says how many bytes it holds, and that is no limit: what a script still has stays.
+
+      Given a file `main.luau` containing:
+        """
+        local shelf = require("./shelf/native")
+        local fruit = string.rep("x", 2 ^ 20)
+        for _ = 1, 300 do shelf.open():put(fruit) end
+        print(shelf.freed() > 150)
+        local before, kept = shelf.freed(), {}
+        for n = 1, 100 do
+          kept[n] = shelf.open()
+          kept[n]:put(fruit)
+        end
+        for _, mine in kept do assert(mine:count() == 1) end
+        print(shelf.freed() - before <= 150)
+        """
+      When I run `neoc --allow shelf main.luau`
+      Then stdout is:
+        """
+        true
+        true
+        """
+      And it exits with status 0
+
   Rule: Two modules never share a type
 
     Each was built apart, so what one hands over is no object to the other, also if both call its type the same.
