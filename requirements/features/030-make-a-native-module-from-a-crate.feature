@@ -29,7 +29,7 @@ Feature: Make a native module from a crate
 
   Scripts hold values of the crate's types as objects, as with bindings, if the crate has a public name for the type. For each type
   parameter without a default, such a value has what the script chooses, as a map has: a boolean, a number, a text, a `u64` or an
-  `i64`. A function cannot take an `Option` of one, or a value that can be anything, as Rust's `drop` does. The methods of an object are the functions in the table of its type that take such a value first. A function
+  `i64`. A function cannot take an `Option` of one. A function that only takes a value, as Rust's `drop` does, takes any, as with bindings: an object is gone for the script then, and freed if the function drops it. It cannot also take a value that the library checks, such as an `Option<u32>`. The methods of an object are the functions in the table of its type that take such a value first. A function
   can return an `Option` of one, and a script gets `nil` for a `None`. Where scripts can loop over such a value with bindings,
   they can with the module too, if each entry is one value or a pair of single values that the library can give.
 
@@ -777,6 +777,50 @@ Feature: Make a native module from a crate
       pears	2
       plums	3
       false	invalid argument #2 to 'set' (NaN cannot be compared)
+      """
+
+  Scenario: A function that only takes a value takes any
+    Given a Rust crate `stall` containing:
+      """
+      use std::sync::atomic::{AtomicU32, Ordering};
+      static OPEN: AtomicU32 = AtomicU32::new(0);
+      pub struct Crate;
+      impl Crate {
+          pub fn new() -> Self { OPEN.fetch_add(1, Ordering::Relaxed); Crate }
+          pub fn weight(&self) -> u32 { 3 }
+      }
+      impl Drop for Crate { fn drop(&mut self) { OPEN.fetch_sub(1, Ordering::Relaxed); } }
+      pub fn open() -> u32 { OPEN.load(Ordering::Relaxed) }
+      pub fn discard<T>(value: T) { drop(value); }
+      pub fn leak<T>(value: T) { std::mem::forget(value); }
+      pub fn swap<T>(value: T, at: Option<u32>) {}
+      """
+    And a package that uses `stall`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out stall` in this folder
+    Then `out/native.md` has the line "- function `stall::discard`: offered as `(T) -> ()`"
+    And `out/native.md` has the line "- function `stall::leak`: offered as `(T) -> ()`"
+    And `out/native.md` has the line "- function `stall::swap`: not available: a native module cannot take `T` for itself beside `Option<u32>`: a wrong value there would destroy the object"
+    When the package runs `main.luau` with `out/native.rs` as its native module:
+      """
+      local stall = require("./module/native")
+      local fruit = { "pear" }
+      stall.discard(fruit)
+      stall.discard(nil)
+      print(fruit[1])
+      local one, other = stall.Crate.new(), stall.Crate.new()
+      stall.discard(one)
+      print(stall.open())
+      stall.leak(other)
+      print(stall.open())
+      print(pcall(other.weight, other))
+      """
+    Then it prints:
+      """
+      pear
+      1
+      1
+      false	invalid argument #1 to 'weight' (the Crate is gone, 'leak' took it)
       """
 
   Scenario: What a script chooses does not take a signature from a function

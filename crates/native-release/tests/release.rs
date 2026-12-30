@@ -393,10 +393,10 @@ fn a_library_that_cargo_built_is_recorded_and_staged() {
     let record: Record = serde_json::from_slice(&record).unwrap();
     // `orchard` has objects, a function that may give none, and a loop, whose two methods only the types have.
     assert!(record.needs_v2);
-    for kind in [kind::OBJECT_TO_TAKE, kind::OPTIONAL_OBJECT] {
+    for kind in [kind::OBJECT_TO_TAKE, kind::OPTIONAL_OBJECT, kind::ANYTHING] {
         assert!(record.kinds.contains(&kind), "{record:?}");
     }
-    for name in ["objects", "optional_objects", "loops"] {
+    for name in ["objects", "optional_objects", "loops", "anything"] {
         assert!(record.needs.contains(name), "{record:?}");
     }
     let of_loops = flag::STARTS_LOOP | flag::NEXT;
@@ -437,19 +437,19 @@ fn a_library_that_cargo_built_is_recorded_and_staged() {
     assert!(!native_release(&["report", ORCHARD, SOURCE, &results, "--require-all"]).0);
 }
 
-/// `orchard` has each kind of its listed results elsewhere too, so this library has kinds that only a listed result has.
-#[test]
-fn the_kinds_of_listed_results_are_recorded() {
+/// Has cargo build a library with only the function `f`, and records it. `name` is the name of its package.
+fn record_function(folders: &Folders, name: &str, function: &str) -> Record {
     let target = concat!(env!("CARGO_TARGET_TMPDIR"), "/..");
-    let folders = Folders::new(&[THIS]);
     let module = concat!(env!("CARGO_MANIFEST_DIR"), "/../neoc-module");
     let manifest = format!(
-        "[package]\nname = \"listed\"\nedition = \"2024\"\n[lib]\ncrate-type = [\"cdylib\"]\n\
+        "[package]\nname = \"{name}\"\nedition = \"2024\"\n[lib]\ncrate-type = [\"cdylib\"]\n\
          [dependencies]\nneoc-module = {{ path = '{module}' }}\n[workspace]\n"
     );
     folders.write("package/Cargo.toml", manifest.as_bytes());
     fs::create_dir(folders.package().join("src")).unwrap();
-    let source = "neoc_module::export!(|| neoc_module::Module::new().function(\"f\", || (1_u32, Some(2_u64), 3_u32, true)));\n";
+    let source = format!(
+        "neoc_module::export!(|| neoc_module::Module::new().function(\"f\", {function}));\n"
+    );
     folders.write("package/src/lib.rs", source.as_bytes());
     // `record` builds only with a lock file.
     let mut cargo = Command::new("cargo");
@@ -457,9 +457,26 @@ fn the_kinds_of_listed_results_are_recorded() {
     let locked = cargo.current_dir(folders.package()).output().unwrap();
     assert!(locked.status.success(), "{locked:?}");
 
-    let (package, assets) = (folders.package(), folders.assets());
     let arguments = ["--target-dir", target];
-    let record = record(&package, SOURCE, &assets, &arguments).unwrap();
+    record(&folders.package(), SOURCE, &folders.assets(), &arguments).unwrap()
+}
+
+/// Without a type of objects, so only the kind says that the first interface does not do.
+#[test]
+fn a_library_that_takes_any_value_needs_the_second_interface() {
+    let folders = Folders::new(&[THIS]);
+    let record = record_function(&folders, "anything", "|_: neoc_module::Anything| {}");
+    assert!(record.needs_v2, "{record:?}");
+    assert_eq!(record.needs, BTreeSet::from(["anything".to_owned()]));
+}
+
+/// `orchard` has each kind of its listed results elsewhere too, so this library has kinds that only a listed result has.
+#[test]
+fn the_kinds_of_listed_results_are_recorded() {
+    let folders = Folders::new(&[THIS]);
+    let function = "|| (1_u32, Some(2_u64), 3_u32, true)";
+    let record = record_function(&folders, "listed", function);
+    assert!(!record.needs_v2, "{record:?}");
     for kind in [kind::U32, kind::BOOL, kind::OPTIONAL_U64] {
         assert!(record.kinds.contains(&kind), "{record:?}");
     }

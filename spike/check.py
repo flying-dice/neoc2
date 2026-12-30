@@ -71,6 +71,9 @@ def check(root, mirror, packages):
             tests.append(f'assert(not pcall(require, "{path}"))')
     if "std" in packages:
         tests += ['local s = require("std")', 'assert(s == require("@std"))',
+                  'local discarded = s.vec.Vec.new()',
+                  's.mem.drop(discarded)',
+                  'assert(not pcall(function() discarded:push(1) end))',
                   'local stock = s.collections.BTreeMap.new()',
                   'stock:insert("pears", 3)',
                   'stock:insert("apples", 5)',

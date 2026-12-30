@@ -657,11 +657,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 format!("a native module cannot take `{of}`{why}")
             };
             match passed {
-                // Any value, such as a table, which only `drop` and the like take. The interface only carries items.
-                _ if self.is_anything(input) => {
-                    let why = ": it can be any value of a script, such as a table, and a native module only gets items";
-                    return Err(NotNative::needing(Needs::AnyValue, refused(why)));
-                }
+                // Any value, such as a table, which only `drop` and the like take.
+                Passed::Anything => {}
                 // As an `Item` or a `Key`, which `neoc` checks before the call.
                 Passed::Chosen {
                     is_optional: false, ..
@@ -772,8 +769,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         of == types.u64 || of == types.i64
     }
 
-    /// `neoc-module` does not compile a function that takes an object for itself and also has an argument that it can
-    /// refuse: the object is gone by then.
+    /// `neoc-module` does not compile a function that takes an object for itself, which an `Anything` can be too, and also
+    /// has an argument that it can refuse: the object is gone by then.
     fn native_taken(
         &self,
         signature: FnSig<'tcx>,
@@ -785,7 +782,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let all: Vec<_> = inputs.zip(parameters).zip(exact).collect();
         let taken = all
             .iter()
-            .find(|((_, (_, passed)), _)| matches!(passed, Passed::Taken(_)));
+            .find(|((_, (_, passed)), _)| matches!(passed, Passed::Taken(_) | Passed::Anything));
         // The values that the library checks itself. `neoc` checks an `Option` of a 64-bit integer, items and objects.
         let refusable = all.iter().find(|&&(((&of, _), (_, passed)), &is_exact)| {
             if !matches!(passed, Passed::AsItIs(_)) {
@@ -1459,7 +1456,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         arguments: GenericArgsRef<'tcx>,
     ) -> Option<Passed> {
         if self.is_anything(input) {
-            return Some(Passed::AsItIs("::luau_vm::Anything".to_owned()));
+            return Some(Passed::Anything);
         }
         let optional = self.inside_option(input);
         let choice = optional.unwrap_or(input);

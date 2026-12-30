@@ -2,15 +2,15 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 150 | 18 |
-| associated function | 8 | 0 |
+| all | 156 | 17 |
+| associated function | 10 | 0 |
 | associated type | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 1 | 0 |
-| function | 94 | 7 |
+| function | 97 | 6 |
 | method | 30 | 3 |
 | module | 5 | 1 |
-| struct | 11 | 3 |
+| struct | 12 | 3 |
 | trait | 0 | 1 |
 | variant | 0 | 2 |
 
@@ -69,6 +69,9 @@
 - struct `orchard::Stock`: a table
 - associated function `orchard::Stock::empty`: offered as `() -> Stock<T>`
 - method `orchard::Stock::size`: offered as `(&Stock<T>) -> usize`
+- struct `orchard::Stone`: a table
+- associated function `orchard::Stone::dropped`: offered as `() -> u32`
+- associated function `orchard::Stone::new`: offered as `() -> Stone`
 - struct `orchard::Tags`: a table, and a loop over a value gives `(&str, usize)`
 - method `orchard::Tags::add`: offered as `(&mut Tags, &str) -> ()`
 - associated function `orchard::Tags::new`: offered as `() -> Tags`
@@ -81,6 +84,7 @@
 - function `orchard::back`: offered as `(Option<isize>) -> Option<isize>`
 - function `orchard::blossom`: offered as `(&str) -> Option<String>`
 - function `orchard::bruise`: offered as `(&str) -> u32`
+- function `orchard::bury`: offered as `(T, u32) -> u32`
 - module `orchard::cellar`: a table
 - function `orchard::cellar::jars`: offered as `() -> u32`
 - module `orchard::cellar::shelf`: a table
@@ -139,6 +143,7 @@
 - module `orchard::pond`: a table (only on linux)
 - module `orchard::pond`: not available: a native module has no function in it (only on macos and windows)
 - function `orchard::pond::frogs`: offered as `() -> u32` (only on linux)
+- function `orchard::preserve`: offered as `(T) -> ()`
 - function `orchard::priced`: offered as `(f64, Option<&str>) -> String` or `(&str, Option<&str>) -> String`
 - function `orchard::prune`: offered as `(u32) -> ()`
 - function `orchard::pruned`: not available: the future of an `async` function is not `Send`, so it stays on its thread, and a native module runs it on another
@@ -179,7 +184,7 @@
 - function `orchard::tail`: offered as `(&[u8]) -> Option<&[u8]>`
 - function `orchard::trailing`: not available: a native module cannot return `(u32, Option<(u32, u32)>)`: an `Option` of a pair inside another pair gives one `nil` in place of two results, which a native module cannot say
 - function `orchard::variety`: offered as `(&str) -> Option<String>`
-- function `orchard::weed`: not available: a native module cannot take `T`: it can be any value of a script, such as a table, and a native module only gets items
+- function `orchard::weed`: offered as `(T) -> ()`
 - function `orchard::weigh`: offered as `(f64) -> f64, or the error 'rotten'`
 - function `orchard::weigh_later`: offered as `(f64) -> f64, or the error 'rotten'`
 - function `orchard::windfall`: offered as `(u32) -> Option<Windfall>`
@@ -190,12 +195,12 @@
 
 | signatures | count |
 |---|---|
-| of the bindings | 144 |
-| of the native module | 136 |
+| of the bindings | 148 |
+| of the native module | 141 |
 | not in it, for what it cannot do with objects | 2 |
 | not in it, for several results | 2 |
 | not in it, for `async` | 2 |
-| not in it, for a value of any type | 2 |
+| not in it, for a value of any type | 1 |
 | not in it, for something else | 0 |
 
 - `orchard::Pantry::counted` `(Pantry<K, V>) -> (Pantry<K, V>, usize)`: a native module cannot return `(Pantry<K, V>, usize)`: an object cannot be one of several results
@@ -204,5 +209,4 @@
 - `orchard::measure` `(&str) -> ((u32, u32), u32)`: a native module cannot have several results beside the other signatures of this function
 - `orchard::pruned` `() -> u32`: the future of an `async` function is not `Send`, so it stays on its thread, and a native module runs it on another
 - `orchard::trailing` `(u32) -> (u32, Option<(u32, u32)>)`: a native module cannot return `(u32, Option<(u32, u32)>)`: an `Option` of a pair inside another pair gives one `nil` in place of two results, which a native module cannot say
-- `orchard::weed` `(T) -> ()`: a native module cannot take `T`: it can be any value of a script, such as a table, and a native module only gets items
 - `orchard::worm` `() -> orchard::soil::Worm`: a native module cannot return `orchard::soil::Worm`: the crate has no public name for the type

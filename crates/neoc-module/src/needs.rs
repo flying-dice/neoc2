@@ -28,9 +28,11 @@ pub const ITEMS: &str = "items";
 pub const LISTED_RESULTS: &str = "listed_results";
 /// [`flag::CAN_ASK`]
 pub const CAN_ASK: &str = "can_ask";
+/// [`kind::ANYTHING`]
+pub const ANYTHING: &str = "anything";
 
 /// The names of what is in the interface. Those of the functions of `neoc` are apart from them.
-pub const INTERFACE: [&str; 9] = [
+pub const INTERFACE: [&str; 10] = [
     OBJECTS,
     OPTIONAL_OBJECTS,
     LOOPS,
@@ -40,6 +42,7 @@ pub const INTERFACE: [&str; 9] = [
     ITEMS,
     LISTED_RESULTS,
     CAN_ASK,
+    ANYTHING,
 ];
 
 /// The flags with names. [`flag::FROM_NEOC`] needs the name of its function, and [`flag::ON_THREAD`] none.
@@ -66,6 +69,7 @@ pub fn of_kind(kind: u32) -> Option<Vec<&'static str>> {
         kind::OPTIONAL_U64 | kind::OPTIONAL_I64 => vec![OPTIONAL_INTEGERS],
         kind::OPTIONAL_OBJECT => vec![OPTIONAL_OBJECTS],
         kind::ITEM | kind::OPTIONAL_ITEM | kind::KEY => vec![ITEMS],
+        kind::ANYTHING => vec![ANYTHING],
         _ => return None,
     })
 }
@@ -133,11 +137,11 @@ mod tests {
     /// The highest kind and all flags. A new one goes in here, and needs a name unless this list has it.
     #[test]
     fn each_kind_and_flag_is_of_the_first_interface_or_has_a_name() {
-        for value in 0..=kind::KEY {
+        for value in 0..=kind::ANYTHING {
             let needs = of_kind(value).unwrap();
             assert_eq!(needs.is_empty(), value <= kind::MAP, "{value}");
         }
-        assert_eq!(of_kind(kind::KEY + 1), None);
+        assert_eq!(of_kind(kind::ANYTHING + 1), None);
         let flags = [
             flag::ON_THREAD,
             flag::FROM_NEOC,

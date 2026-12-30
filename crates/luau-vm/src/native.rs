@@ -31,7 +31,7 @@ use neoc_module::{
     },
 };
 use objects::{
-    Held, Holding, LIBRARY_DATA, Objects, has_type, is_iterator, is_object_argument,
+    Held, Holding, LIBRARY_DATA, Objects, has_type, is_held, is_iterator, is_object_argument,
     is_object_result,
 };
 pub use offers::NativeOffer;
@@ -59,6 +59,7 @@ use crate::{
 /// - An optional 64-bit integer has its `OPTIONAL_` kind in each function of this macro.
 /// - Several results are in `is_result` and `gives_integer_types`, and in `needs_integer_types` and `give` of this macro, which give
 ///   each as one.
+/// - `ANYTHING` is only an argument, of the second interface. It is in `objects.rs`, as it can be an object.
 /// - What only a result can be is in `is_result` and `give` of this macro: `NOTHING`, `LIST_OF_TEXT` and `LIST_OF_BYTES`.
 /// - `ERROR` and `PANIC` are in `give_or_raise`.
 macro_rules! kinds {
@@ -584,7 +585,7 @@ impl Check {
         let mut values = function.parameters().chain([result]);
         let flags = function.flags();
         let is_known = function.parameters().all(|parameter| {
-            is_argument(parameter.kind) || F::CAN_HAVE_OBJECTS && is_object_argument(parameter.kind)
+            is_argument(parameter.kind) || F::CAN_HAVE_OBJECTS && is_held(parameter.kind)
         }) && (is_result(function)
             || F::CAN_HAVE_OBJECTS && is_object_result(result.kind))
             // For other kinds, a newer interface could give the number a meaning.
@@ -618,7 +619,8 @@ impl Check {
             return Err(format!("'{name}' has flags that do not go together"));
         }
         let mut objects = object_values(function).peekable();
-        if objects.peek().is_some() && function.flags() & flag::ON_THREAD != 0 {
+        let can_get_object = objects.peek().is_some() || takes_anything(function);
+        if can_get_object && function.flags() & flag::ON_THREAD != 0 {
             return Err(format!(
                 "'{name}' is to run on another thread with an object, but objects stay on the thread of the script"
             ));
@@ -739,6 +741,12 @@ fn object_values<F: Callee>(function: &'static F) -> impl Iterator<Item = Signat
     values.filter(|value| has_type(value.kind))
 }
 
+/// Whether a parameter is an `ANYTHING`, which can be an object.
+fn takes_anything<F: Callee>(function: &'static F) -> bool {
+    let mut parameters = function.parameters();
+    parameters.any(|parameter| parameter.kind == kind::ANYTHING)
+}
+
 fn offer_of(offers: &[NativeOffer], function: NeocFunction) -> Option<&NativeOffer> {
     offers.iter().find(|offer| offer.function == function)
 }
@@ -798,7 +806,7 @@ unsafe fn set_functions<F: Callee>(
             // Chosen here, so that a call without objects does not pay for them.
             let native = if function.flags() & flag::ON_THREAD != 0 {
                 async_c_function(call_on_thread::<F>)
-            } else if object_values(function).next().is_none() {
+            } else if object_values(function).next().is_none() && !takes_anything(function) {
                 c_function(call::<F, ()>)
             } else {
                 c_function(call::<F, Held<'static>>)
@@ -1076,7 +1084,7 @@ fn read_payloads<'call, F: Callee, O: Objects<'call>>(
 ) -> Result<[Payload; MAX_PARAMETERS], NoRoom> {
     let mut payloads = [Payload { unsigned: 0 }; MAX_PARAMETERS];
     for ((payload, parameter), index) in payloads.iter_mut().zip(function.parameters()).zip(1..) {
-        if O::CAN_HOLD && is_object_argument(parameter.kind) {
+        if O::CAN_HOLD && is_held(parameter.kind) {
             *payload = objects.read(state, index, parameter, F::types(state));
             continue;
         }

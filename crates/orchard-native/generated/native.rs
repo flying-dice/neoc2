@@ -15,6 +15,7 @@ static NEOC_COUNTING_ALLOCATOR: ::neoc_module::CountingAllocator = ::neoc_module
     let module = module.function("back", |a0: ::std::option::Option<isize>| -> ::std::option::Option<isize> { ::orchard::back(a0) });
     let module = module.function_that_can_ask("blossom", |waiting: &::neoc_module::Waiting, a0: &str| -> ::std::option::Option<::std::string::String> { ::neoc_module::block_on(waiting, ::orchard::blossom(a0)) });
     let module = module.function("bruise", |a0: &str| -> u32 { ::orchard::bruise(a0) });
+    let module = module.function("bury", |a0: ::neoc_module::Anything, a1: u32| -> u32 { ::orchard::bury(a0, a1) });
     let module = module.function_that_can_ask("compost", |waiting: &::neoc_module::Waiting, a0: &str| -> () { ::neoc_module::block_on(waiting, ::orchard::compost(a0)) });
     let module = module.function_that_can_ask("count_later", |waiting: &::neoc_module::Waiting, a0: &str| ::std::result::Result::map_err(::neoc_module::block_on(waiting, ::orchard::count_later(a0)), |mut error| ::neoc_module::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error")));
     let module = module.function("count_trees", |a0: &str| ::std::result::Result::map_err(::orchard::count_trees(a0), |mut error| ::neoc_module::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error")));
@@ -66,6 +67,7 @@ static NEOC_COUNTING_ALLOCATOR: ::neoc_module::CountingAllocator = ::neoc_module
     let module = module.function("pick", |a0: &str| ::std::option::Option::map(::orchard::pick(a0), |object| ::neoc_module::Object::<Held<::orchard::Basket>>::new(Held(object))));
     let module = module.function_that_can_ask("pitted", |waiting: &::neoc_module::Waiting, a0: &str| ::neoc_module::copied(::neoc_module::block_on(waiting, ::orchard::pitted(a0))));
     let module = module.function("plant", ::neoc_module::Either(|a0: ::neoc_module::Exact<f64>| ::std::result::Result::map_err(::orchard::plant(a0.0), |mut error| ::neoc_module::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error")), |a0: ::neoc_module::Exact<&str>| ::std::result::Result::map_err(::orchard::plant(a0.0), |mut error| ::neoc_module::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error"))));
+    let module = module.function("preserve", |a0: ::neoc_module::Anything| -> () { ::orchard::preserve(a0) });
     let module = module.function("priced", ::neoc_module::Either(|a0: ::neoc_module::Exact<f64>, a1: ::std::option::Option<&str>| -> ::std::string::String { ::orchard::priced(a0.0, a1) }, |a0: ::neoc_module::Exact<&str>, a1: ::std::option::Option<&str>| -> ::std::string::String { ::orchard::priced(a0.0, a1) }));
     let module = module.function("prune", |a0: u32| -> () { ::orchard::prune(a0) });
     let module = module.function("rest", || -> () { ::orchard::rest() });
@@ -89,6 +91,7 @@ static NEOC_COUNTING_ALLOCATOR: ::neoc_module::CountingAllocator = ::neoc_module
     let module = module.function("surveyed", |a0: &str| ::std::option::Option::map(::std::option::Option::map(::orchard::surveyed(a0), |result| { let (one, other) = result; ({ let (one, other) = one; (::neoc_module::copied(one), other) }, { let (one, other) = other; (one, ::neoc_module::copied(other)) }) }), |result| { let ((r0, r1), (r2, r3)) = result; (r0, r1, r2, r3) }));
     let module = module.function("tail", |a0: &[u8]| ::std::option::Option::map(::orchard::tail(a0), ::neoc_module::copied));
     let module = module.function("variety", |a0: &str| -> ::std::option::Option<::std::string::String> { ::orchard::variety(a0) });
+    let module = module.function("weed", |a0: ::neoc_module::Anything| -> () { ::orchard::weed(a0) });
     let module = module.function("weigh", |a0: f64| ::std::result::Result::map_err(::orchard::weigh(a0), |error| ::neoc_module::Coded::new(&error, "rotten")));
     let module = module.function_that_can_ask("weigh_later", |waiting: &::neoc_module::Waiting, a0: f64| ::std::result::Result::map_err(::neoc_module::block_on(waiting, ::orchard::weigh_later(a0)), |error| ::neoc_module::Coded::new(&error, "rotten")));
     let module = module.function("windfall", |a0: u32| ::std::option::Option::map(::orchard::windfall(a0), |object| ::neoc_module::Object::<Held<::orchard::Windfall>>::new(Held(object))));
@@ -140,6 +143,9 @@ static NEOC_COUNTING_ALLOCATOR: ::neoc_module::CountingAllocator = ::neoc_module
     let module = module.module("Stock", ::neoc_module::Module::new()
         .function("empty", || ::neoc_module::Object::<Held<::orchard::Stock<::neoc_module::Item>>>::new(Held({ ::neoc_module::room_for_parts(); ::orchard::Stock::empty() })))
         .function("size", |a0: &Held<::orchard::Stock<::neoc_module::Item>>| -> usize { ::orchard::Stock::size(&a0.0) }));
+    let module = module.module("Stone", ::neoc_module::Module::new()
+        .function("dropped", || -> u32 { ::orchard::Stone::dropped() })
+        .function("new", || ::neoc_module::Object::<Held<::orchard::Stone>>::new(Held(::orchard::Stone::new()))));
     let module = module.module("Tags", ::neoc_module::Module::new()
         .function("add", |a0: &mut Held<::orchard::Tags>, a1: &str| -> () { ::orchard::Tags::add(&mut a0.0, a1) })
         .function("new", || ::neoc_module::Object::<Held<::orchard::Tags>>::new(Held(::orchard::Tags::new()))));
@@ -306,6 +312,11 @@ impl ::neoc_module::ScriptObject for Held<::orchard::Stock<::neoc_module::Item>>
         methods
             .add("size", |a0: &Held<::orchard::Stock<::neoc_module::Item>>| -> usize { ::orchard::Stock::size(&a0.0) })
     }
+}
+
+#[rustfmt::skip]
+impl ::neoc_module::ScriptObject for Held<::orchard::Stone> {
+    const NAME: &'static str = "Stone";
 }
 
 #[rustfmt::skip]

@@ -42,7 +42,7 @@ pub struct Record {
     pub sha256: String,
     /// Of the `native.luau` of the package.
     pub types_sha256: String,
-    /// Whether it has objects, which only a `neoc` with the second interface can have.
+    /// Whether it has objects, or a function that takes any value, which only a `neoc` with the second interface can have.
     pub needs_v2: bool,
     /// The [kinds](neoc_module::interface::kind) of its functions. Those inside of plain data are only seen in a call.
     pub kinds: BTreeSet<u32>,
@@ -151,7 +151,7 @@ pub fn record(
         source: source.to_owned(),
         sha256: checksum::of(&content),
         types_sha256: checksum::of(&package.types),
-        needs_v2: uses.has_objects,
+        needs_v2: uses.needs_v2(),
         needs: uses.needs()?,
         flags: uses.flags,
         kinds: uses.kinds,
