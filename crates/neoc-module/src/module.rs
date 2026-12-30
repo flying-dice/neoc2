@@ -2,6 +2,7 @@ use std::{
     mem,
     panic::{self, AssertUnwindSafe},
     sync::OnceLock,
+    time::Duration,
 };
 
 use crate::{
@@ -526,9 +527,45 @@ pub fn make_once(made: &OnceLock<Libraries>, module: impl FnOnce() -> Module) ->
     library.map_err(drop_panic).ok()
 }
 
+/// For [`export`](crate::export): calls the flush hook of the author. A panic in it counts as false.
+#[doc(hidden)]
+pub fn flush_with(flush: fn(Duration) -> bool, milliseconds: u32) -> u32 {
+    let limit = Duration::from_millis(milliseconds.into());
+    // Unwind safe: nothing here is used after a panic.
+    let is_done = panic::catch_unwind(AssertUnwindSafe(|| flush(limit)));
+    is_done.map_err(drop_panic).unwrap_or(false).into()
+}
+
 /// Makes this library a native module: `export!(function)`, with a function that returns the [`Module`]. Once in a library.
+///
+/// A library that has output of its own on the way, such as in a queue for a thread that writes it, can add a flush hook:
+/// `export!(function, flush: hook)`, where `hook` is a `fn(Duration) -> bool`. It writes out what was queued before the call,
+/// returns within the given time, and says whether all of it is written. `neoc` calls it before the program ends and before it
+/// asks at the terminal, on any thread and also several at once, as [`interface::FlushEntry`](crate::interface::FlushEntry) says.
+///
+/// ```
+/// use std::time::Duration;
+///
+/// use neoc_module::Module;
+///
+/// fn flush(_limit: Duration) -> bool {
+///     true
+/// }
+///
+/// neoc_module::export!(Module::new, flush: flush);
+/// # assert_eq!(neoc_module_flush_v1(1), 1);
+/// ```
 #[macro_export]
 macro_rules! export {
+    ($module:expr, flush: $flush:expr) => {
+        $crate::export!($module);
+
+        // The name is `interface::FLUSH_ENTRY`.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn neoc_module_flush_v1(milliseconds: u32) -> u32 {
+            $crate::flush_with($flush, milliseconds)
+        }
+    };
     ($module:expr) => {
         fn neoc_module_libraries() -> ::std::option::Option<$crate::Libraries> {
             static MODULE: ::std::sync::OnceLock<$crate::Libraries> = ::std::sync::OnceLock::new();
@@ -790,7 +827,8 @@ mod tests {
         unsafe {
             let v1 = library.v1.modules.items()[0].functions.items();
             let v2 = library.v2.module.modules.items()[0].functions.items();
-            assert_eq!((v1.len(), v2.len()), (10, 10));
+            let count = NeocFunction::ALL.len();
+            assert_eq!((v1.len(), v2.len()), (count, count));
             for ((v1, v2), function) in v1.iter().zip(v2).zip(NeocFunction::ALL) {
                 let name = function.name().as_bytes();
                 assert_eq!((v1.name.items(), v2.name.items()), (name, name));

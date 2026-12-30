@@ -12,6 +12,7 @@ use std::{
     },
     ffi::OsStr,
     fs,
+    io::Write,
     path::Path,
     process::{Child, Command, Output, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
@@ -174,7 +175,7 @@ fn an_example_module(world: &mut World, folder: String, example: String) {
 
 /// With the Luau files that are beside the example.
 #[given(
-    regex = "^the folder `(.+)` has the example `(oven|hive|nursery)` as a package, with this in it:$"
+    regex = "^the folder `(.+)` has the example `(oven|hive|nursery|ledger)` as a package, with this in it:$"
 )]
 fn an_example_package(world: &mut World, folder: String, example: String) {
     let [init, native] = match example.as_str() {
@@ -185,6 +186,10 @@ fn an_example_package(world: &mut World, folder: String, example: String) {
         "hive" => [
             include_str!("../../neoc-module/examples/hive.luau"),
             include_str!("../../neoc-module/examples/hive-native.luau"),
+        ],
+        "ledger" => [
+            include_str!("../../neoc-module/examples/ledger.luau"),
+            include_str!("../../neoc-module/examples/ledger-native.luau"),
         ],
         _ => [
             include_str!("../../neoc-module/examples/nursery.luau"),
@@ -352,6 +357,15 @@ fn run_neoc_with_a_silent_stdin(world: &mut World, arguments: String) {
     let stdin = neoc.stdin.take();
     world.output = Some(output_in_time(neoc));
     drop(stdin);
+}
+
+#[when(regex = "^I run `neoc ([^`]+)` with this input:$")]
+fn run_neoc_with_input(world: &mut World, arguments: String, step: &Step) {
+    let mut neoc = start_neoc(world, &arguments);
+    let mut stdin = neoc.stdin.take().unwrap();
+    stdin.write_all(text_of(step).as_bytes()).unwrap();
+    drop(stdin);
+    world.output = Some(output_in_time(neoc));
 }
 
 /// Makes it the command of the scenario, and does not start it.
@@ -575,6 +589,7 @@ fn build_programs() {
         .args(["--package", "neoc-module", "--example", "hive"])
         .args(["--package", "neoc-module", "--example", "nursery"])
         .args(["--package", "neoc-module", "--example", "satchel"])
+        .args(["--package", "neoc-module", "--example", "ledger"])
         .args(["--package", "neoc-module", "--example", "no_module"])
         .args(["--target-dir", TARGET])
         .current_dir(env!("CARGO_MANIFEST_DIR"))

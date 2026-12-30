@@ -25,7 +25,7 @@
 //!   kind says otherwise. Only the name of a function, module or type cannot have a zero in it.
 //!
 //! [`v2`] adds objects. What is here stays as it is beside it, so that a library has both and every `neoc` can load it.
-//! [`HELD_ENTRY`] is beside both too.
+//! [`HELD_ENTRY`] and [`FLUSH_ENTRY`] are beside both too.
 
 use std::{
     ffi::c_void,
@@ -45,6 +45,18 @@ pub const HELD_ENTRY: &str = "neoc_module_held_v1";
 /// from any thread. The library changes it atomically, for which relaxed order is enough. It is a hint for when to collect
 /// garbage, and no limit, so it may be briefly behind.
 pub type HeldEntry = extern "C" fn() -> *const AtomicIsize;
+
+/// The symbol of a library that writes out what it has queued, a [`FlushEntry`]. It is optional: a library without it works as
+/// before, and an older `neoc` does not look for it.
+pub const FLUSH_ENTRY: &str = "neoc_module_flush_v1";
+
+/// Writes out what the library had queued before the call, such as what a thread of its own still has to write to stdout.
+/// Returns 1 if all of it is written, and 0 if not.
+///
+/// `neoc` calls it before the program ends, and before it asks something at the terminal. It can do so on any thread, at any time
+/// after loading the library, several times, and at once with other calls into the library. It returns once `milliseconds` have
+/// passed at the latest: `neoc` does not wait longer. It does not unwind, and it does not call `neoc`.
+pub type FlushEntry = extern "C" fn(milliseconds: u32) -> u32;
 
 /// Returns the same module each time, which is there until the process ends. Null if the library has a bug.
 pub type Entry = extern "C" fn() -> *const Module;
