@@ -25,13 +25,17 @@ The script author chooses `require("std")`, existing `@lute/*` imports, both, or
    [package metadata](2026-12-30-let-a-package-leave-out-generated-functions.md).
    Replace `process.exit` through the [host](2026-12-30-let-packages-share-the-program-with-their-host.md).
    Preserve output order and the exit status. Keep the [per-module permission model](2026-12-25-allow-scripts-modules-by-name.md).
-   Map existing grants such as `@rust/std/fs` to the corresponding operation group. Loading `std` must
-   never imply granting all its operations. Verify shared types, aliases and direct imports under #69.
+   A Luau entry point loads separately granted native packages on demand, as in
+   [the installed facade test](../crates/neoc-install/tests/packages/sundial.luau).
+   Loading `std` must never grant all its operations. Convert shared values without losing precision.
+   Keep each live handle with the native library that owns it.
 2. Package Lute's Luau files with private support aliases. Adapt the eight thread-bound operations.
    Check which of the 15 error signatures the public API needs. Finish socket cleanup (#63),
    cancellation and shutdown tests. Route file URLs through the filesystem grant, keep socket handles
    with their network owner and share script environment updates between process and proxy code.
-   Prove that a filesystem grant cannot load networking. Preserve the existing `@lute/*` grant names.
+   Prove that a filesystem grant cannot load networking. Preserve `@lute/*` imports. Document the
+   corresponding native package names for grants such as `@lute/fs` and `@rust/std/fs`. Require
+   explicit approval for a new package origin. An alias alone must never transfer a grant.
 3. Provision NeoCloud with pinned, trusted providers outside app uploads. Keep its database routing,
    filesystem and network limits. Omit script arguments, terminal access and process exit from app VMs.
 4. Close each VM's files on its owning thread before waiting for other VMs and before flushing errors
