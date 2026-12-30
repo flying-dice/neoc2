@@ -4,6 +4,8 @@
 //! `NATIVE_RELEASE` is the folder of a staged release. Without it, the test records and stages what cargo builds here.
 //! `NATIVE_EVIDENCE` is a file for what passed, which it writes also when a step fails.
 //!
+//! It also installs the package of `orchard-picked-native`, which leaves out some of `orchard` and has its own `greeting`.
+//!
 //! Limit: an installation only downloads the module for its own system, so only that one is tried and tampered with.
 //!
 //! It also installs `neoc-module`'s example `hive`, a package that is written by hand, with what cargo builds here.
@@ -32,6 +34,7 @@ use github::GitHub;
 /// `target`, where cargo puts its `tmp`.
 const TARGET: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/..");
 const ORCHARD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../orchard-native");
+const PICKED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../orchard-picked-native");
 const REPOSITORY: &str = "example/orchard";
 const TAG: &str = "v1.0.0";
 /// What an installation takes from the archive of the repository.
@@ -74,6 +77,106 @@ fn the_generated_package_installs_and_runs() {
     if let Err(failure) = tried {
         panic::resume_unwind(failure);
     }
+}
+
+/// Uses what stays by both ways: through the alias, and from the installed `native` itself.
+const PICKED_SCRIPT: &str = r#"--!strict
+local orchard = require("@orchard")
+local native = require("./neoc_packages/github.com/example/orchard@v1.0.0/orchard/native")
+print(orchard.greeting("Ann"))
+print(orchard.greeting("Ben"))
+local basket = orchard.packed("pear")
+basket:put("plum")
+print(basket:count(), basket:top())
+for fruit in basket do
+    print(fruit)
+end
+local harvest = orchard.Harvest.new()
+harvest:add(120)
+local ripest = harvest:ripest()
+assert(ripest)
+print(ripest:days())
+local direct = native.packed("fig")
+print(direct:count(), native.first_word("ripe fig"), native.Harvest.new():ripest())
+"#;
+
+/// Finds each left-out name at run time, which the types of the package would not let a script write.
+const PICKED_ABSENCES: &str = r#"
+local orchard = require("@orchard")
+local native = require("./neoc_packages/github.com/example/orchard@v1.0.0/orchard/native")
+print(native.greeting)
+for _, module in { orchard, native } do
+    local basket = module.packed("pear")
+    print(module.Basket.new, module.Basket.into_fruits)
+    print((pcall(function() return basket:into_fruits() end)))
+    print((pcall(function() for _ in module.Harvest.new() do end end)))
+end
+local found = 0
+for name, value in orchard do
+    if name == "greeting" then
+        found += 1
+    end
+end
+print(found)
+"#;
+
+/// Each line after the third one uses a name that is left out. A loop over a `Harvest` is not among them: Luau's checker
+/// takes a loop over any object, also without `__iter`, so only a run says that it is an error.
+const PICKED_WRONG_SCRIPT: &str = r#"--!strict
+local orchard = require("@orchard")
+local native = require("./neoc_packages/github.com/example/orchard@v1.0.0/orchard/native")
+native.greeting("Ann")
+orchard.Basket.new()
+native.Basket.new()
+orchard.packed("pear"):into_fruits()
+orchard.Basket.into_fruits(orchard.packed("pear"))
+"#;
+
+#[test]
+fn a_package_offers_what_it_chose_beside_its_own_luau() {
+    build_programs();
+    let local = TempDir::new().unwrap();
+    let release = stage_of_this_build(Path::new(PICKED), local.path(), "local");
+    let library = fs::read(release.join(asset(THIS))).unwrap();
+    let github = serve(&release);
+    let project = project();
+    let project = project.path();
+    install(&github, project, &library);
+
+    let run = |script: &str| {
+        fs::write(project.join("main.luau"), script).unwrap();
+        let output = neoc(&github, project, &["--allow", "orchard", "main.luau"]);
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    assert_eq!(
+        run(PICKED_SCRIPT),
+        "Welcome, Ann! You are guest 1.\nWelcome, Ben! You are guest 2.\n\
+         2\tplum\npear\nplum\n120\n1\tripe\tnil\n"
+    );
+    assert_eq!(
+        run(PICKED_ABSENCES),
+        "nil\nnil\tnil\nfalse\nfalse\nnil\tnil\nfalse\nfalse\n1\n"
+    );
+
+    let analyze = |file: &str, script: &str| {
+        fs::write(project.join(file), script).unwrap();
+        program("luau-analyze", project, &[file]).output().unwrap()
+    };
+    let output = analyze("right.luau", PICKED_SCRIPT);
+    assert!(output.status.success(), "{output:?}");
+    let output = analyze("wrong.luau", PICKED_WRONG_SCRIPT);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let printed = [output.stdout, output.stderr].concat();
+    let printed = String::from_utf8_lossy(&printed);
+    let lines = printed
+        .lines()
+        .filter_map(|line| line.split_once("wrong.luau(")?.1.split(',').next());
+    let mut lines: Vec<_> = lines.collect();
+    lines.dedup();
+    assert_eq!(lines, ["4", "5", "6", "7", "8"], "{printed}");
 }
 
 const HIVE: &str = "example/hive";
@@ -270,7 +373,7 @@ fn try_package(results: &mut Results) {
     build_programs();
     let local = TempDir::new().unwrap();
     let release = staged.unwrap_or_else(|| {
-        let release = stage_of_this_build(local.path(), &results.source);
+        let release = stage_of_this_build(Path::new(ORCHARD), local.path(), &results.source);
         (results.compile, results.link) = (Outcome::Passed, Outcome::Passed);
         release
     });
@@ -320,8 +423,8 @@ fn build_programs() {
 }
 
 /// Only has this system.
-fn stage_of_this_build(folder: &Path, source: &str) -> PathBuf {
-    let (package, assets) = (Path::new(ORCHARD), folder.join("assets"));
+fn stage_of_this_build(package: &Path, folder: &Path, source: &str) -> PathBuf {
+    let assets = folder.join("assets");
     record(package, source, &assets, &["--target-dir", TARGET]).unwrap();
     let release = folder.join("release");
     stage(package, &assets, source, &release, true).unwrap();

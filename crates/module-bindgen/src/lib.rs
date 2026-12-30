@@ -25,6 +25,7 @@ mod bindings;
 mod build;
 mod calls;
 pub mod cargo;
+mod left_out;
 mod names;
 mod native;
 pub mod plan;
@@ -48,9 +49,10 @@ use rustc_middle::ty::TyCtxt;
 use rustc_resolve::rustdoc;
 
 use calls::Calls;
+pub use left_out::LeftOut;
 use names::{Named, Target};
-pub use native::NativePlan;
-use plan::{Answer, Binding, Item, Loop, Offer, Plan, System, Systems};
+pub use native::{NativePlan, SystemPlan};
+use plan::{Answer, Binding, Item, Loop, Offer, Origin, Plan, System, Systems};
 use rustc::Rustc;
 use source::{Alternatives, Host};
 
@@ -65,33 +67,38 @@ pub fn plan(crate_name: &str, rustc_arguments: &[String]) -> Result<Plan, Box<dy
 
 /// Plans one native module of a compiled crate for several systems, each with its own arguments for rustc. As [`plan`],
 /// and rustc must find `neoc_module` too. rustc has built the source of the library for each of the systems.
-pub fn native_plan(crate_name: &str, systems: &[&[String]]) -> Result<NativePlan, Box<dyn Error>> {
+///
+/// Fails if `left_out` leaves a doubt about what to take from one of the systems.
+pub fn native_plan(
+    crate_name: &str,
+    systems: &[&[String]],
+    left_out: &LeftOut,
+) -> Result<NativePlan, Box<dyn Error>> {
     // One after another, since rustc needs much memory for each.
-    let plans = systems.iter().map(|arguments| {
-        let plan = plan_for(crate_name, arguments, true)?;
-        Ok::<_, Box<dyn Error>>(NativePlan::of(plan))
-    });
-    let plan = NativePlan::merge(plans.collect::<Result<Vec<_>, _>>()?)?;
+    let plans = systems
+        .iter()
+        .map(|arguments| plan_for(crate_name, arguments, true).map(SystemPlan));
+    let plan = NativePlan::merge(plans.collect::<Result<Vec<_>, _>>()?, left_out)?;
     for arguments in systems {
         plan.build_source(arguments)?;
     }
     Ok(plan)
 }
 
-/// What [`plan`] gives, and the plan of a native module for the same system, without planning twice. To merge plans
-/// for several systems, merge each of the two on its own. The source of the library is not built yet: see
-/// [`NativePlan::build_source`].
+/// What [`plan`] gives, and what a native module has for the same system, without planning twice. To merge plans
+/// for several systems, give the first to [`Plan::merge`] and the second to [`NativePlan::merge`]. The source of the
+/// library is not built yet: see [`NativePlan::build_source`].
 pub fn plan_with_native(
     crate_name: &str,
     rustc_arguments: &[String],
-) -> Result<(Plan, NativePlan), Box<dyn Error>> {
+) -> Result<(Plan, SystemPlan), Box<dyn Error>> {
     let mut plan = plan_for(crate_name, rustc_arguments, true)?;
-    let native = NativePlan::of(plan.clone());
+    let native = SystemPlan(plan.clone());
     plan.forget_native();
     Ok((plan, native))
 }
 
-/// With `has_native_module`, each binding also says what a native module gets for it.
+/// For a native module, each binding also says what the module gets for it.
 fn plan_for(
     crate_name: &str,
     rustc_arguments: &[String],
@@ -133,6 +140,7 @@ fn plan_for(
         documentation: item.documentation,
         systems: systems.clone(),
         missing: Vec::new(),
+        origin: item.origin,
         answer: match item.found {
             Found::Table(entries) => Answer::Offered(Offer::Table(entries.map(|entries| {
                 match entries.and_then(|()| built.next().expect("each has an answer")) {
@@ -212,6 +220,7 @@ struct UnbuiltItem {
     path: String,
     kind: &'static str,
     documentation: String,
+    origin: Origin,
     found: Found,
 }
 
@@ -276,10 +285,16 @@ fn find_items(
             Target::Primitive(_) => ("primitive type", String::new()),
         };
         let found = add_calls(tcx, &calls, &named, &mut unbuilt.calls);
+        let function = function_of(tcx, named.target);
+        let origin = Origin {
+            paths: named.paths,
+            function: function.map(|id| format!("{:?}", tcx.def_path_hash(id))),
+        };
         unbuilt.items.push(UnbuiltItem {
             path: named.path,
             kind,
             documentation,
+            origin,
             found,
         });
     }
@@ -312,12 +327,7 @@ fn add_calls(
         let entries = calls.entries(named);
         return Found::Table(entries.map(|entries| entries.map(|entries| all.push(entries))));
     }
-    let function = match named.target {
-        Target::Defined(id) if tcx.def_kind(id).is_fn_like() => Some(id),
-        Target::Defined(id) => constructor(tcx, id),
-        Target::Primitive(_) => None,
-    };
-    let Some(id) = function else {
+    let Some(id) = function_of(tcx, named.target) else {
         return Found::Nothing("scripts only get functions".to_owned());
     };
     match calls.of(id, &named.path, named.through) {
@@ -327,6 +337,15 @@ fn add_calls(
             Found::Calls(count)
         }
         Err(reason) => Found::Nothing(reason),
+    }
+}
+
+/// The function that a script would call for the item: itself, or what makes a variant.
+fn function_of(tcx: TyCtxt<'_>, target: Target) -> Option<DefId> {
+    match target {
+        Target::Defined(id) if tcx.def_kind(id).is_fn_like() => Some(id),
+        Target::Defined(id) => constructor(tcx, id),
+        Target::Primitive(_) => None,
     }
 }
 

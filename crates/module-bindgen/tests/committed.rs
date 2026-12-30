@@ -20,7 +20,7 @@ use std::{
     thread,
 };
 
-use module_bindgen::{NativePlan, plan::Plan};
+use module_bindgen::{LeftOut, NativePlan, SystemPlan, cargo, plan::Plan};
 use serde_json::Value;
 
 use files::check_file;
@@ -94,7 +94,8 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
 
 #[test]
 fn std_is_up_to_date() {
-    let (plan, native) = plan_for_all_systems("std");
+    let (plan, natives) = plan_for_all_systems("std");
+    let native = NativePlan::merge(natives, &LeftOut::default()).unwrap();
     let folder = Path::new(REPOSITORY).join("crates/rust-std/generated");
     check_file(&folder.join("bindings.rs"), &plan.bindings());
     check_file(&folder.join("std.luau"), &plan.luau_types());
@@ -104,12 +105,27 @@ fn std_is_up_to_date() {
 
 #[test]
 fn orchard_is_up_to_date() {
-    let (plan, native) = plan_for_all_systems("orchard");
+    let (plan, natives) = plan_for_all_systems("orchard");
+    let native = NativePlan::merge(natives.clone(), &LeftOut::default()).unwrap();
+    let folder = Path::new(REPOSITORY).join("crates/orchard-native/generated");
+    check_file(&folder.join("bindings.rs"), &plan.bindings());
+    check_native_module("orchard-native", &native);
+
+    // Here and not in a test of its own, which would plan the same crate again.
+    let package = Path::new(REPOSITORY).join("crates/orchard-picked-native");
+    let left_out = LeftOut::from_metadata(&cargo::left_out(&package).unwrap()).unwrap();
+    let native = NativePlan::merge(natives, &left_out).unwrap();
+    check_native_module("orchard-picked-native", &native);
+}
+
+fn check_native_module(package: &str, native: &NativePlan) {
     for system in systems() {
         native.build_source(&arguments_for(system)).unwrap();
     }
-    let folder = Path::new(REPOSITORY).join("crates/orchard-native/generated");
-    check_file(&folder.join("bindings.rs"), &plan.bindings());
+    let folder = Path::new(REPOSITORY)
+        .join("crates")
+        .join(package)
+        .join("generated");
     for (name, text) in native.files() {
         check_file(&folder.join(name), &text);
     }
@@ -117,18 +133,29 @@ fn orchard_is_up_to_date() {
 
 /// Or else a release of it would leave out a system, or promise one that nothing is built for.
 #[test]
-fn the_package_of_orchard_is_for_every_system() {
-    let manifest = include_str!("../../orchard-native/loom.config.luau");
-    let (_, list) = manifest.split_once("systems = {").unwrap();
-    let (list, _) = list.split_once('}').unwrap();
-    let advertised: BTreeSet<_> = list.split('"').skip(1).step_by(2).collect();
-    let systems: BTreeSet<_> = systems().collect();
-    let missing: Vec<_> = systems.difference(&advertised).collect();
-    let extra: Vec<_> = advertised.difference(&systems).collect();
-    assert!(
-        missing.is_empty() && extra.is_empty(),
-        "crates/orchard-native/loom.config.luau lacks {missing:?}, and has {extra:?} beyond rust-toolchain.toml"
-    );
+fn the_packages_of_orchard_are_for_every_system() {
+    let manifests = [
+        (
+            "orchard-native",
+            include_str!("../../orchard-native/loom.config.luau"),
+        ),
+        (
+            "orchard-picked-native",
+            include_str!("../../orchard-picked-native/loom.config.luau"),
+        ),
+    ];
+    for (package, manifest) in manifests {
+        let (_, list) = manifest.split_once("systems = {").unwrap();
+        let (list, _) = list.split_once('}').unwrap();
+        let advertised: BTreeSet<_> = list.split('"').skip(1).step_by(2).collect();
+        let systems: BTreeSet<_> = systems().collect();
+        let missing: Vec<_> = systems.difference(&advertised).collect();
+        let extra: Vec<_> = advertised.difference(&systems).collect();
+        assert!(
+            missing.is_empty() && extra.is_empty(),
+            "crates/{package}/loom.config.luau lacks {missing:?}, and has {extra:?} beyond rust-toolchain.toml"
+        );
+    }
 }
 
 /// So one native module cannot be generated for both: a plan is about an OS and a processor, and `Plan::merge` refuses
@@ -164,13 +191,14 @@ fn systems() -> impl Iterator<Item = &'static str> {
 
 #[test]
 fn lute_is_up_to_date() {
-    let (plan, native) = plan_for_all_systems("lute");
+    let (plan, natives) = plan_for_all_systems("lute");
+    let native = NativePlan::merge(natives, &LeftOut::default()).unwrap();
     let folder = Path::new(REPOSITORY).join("crates/lute-library");
     check_file(&folder.join("src/lute.rs"), &plan.bindings());
     check_file(&folder.join("native-gaps.md"), &native.gaps());
 }
 
-fn plan_for_all_systems(crate_name: &str) -> (Plan, NativePlan) {
+fn plan_for_all_systems(crate_name: &str) -> (Plan, Vec<SystemPlan>) {
     let systems: Vec<_> = systems().collect();
     // rustc needs hundreds of MB for each system, and CI limits the memory of a process.
     let plans = systems.chunks(2).flat_map(|systems| {
@@ -184,13 +212,10 @@ fn plan_for_all_systems(crate_name: &str) -> (Plan, NativePlan) {
         })
     });
     let (plans, natives): (Vec<_>, Vec<_>) = plans.unzip();
-    (
-        Plan::merge(plans).unwrap(),
-        NativePlan::merge(natives).unwrap(),
-    )
+    (Plan::merge(plans).unwrap(), natives)
 }
 
-fn plan(crate_name: &str, system: &str) -> (Plan, NativePlan) {
+fn plan(crate_name: &str, system: &str) -> (Plan, SystemPlan) {
     module_bindgen::plan_with_native(crate_name, &arguments_for(system)).unwrap()
 }
 

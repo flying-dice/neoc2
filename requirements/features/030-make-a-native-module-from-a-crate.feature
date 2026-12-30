@@ -1087,3 +1087,373 @@ Feature: Make a native module from a crate
       When I run `module-bindgen --native out --target x86_64-unknown-linux-gnu --target x86_64-unknown-linux-gnu shop` in this folder
       Then it fails with "two plans are for linux with x86_64"
       And the folder `out` is empty
+
+  Rule: A package can leave out what it does not want to offer
+    Such as what ends the program of the user, or waits for what never comes. The package's `Cargo.toml` names each function
+    and loop by the path that the report has, without the `r#` of a keyword, and says why in one line:
+    `[package.metadata.module-bindgen.functions-left-out]` for functions, constructors and methods, and
+    `[package.metadata.module-bindgen.loops-left-out]` for loops over the values of a type. The library, its types and the
+    report then do not have them, and the report gives the reason. A function goes under all of its paths on a system, such
+    as the one that a type alias gives it too. Where the module could not have it anyway, the report says that too. The
+    package can offer something of its own under the name, in Luau.
+
+    A module is for several systems, and each can give an item another path. The generator does not guess which function of
+    one system another one has: each path has to lead to a function, or to a loop, on every system of the module. Where only
+    some have it, the entry is a table that names them as the report does, such as
+    `{ reason = "..", only-on = ["windows", "linux with x86_64"] }`, and other paths cover the others. A path that leads
+    nowhere on a system that the entry is for is an error, and so is one that leads somewhere on a system that the entry is
+    not for. So a new version of the crate or a mistake does not offer what was to be left out.
+
+    Background:
+      Given a Rust crate `shop` containing:
+        """
+        pub fn exit(status: i32) { std::process::exit(status) }
+        pub fn price(fruit: &str) -> usize { fruit.len() }
+        pub struct Basket(u32);
+        impl Basket {
+            pub fn new() -> Self { Self(2) }
+            pub fn full() -> Self { Self(9) }
+            pub fn count(&self) -> u32 { self.0 }
+            pub fn empty(&mut self) { self.0 = 0 }
+        }
+        impl<'a> IntoIterator for &'a Basket {
+            type Item = u32;
+            type IntoIter = std::ops::Range<u32>;
+            fn into_iter(self) -> Self::IntoIter { 0..self.0 }
+        }
+        pub struct Tray<T>(Vec<T>);
+        impl<T> Tray<T> {
+            pub fn new() -> Self { Self(Vec::new()) }
+            pub fn size(&self) -> usize { self.0.len() }
+            pub fn most() -> u32 { 64 }
+        }
+        pub type Small = Tray<u8>;
+        #[cfg(windows)]
+        pub fn drive() -> u32 { 3 }
+        """
+      And a package that uses `shop`, `luau-vm` and `neoc-module`
+      And the package has a folder `out`
+
+    Scenario: What a package leaves out is not in the library, its types or the report
+      Given the package leaves out:
+        """
+        [package.metadata.module-bindgen.functions-left-out]
+        "shop::exit" = "it would end the program of the user"
+        "shop::Basket::full" = "a basket starts with 2"
+        "shop::Basket::empty" = "a basket keeps what it has"
+
+        [package.metadata.module-bindgen.loops-left-out]
+        "shop::Basket" = "scripts only count them"
+        """
+      When I run `module-bindgen --native out shop` in this folder
+      Then `out/native.md` has the line "- function `shop::exit`: not available: the package leaves it out: it would end the program of the user"
+      And `out/native.md` has the line "- associated function `shop::Basket::full`: not available: the package leaves it out: a basket starts with 2"
+      And `out/native.md` has the line "- method `shop::Basket::empty`: not available: the package leaves it out: a basket keeps what it has"
+      And `out/native.md` has the line "- struct `shop::Basket`: a table, without loops over a value: the package leaves it out: scripts only count them"
+      And `out/native.md` has the line "| not in it, left out by the package | 3 |"
+      And `out/native.md` has the line "- function `shop::price`: offered as `(&str) -> usize`"
+      And `out/native.rs` does not mention "::shop::exit"
+      And `out/native.rs` does not mention "::shop::Basket::full"
+      And `out/native.rs` does not mention "::shop::Basket::empty"
+      And `out/native.rs` does not mention "iterable"
+      And `out/native.luau` does not mention "exit:"
+      And `out/native.luau` does not mention "full:"
+      And `out/native.luau` does not mention "empty:"
+      And `out/native.luau` does not mention "__iter"
+      When the package runs `main.luau` with `out/native.rs` as its native module:
+        """
+        local shop = require("./module/native")
+        print(shop.exit, shop.Basket.full, shop.Basket.empty)
+        local basket = shop.Basket.new()
+        print(shop.price("pear"), basket:count())
+        print(pcall(function() return basket:empty() end) == false)
+        print(pcall(function() for _ in basket do end end) == false)
+        """
+      Then it prints:
+        """
+        nil	nil	nil
+        4	2
+        true
+        true
+        """
+
+    Scenario: A function is left out under the path of a type alias too
+      Nothing says what `T` of `Tray` is, so only the alias offers `most`. It is the same function.
+
+      Given the package leaves out:
+        """
+        [package.metadata.module-bindgen.functions-left-out]
+        "shop::Tray::most" = "nobody fills a tray"
+        """
+      When I run `module-bindgen --native out shop` in this folder
+      Then `out/native.md` has the line "- associated function `shop::Small::most`: not available: the package leaves it out: nobody fills a tray"
+      And `out/native.rs` does not mention "::most("
+
+    Scenario: A name that the crate does not have is an error
+      Given the package leaves out:
+        """
+        [package.metadata.module-bindgen.functions-left-out]
+        "shop::quit" = "there was such a function once"
+
+        [package.metadata.module-bindgen.loops-left-out]
+        "shop::Tray" = "it never had a loop"
+        """
+      When I run `module-bindgen --native out shop` in this folder
+      Then it fails with "there is no function `shop::quit` to leave out: `module-bindgen CRATE` prints the paths"
+      And it says on stderr "scripts cannot loop over `shop::Tray`, so there is no loop to leave out"
+      And the folder `out` is empty
+
+    Scenario: A function that only one of the systems has can be left out
+      Given the package leaves out:
+        """
+        [package.metadata.module-bindgen.functions-left-out]
+        "shop::drive" = "scripts have no drives"
+        """
+      When I run `module-bindgen --native out --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-msvc shop` in this folder
+      Then it fails with "there is no function `shop::drive` to leave out on linux: say with `only-on` which systems have it, and add an entry for its path there if it has another"
+      And the folder `out` is empty
+      Given the package leaves out:
+        """
+        [package.metadata.module-bindgen.functions-left-out]
+        "shop::drive" = { reason = "scripts have no drives", only-on = ["windows"] }
+        """
+      When I run `module-bindgen --native out --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-msvc shop` in this folder
+      Then `out/native.md` has the line "- function `shop::drive`: not available: the package leaves it out: scripts have no drives (only on windows)"
+      And `out/native.rs` does not mention "drive"
+
+    Scenario: A system that has the function and that `only-on` does not name is an error
+      Given the package leaves out:
+        """
+        [package.metadata.module-bindgen.functions-left-out]
+        "shop::exit" = { reason = "it would end the program of the user", only-on = ["windows"] }
+        """
+      When I run `module-bindgen --native out --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-msvc shop` in this folder
+      Then it fails with "`shop::exit` is on linux too, which its `only-on` does not name"
+      And the folder `out` is empty
+
+    Scenario: A function goes under all of the names that a system has for it
+      Windows has `exit` under `close` too, which comes first in the alphabet.
+
+      Given a Rust crate `shop` containing:
+        """
+        pub fn exit() {}
+        #[cfg(windows)]
+        pub use exit as close;
+        """
+      And the package leaves out:
+        """
+        [package.metadata.module-bindgen.functions-left-out]
+        "shop::exit" = "no exit"
+        """
+      When I run `module-bindgen --native out --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-msvc shop` in this folder
+      Then `out/native.md` has the line "- function `shop::exit`: not available: the package leaves it out: no exit (only on linux)"
+      And `out/native.md` has the line "- function `shop::close`: not available: the package leaves it out: no exit (only on windows)"
+      And `out/native.rs` does not mention "::exit("
+      And `out/native.rs` does not mention "::close("
+
+    Scenario: Where each system has another path, each path is named with its systems
+      The modules have other names on Windows, `c_long` gives its handle another one, and `Door` is an alias there, whose
+      functions and loop are under the name of its type. With the paths of Linux alone, nothing is written.
+
+      Given a Rust crate `shop` containing:
+        """
+        #[cfg(not(windows))]
+        pub mod unix {
+            pub fn exit() {}
+            pub fn stay() {}
+        }
+        #[cfg(not(windows))]
+        pub use unix as system;
+        #[cfg(windows)]
+        pub mod nt {
+            pub fn exit() {}
+            pub fn stay() {}
+        }
+        #[cfg(windows)]
+        pub use nt as system;
+        mod inner {
+            pub struct Handle<T>(T);
+            impl Handle<std::os::raw::c_long> {
+                pub fn new() -> Self { Self(1) }
+                pub fn close() {}
+            }
+            impl Handle<bool> {
+                pub fn shut() {}
+            }
+        }
+        #[cfg(not(windows))]
+        pub use inner::Handle as UnixHandle;
+        #[cfg(windows)]
+        pub use inner::Handle as WinHandle;
+        pub trait Backend { type Door; }
+        #[cfg(windows)]
+        pub struct Windows;
+        #[cfg(windows)]
+        pub struct WinDoor(u32);
+        #[cfg(windows)]
+        impl WinDoor {
+            pub fn new() -> Self { Self(1) }
+            pub fn lock(&mut self) { self.0 = 0 }
+        }
+        #[cfg(windows)]
+        impl<'a> IntoIterator for &'a WinDoor {
+            type Item = u32;
+            type IntoIter = std::ops::Range<u32>;
+            fn into_iter(self) -> Self::IntoIter { 0..self.0 }
+        }
+        #[cfg(windows)]
+        impl Backend for Windows { type Door = WinDoor; }
+        #[cfg(windows)]
+        pub type Door = <Windows as Backend>::Door;
+        #[cfg(not(windows))]
+        pub struct Door(u32);
+        #[cfg(not(windows))]
+        impl Door {
+            pub fn new() -> Self { Self(1) }
+            pub fn lock(&mut self) { self.0 = 0 }
+        }
+        #[cfg(not(windows))]
+        impl<'a> IntoIterator for &'a Door {
+            type Item = u32;
+            type IntoIter = std::ops::Range<u32>;
+            fn into_iter(self) -> Self::IntoIter { 0..self.0 }
+        }
+        """
+      And the package leaves out:
+        """
+        [package.metadata.module-bindgen.functions-left-out]
+        "shop::system::exit" = "no exit"
+        "shop::UnixHandle::close" = "a handle stays open"
+        "shop::Door::lock" = "a door stays open"
+
+        [package.metadata.module-bindgen.loops-left-out]
+        "shop::Door" = "a door only opens"
+        """
+      When I run `module-bindgen --native out --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-msvc shop` in this folder
+      Then it fails with "there is no function `shop::system::exit` to leave out on windows: say with `only-on` which systems have it, and add an entry for its path there if it has another"
+      And it says on stderr "there is no function `shop::UnixHandle::close` to leave out on windows: say with `only-on` which systems have it, and add an entry for its path there if it has another"
+      And it says on stderr "there is no function `shop::Door::lock` to leave out on windows: say with `only-on` which systems have it, and add an entry for its path there if it has another"
+      And it says on stderr "scripts cannot loop over `shop::Door` on windows: say with `only-on` which systems have it, and add an entry for its path there if it has another"
+      And the folder `out` is empty
+      Given the package leaves out:
+        """
+        [package.metadata.module-bindgen.functions-left-out]
+        "shop::system::exit" = { reason = "no exit", only-on = ["linux"] }
+        "shop::nt::exit" = { reason = "no exit", only-on = ["windows"] }
+        "shop::UnixHandle::close" = { reason = "a handle stays open", only-on = ["linux"] }
+        "shop::WinHandle::close" = { reason = "a handle stays open", only-on = ["windows"] }
+        "shop::Door::lock" = { reason = "a door stays open", only-on = ["linux"] }
+        "shop::WinDoor::lock" = { reason = "a door stays open", only-on = ["windows"] }
+
+        [package.metadata.module-bindgen.loops-left-out]
+        "shop::Door" = { reason = "a door only opens", only-on = ["linux"] }
+        "shop::WinDoor" = { reason = "a door only opens", only-on = ["windows"] }
+        """
+      When I run `module-bindgen --native out --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-msvc shop` in this folder
+      Then `out/native.md` has the line "- function `shop::system::exit`: not available: the package leaves it out: no exit (only on linux)"
+      And `out/native.md` has the line "- associated function `shop::UnixHandle::close`: not available: the package leaves it out: a handle stays open (only on linux)"
+      And `out/native.md` has the line "- method `shop::Door::lock`: not available: the package leaves it out: a door stays open (only on linux)"
+      And `out/native.md` has the line "- struct `shop::Door`: a table, without loops over a value: the package leaves it out: a door only opens (only on linux)"
+      And `out/native.md` has the line "- function `shop::nt::exit`: not available: the package leaves it out: no exit (only on windows)"
+      And `out/native.md` has the line "- associated function `shop::WinHandle::close`: not available: the package leaves it out: a handle stays open (only on windows)"
+      And `out/native.md` has the line "- method `shop::WinDoor::lock`: not available: the package leaves it out: a door stays open (only on windows)"
+      And `out/native.md` has the line "- struct `shop::WinDoor`: a table, without loops over a value: the package leaves it out: a door only opens (only on windows)"
+      And `out/native.md` has a line that begins with "- function `shop::system::stay`: offered as "
+      And `out/native.md` has a line that begins with "- function `shop::nt::stay`: offered as "
+      And `out/native.md` has a line that begins with "- associated function `shop::UnixHandle::shut`: offered as "
+      And `out/native.md` has a line that begins with "- associated function `shop::WinHandle::shut`: offered as "
+      And `out/native.md` has a line that begins with "- associated function `shop::Door::new`: offered as "
+      And `out/native.md` has a line that begins with "- associated function `shop::WinDoor::new`: offered as "
+      And `out/native.rs` does not mention "::exit("
+      And `out/native.rs` does not mention "::close("
+      And `out/native.rs` does not mention "::lock("
+      And `out/native.rs` does not mention "iterable"
+
+    Scenario: A function that two entries name has both reasons
+      Given the package leaves out:
+        """
+        [package.metadata.module-bindgen.functions-left-out]
+        "shop::Tray::most" = "nobody fills a tray"
+        "shop::Small::most" = "a small tray has no limit"
+        """
+      When I run `module-bindgen --native out shop` in this folder
+      Then `out/native.md` has the line "- associated function `shop::Small::most`: not available: the package leaves it out: a small tray has no limit; nobody fills a tray"
+
+    Scenario: The report also says why the module could not have what is left out
+      Given a Rust crate `shop` containing:
+        """
+        pub unsafe fn raw() {}
+        """
+      And the package leaves out:
+        """
+        [package.metadata.module-bindgen.functions-left-out]
+        "shop::raw" = "scripts have no use for it"
+        """
+      When I run `module-bindgen --native out shop` in this folder
+      Then `out/native.md` has a line that begins with "- function `shop::raw`: not available: the package leaves it out: scripts have no use for it. It could not be offered anyway: "
+      And `out/native.md` does not mention "| not in it, left out by the package |"
+
+    Scenario: A key that means nothing is an error
+      Given the package leaves out:
+        """
+        [package.metadata.module-bindgen.function-left-out]
+        "shop::exit" = "a missing letter"
+        """
+      When I run `module-bindgen --native out shop` in this folder
+      Then it fails with "`package.metadata.module-bindgen` cannot have `function-left-out`"
+      And the folder `out` is empty
+
+    Scenario: Without a reason, nothing is left out
+      Given the package leaves out:
+        """
+        [package.metadata.module-bindgen.functions-left-out]
+        "shop::exit" = ""
+        """
+      When I run `module-bindgen --native out shop` in this folder
+      Then it fails with "needs a reason, which is a text of one line"
+      And the folder `out` is empty
+
+    @serial
+    Scenario: What `neoc` changes in the standard library can be left out of its native module
+      Given the package leaves out:
+        """
+        [package.metadata.module-bindgen.functions-left-out]
+        "std::boxed::Box::into_non_null" = "the memory of its value would never be free again"
+        "std::boxed::Box::into_non_null_with_allocator" = "the memory of its value would never be free again"
+        "std::mem::ManuallyDrop::new" = "the memory of its value would never be free again"
+        "std::mem::MaybeUninit::new" = "the memory of its value would never be free again"
+        "std::mem::forget" = "the memory of its value would never be free again"
+        "std::process::abort" = "it would lose what the script has printed"
+        "std::process::exit" = "it would lose what the script has printed"
+        "std::sync::Barrier::wait" = "nothing could wake the script again"
+        "std::sync::Once::wait" = "nothing could wake the script again"
+        "std::sync::Once::wait_force" = "nothing could wake the script again"
+        "std::sync::OnceLock::wait" = "nothing could wake the script again"
+        "std::sync::mpsc::Receiver::recv" = "nothing is sent while it waits, use `try_recv`"
+        "std::sync::mpsc::Receiver::recv_timeout" = "nothing is sent while it waits, use `try_recv`"
+        "std::sync::mpsc::sync_channel" = "it aborts the program if there is too little memory, use `channel`"
+        "std::thread::park" = "nothing could wake the script again"
+
+        [package.metadata.module-bindgen.loops-left-out]
+        "std::sync::mpsc::Receiver" = "a loop could wait for ever"
+        """
+      When I run `module-bindgen --native out std` in this folder
+      Then it writes `native.luau`, `native.md` and `native.rs` into `out`
+      And `out/native.md` has a line that begins with "- associated function `std::boxed::Box::into_non_null`: not available: the package leaves it out: "
+      And `out/native.md` has a line that begins with "- function `std::process::exit`: not available: the package leaves it out: "
+      And `out/native.md` has a line that begins with "- function `std::process::abort`: not available: the package leaves it out: it would lose what the script has printed. It could not be offered anyway: "
+      And `out/native.md` has the line "- struct `std::sync::mpsc::Receiver`: a table, without loops over a value: the package leaves it out: a loop could wait for ever"
+      And `out/native.rs` does not mention "::into_non_null"
+      And `out/native.rs` does not mention "::ManuallyDrop::new("
+      And `out/native.rs` does not mention "::MaybeUninit::new("
+      And `out/native.rs` does not mention "::mem::forget("
+      And `out/native.rs` does not mention "::process::abort("
+      And `out/native.rs` does not mention "::process::exit("
+      And `out/native.rs` does not mention "::Barrier::wait("
+      And `out/native.rs` does not mention "::Once::wait("
+      And `out/native.rs` does not mention "::Once::wait_force("
+      And `out/native.rs` does not mention "::OnceLock::wait("
+      And `out/native.rs` does not mention "::Receiver::recv("
+      And `out/native.rs` does not mention "::Receiver::recv_timeout("
+      And `out/native.rs` does not mention "::mpsc::sync_channel("
+      And `out/native.rs` does not mention "::thread::park("

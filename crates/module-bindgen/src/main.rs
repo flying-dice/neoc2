@@ -4,6 +4,8 @@
 //! once for each system, the module is for those systems, and not for this one. With `--release` before those, it plans the
 //! crates as a release build has them.
 //!
+//! A native module does not have what `package.metadata.module-bindgen` of the package leaves out.
+//!
 //! The driver does the work. It does not start without rustc's libraries, so this program, which needs
 //! none of them, finds them for it.
 
@@ -91,6 +93,16 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         }
         of_rustc.push(format!("@{}", file.path().display()));
         files.push(file);
+    }
+    // Only a native module leaves something out.
+    if format.first().is_some_and(|option| option == "--native") {
+        let left_out = cargo::left_out(folder)?;
+        if !left_out.is_null() {
+            let mut file = NamedTempFile::new()?;
+            file.write_all(left_out.to_string().as_bytes())?;
+            format.extend(["--left-out".into(), file.path().into()]);
+            files.push(file);
+        }
     }
     let status = driver(folder)?
         .args(format)

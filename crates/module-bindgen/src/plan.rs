@@ -41,6 +41,17 @@ pub struct Item {
     pub answer: Answer,
     /// In the plan of a native module, the signatures that the bindings have and the module has not.
     pub(crate) missing: Vec<Missing>,
+    pub(crate) origin: Origin,
+}
+
+/// What a package's selection of what to leave out finds an item by. It is not printed, and does not keep two items apart.
+#[derive(Clone, Default)]
+pub(crate) struct Origin {
+    /// As in [`Item::path_in_report`], all that lead to the item on its system.
+    pub paths: Vec<String>,
+    /// The definition of the function that the item is, whether or not scripts get it. It is rustc's own name for it,
+    /// which is only compared with those of the same system.
+    pub function: Option<String>,
 }
 
 /// A signature that a native module does not have. It has no types in it, which each system can define elsewhere, so
@@ -86,6 +97,8 @@ pub(crate) enum Needs {
     SeveralResults,
     /// A value whose type the script chooses, or that the function only takes.
     AnyValue,
+    /// Nothing: the package leaves it out.
+    LeftOut,
     Other,
 }
 

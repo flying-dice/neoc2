@@ -4,6 +4,7 @@
 use std::{collections::BTreeSet, error::Error, slice};
 
 use crate::{
+    LeftOut,
     build::native_bindings,
     plan::{Answer, Binding, Item, Loop, Missing, Needs, NotNative, Offer, Plan},
     rustc::Rustc,
@@ -12,6 +13,11 @@ use crate::{
 
 /// What rustc calls the items that are functions, also if scripts cannot have them.
 const KINDS_OF_FUNCTIONS: [&str; 3] = ["function", "method", "associated function"];
+
+/// What a native module can have on one system, before the package's selection of what to leave out. Whether an entry
+/// of it leaves a doubt is only known with all systems, so only [`NativePlan::merge`] takes the selection from them.
+#[derive(Clone)]
+pub struct SystemPlan(pub(crate) Plan);
 
 /// The plan of a native module: that of the crate, without what the module cannot have, and with the reasons.
 pub struct NativePlan {
@@ -22,20 +28,17 @@ impl NativePlan {
     /// The name of the file with the report.
     pub const REPORT: &str = "native.md";
 
-    /// The plan must have the sources for a native module.
-    pub(crate) fn of(mut plan: Plan) -> Self {
-        for item in &mut plan.items {
-            item.missing = missing(&item.answer);
-            item.answer = native_answer(&item.answer);
-        }
-        drop_loops_without_values(&mut plan);
-        leave_out_empty_tables(&mut plan);
-        Self { plan }
-    }
-
-    /// One plan from those for several systems, as [`Plan::merge`] does it.
-    pub fn merge(plans: impl IntoIterator<Item = Self>) -> Result<Self, String> {
-        let plan = Plan::merge(plans.into_iter().map(|plan| plan.plan))?;
+    /// One module for all of these systems, without what `left_out` names, as [`Plan::merge`] does it.
+    ///
+    /// Fails too if `left_out` leaves a doubt about what to take from one of the systems, as after a mistake or a new
+    /// version of the crate.
+    pub fn merge(
+        plans: impl IntoIterator<Item = SystemPlan>,
+        left_out: &LeftOut,
+    ) -> Result<Self, String> {
+        let mut plans: Vec<_> = plans.into_iter().map(|plan| plan.0).collect();
+        left_out.take_from(&mut plans)?;
+        let plan = Plan::merge(plans.into_iter().map(without_what_it_cannot_have))?;
         Ok(Self { plan })
     }
 
@@ -90,6 +93,17 @@ impl NativePlan {
     }
 }
 
+/// The plan must have the sources for a native module.
+fn without_what_it_cannot_have(mut plan: Plan) -> Plan {
+    for item in &mut plan.items {
+        item.missing = missing(&item.answer);
+        item.answer = native_answer(&item.answer);
+    }
+    drop_loops_without_values(&mut plan);
+    leave_out_empty_tables(&mut plan);
+    plan
+}
+
 fn is_offered_function(item: &Item) -> bool {
     matches!(item.answer, Answer::Offered(Offer::Function(_)))
 }
@@ -99,7 +113,12 @@ fn native_answer(answer: &Answer) -> Answer {
         Answer::Offered(Offer::Function(bindings)) => {
             let offered = native_bindings(bindings);
             if offered.is_empty() {
-                let against = bindings.iter().find_map(obstacle);
+                // Of a function that the package leaves out, one signature that the module could have had is enough
+                // to not say that it could not be offered anyway. Its reason is the shortest.
+                let against = bindings.iter().filter_map(obstacle).min_by_key(|against| {
+                    let is_left_out = against.needs == Some(Needs::LeftOut);
+                    is_left_out.then_some(against.reason.len())
+                });
                 Answer::NotAvailable(against.expect("a function has bindings").reason.clone())
             } else {
                 Answer::Offered(Offer::Function(offered))
