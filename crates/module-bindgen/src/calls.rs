@@ -833,10 +833,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 .native_object(held)
                 .map_err(|why| NotNative::needing(Needs::Objects, refused(&format!(": {why}"))));
         }
-        if returns.has_object_in_pair() {
-            let reason = refused(": an object cannot be one of several results");
-            return Err(NotNative::needing(Needs::Objects, reason));
-        }
+        self.native_objects(value, returns)
+            .map_err(|why| NotNative::needing(Needs::Objects, refused(&format!(": {why}"))))?;
         if returns.ends_with_optional_pair() {
             let reason = refused(
                 ": an `Option` of a pair inside another pair gives one `nil` in place of two results, which a native module cannot say",
@@ -851,6 +849,27 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         Err(NotNative::new(refused("")))
     }
 
+    /// As [`Self::native_object`], for each object that is in the value, also one of several results.
+    fn native_objects(&self, value: Ty<'tcx>, returns: &Returns) -> Result<(), &'static str> {
+        match returns {
+            Returns::Object(_) => self.native_object(value),
+            Returns::Borrowed(inside) => value
+                .builtin_deref(true)
+                .map_or(Ok(()), |value| self.native_objects(value, inside)),
+            Returns::Optional(inside) => self
+                .inside_option(value)
+                .map_or(Ok(()), |value| self.native_objects(value, inside)),
+            Returns::Pair(both) => {
+                let ty::Tuple(values) = *value.kind() else {
+                    return Ok(());
+                };
+                let mut all = values.iter().zip(&**both);
+                all.try_for_each(|(value, returns)| self.native_objects(value, returns))
+            }
+            Returns::Never | Returns::Text | Returns::Item | Returns::AsItIs(_) => Ok(()),
+        }
+    }
+
     /// The type of the value, if the result is one object or an `Option` of one: itself, or a clone of what a reference leads to.
     fn object_in(&self, value: Ty<'tcx>, returns: &Returns) -> Option<Ty<'tcx>> {
         match returns {
@@ -861,7 +880,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
     }
 
-    /// The type that a binding for a native module returns for this value. `None` for what has none, such as an object.
+    /// The type that a binding for a native module returns for this value, to ask rustc whether `neoc-module` returns it.
     fn native_type(&self, value: Ty<'tcx>, returns: &Returns) -> Option<Ty<'tcx>> {
         match returns {
             Returns::Never => Some(self.tcx.types.unit),
@@ -887,7 +906,9 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 }
                 Some(Ty::new_tup(self.tcx, &all))
             }
-            Returns::Object(_) => None,
+            // The type of an object is one of the library's own, which does not exist here. `f64` stands in for it: both can be
+            // one of several results. [`Self::native_objects`] has checked the object itself.
+            Returns::Object(_) => Some(self.tcx.types.f64),
         }
     }
 

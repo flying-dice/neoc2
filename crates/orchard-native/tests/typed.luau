@@ -92,3 +92,11 @@ for name, number in pantry do
 end
 local first: string?, its: number? = pantry:first()
 assert(first == "pears" and its == 3)
+
+-- Also for objects among several results.
+local basket: orchard.Basket, ripeness: orchard.Ripeness = orchard.crated("pear", 3)
+assert(basket:top() == "pear" and ripeness:days() == 3)
+local same: orchard.Pantry<string, number>, size: number = pantry:counted()
+assert(same:len() == 1 and size == 1)
+local taken: string?, its_value: number? = same:into_first()
+assert(taken == "pears" and its_value == 3)

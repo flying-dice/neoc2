@@ -718,7 +718,7 @@ impl Drop for Counted {
 }
 
 fn counted(dropped: &'static AtomicUsize) -> Inner {
-    Inner(give_text(kind::TEXT, Counted(dropped)))
+    Inner::without_object(give_text(kind::TEXT, Counted(dropped)))
 }
 
 #[test]
@@ -727,7 +727,7 @@ fn what_several_results_own_is_freed_once() {
     let declared = kind::several(&[kind::TEXT, kind::TEXT], false);
     let returned = together(declared, [counted(&DROPPED), counted(&DROPPED)]);
     assert_eq!(DROPPED.load(SeqCst), 0);
-    drop(Inner(returned));
+    drop(Inner::without_object(returned));
     assert_eq!(DROPPED.load(SeqCst), 2);
 }
 
@@ -735,12 +735,64 @@ fn what_several_results_own_is_freed_once() {
 fn an_item_that_fails_is_the_result_and_frees_the_others() {
     static DROPPED: AtomicUsize = AtomicUsize::new(0);
     let declared = kind::several(&[kind::TEXT, kind::TEXT, kind::TEXT], false);
-    let failed = Inner(give_text(kind::PANIC, Counted(&DROPPED)));
+    let failed = Inner::without_object(give_text(kind::PANIC, Counted(&DROPPED)));
     let returned = together(declared, [counted(&DROPPED), failed, counted(&DROPPED)]);
     assert_eq!(returned.kind, kind::PANIC);
     assert_eq!(DROPPED.load(SeqCst), 2);
-    drop(Inner(returned));
+    drop(Inner::without_object(returned));
     assert_eq!(DROPPED.load(SeqCst), 3);
+}
+
+/// Data that is deeper than any that `neoc` takes, which fails when it is converted.
+fn too_deep_data() -> Data {
+    (0..=interface::DEEPEST_DATA).fold(Data::Nothing, |data, _| Data::List(vec![data]))
+}
+
+/// An object that counts its drops, and then panics, which must not leave the destructor.
+struct Fragile(&'static AtomicUsize);
+
+impl Drop for Fragile {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, SeqCst);
+        panic!("it broke");
+    }
+}
+
+impl ScriptObject for Fragile {
+    const NAME: &'static str = "Fragile";
+}
+
+#[test]
+fn a_value_that_fails_frees_the_objects_of_the_others_once() {
+    static DROPPED: AtomicUsize = AtomicUsize::new(0);
+    let fragile = || Object::new(Fragile(&DROPPED));
+    let fail = of(move || {
+        (
+            Object::new(Fragile(&DROPPED)),
+            too_deep_data(),
+            Some(Object::new(Fragile(&DROPPED))),
+            None::<Object<Fragile>>,
+        )
+    });
+    with_result(fail, &[], |returned| {
+        assert_eq!(returned.kind, kind::PANIC);
+        assert_eq!(DROPPED.load(SeqCst), 2);
+    });
+    assert_eq!(DROPPED.load(SeqCst), 2);
+    // A result that is complete leaves its objects to `neoc`.
+    let pair = of(move || (fragile(), 1.0));
+    let mut object = std::ptr::null_mut();
+    with_result(pair, &[], |returned| {
+        assert_eq!(
+            returned.kind,
+            kind::several(&[kind::OBJECT, kind::F64], false)
+        );
+        // SAFETY: of the kind just checked.
+        object = unsafe { (*returned.payload.several).object };
+    });
+    assert_eq!(DROPPED.load(SeqCst), 2);
+    // SAFETY: it was made as `Object` makes it, and nothing else frees it.
+    drop(unsafe { Box::from_raw(object.cast::<std::mem::ManuallyDrop<Fragile>>()) });
 }
 
 #[test]

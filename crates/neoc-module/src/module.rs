@@ -32,6 +32,8 @@ pub(crate) struct Described {
     pub(crate) result_type: Option<TypeOf>,
     /// The kinds of the values of a listed result.
     pub(crate) listed: &'static [u32],
+    /// The type of each of these that is an object.
+    pub(crate) listed_types: &'static [Option<TypeOf>],
     pub(crate) flags: u32,
     pub(crate) call: Call,
 }
@@ -70,8 +72,8 @@ impl Module {
     /// `&T`, changes it as a `&mut T`, and takes it as an `Object<T>`. Then it runs on the thread of the script only. A text that it returns can
     /// be borrowed from an object that it reads or changes. It returns an `Option<Object<T>>` for one that need not be there, but cannot take
     /// one. One that takes an object as `Object<T>` cannot have an `Option`, a `Vec` or an [`Exact`](crate::Exact) argument, but for an
-    /// `Option` of a 64-bit integer. An object cannot be one of several results. For loops over an object there is
-    /// [`Methods::iterable`](crate::Methods::iterable).
+    /// `Option` of a 64-bit integer. An `Object<T>` or `Option<Object<T>>` can also be one of several results, as in
+    /// `(Object<Reader>, Object<Writer>)`. For loops over an object there is [`Methods::iterable`](crate::Methods::iterable).
     ///
     /// It can run on several threads at once. A closure must name the types of its arguments, and cannot capture anything:
     ///
@@ -120,6 +122,28 @@ impl Module {
     /// Module::new().function_on_thread("count", count);
     /// ```
     ///
+    /// Nor can it give one among several results:
+    ///
+    /// ```compile_fail
+    /// # use neoc_module::{Module, Object, ScriptObject};
+    /// struct Database;
+    /// impl ScriptObject for Database {
+    ///     const NAME: &'static str = "Database";
+    /// }
+    ///
+    /// Module::new().function_on_thread("open", || (Object::new(Database), 1.0));
+    /// ```
+    ///
+    /// ```compile_fail
+    /// # use neoc_module::{Module, Object, ScriptObject, Waiting};
+    /// struct Database;
+    /// impl ScriptObject for Database {
+    ///     const NAME: &'static str = "Database";
+    /// }
+    ///
+    /// Module::new().function_that_can_ask("open", |_: &Waiting| (1.0, Some(Object::new(Database))));
+    /// ```
+    ///
     /// A metamethod such as `__index` and the function given to `table.sort` or `string.gsub` cannot wait, so a call from there is an error, and the
     /// function does not run. If a module calls it while it loads, `require` fails, but the function and the rest of the module still run.
     ///
@@ -141,6 +165,7 @@ impl Module {
                 !has_object(
                     <F as Function<'static, Arguments, R>>::TYPES,
                     <F as Function<'static, Arguments, R>>::RESULT_TYPE,
+                    <F as Function<'static, Arguments, R>>::RESULT_LISTED_TYPES,
                 ),
                 "a function on another thread cannot have objects: they stay on the thread of the script"
             );
@@ -182,6 +207,7 @@ impl Module {
                 !has_object(
                     <F as FunctionThatCanAsk<'static, Arguments, R>>::TYPES,
                     <F as FunctionThatCanAsk<'static, Arguments, R>>::RESULT_TYPE,
+                    <F as FunctionThatCanAsk<'static, Arguments, R>>::RESULT_LISTED_TYPES,
                 ),
                 "a function on another thread cannot have objects: they stay on the thread of the script"
             );
@@ -210,6 +236,7 @@ impl Module {
             result: kind::NOTHING,
             result_type: None,
             listed: &[],
+            listed_types: &[],
             flags: flag::FROM_NEOC,
             call: of_neoc,
         });
@@ -341,6 +368,7 @@ impl Described {
             result: <F as Function<'static, Arguments, R>>::RESULT,
             result_type: <F as Function<'static, Arguments, R>>::RESULT_TYPE,
             listed: <F as Function<'static, Arguments, R>>::RESULT_LISTED,
+            listed_types: <F as Function<'static, Arguments, R>>::RESULT_LISTED_TYPES,
             flags,
             call: <F as Function<'static, Arguments, R>>::call,
         }
@@ -360,6 +388,7 @@ impl Described {
             result: <F as FunctionThatCanAsk<'static, Arguments, R>>::RESULT,
             result_type: <F as FunctionThatCanAsk<'static, Arguments, R>>::RESULT_TYPE,
             listed: <F as FunctionThatCanAsk<'static, Arguments, R>>::RESULT_LISTED,
+            listed_types: <F as FunctionThatCanAsk<'static, Arguments, R>>::RESULT_LISTED_TYPES,
             flags: flag::ON_THREAD | flag::CAN_ASK,
             // SAFETY: both are function pointers. `flag::CAN_ASK` says which one this is, so whoever calls it casts it back.
             call: unsafe { mem::transmute::<CallThatCanAsk, Call>(call) },
@@ -383,6 +412,7 @@ impl Described {
     /// The types of the objects that it takes and returns.
     fn types_used(&self) -> impl Iterator<Item = TypeOf> {
         let values = self.types.iter().chain([&self.result_type]);
+        let values = values.chain(self.listed_types);
         values.filter_map(|used| *used)
     }
 
@@ -397,7 +427,8 @@ impl Described {
             }
         };
         let parameters = self.parameters.iter().zip(self.types);
-        let listed = self.listed.iter().map(|kind| value(*kind, None));
+        let listed = self.listed.iter().zip(self.listed_types);
+        let listed = listed.map(|(kind, used)| value(*kind, *used));
         v2::Function {
             name: text(self.name),
             parameters: followed_by(parameters.map(|(kind, used)| value(*kind, *used)), listed),
@@ -445,15 +476,23 @@ pub(crate) const fn has_anything(parameters: &[u32]) -> bool {
     false
 }
 
-pub(crate) const fn has_object(parameters: &[Option<TypeOf>], result: Option<TypeOf>) -> bool {
+pub(crate) const fn has_object(
+    parameters: &[Option<TypeOf>],
+    result: Option<TypeOf>,
+    listed: &[Option<TypeOf>],
+) -> bool {
+    result.is_some() || has_type(parameters) || has_type(listed)
+}
+
+const fn has_type(types: &[Option<TypeOf>]) -> bool {
     let mut place = 0;
-    while place < parameters.len() {
-        if parameters[place].is_some() {
+    while place < types.len() {
+        if types[place].is_some() {
             return true;
         }
         place += 1;
     }
-    result.is_some()
+    false
 }
 
 fn leak_list<T>(items: impl Iterator<Item = T>) -> List<T> {

@@ -4,7 +4,8 @@ Date: 2026-12-29
 
 ## Status
 
-Proposed. [Listing the kinds of more results](2026-12-30-list-the-kinds-of-more-results.md) extends it to 8 values and to pairs in each other.
+Proposed. [Listing the kinds of more results](2026-12-30-list-the-kinds-of-more-results.md) extends it to 8 values and to pairs in each other, and
+[passing objects among several results](2026-12-30-pass-objects-among-several-results.md) to objects.
 
 ## Context
 
