@@ -407,6 +407,8 @@ native = {
 | `loops` | a type that scripts can [loop over](#loops). Name `objects` too |
 | `optional_integers` | an `Option<u64>` or `Option<i64>` as an argument or a result |
 | `several_results` | a function that returns a tuple |
+| `several_in_loops` | a type whose [loop](#loops) gives a tuple for each entry. Name `loops` and `several_results` too |
+| `items` | a [`neoc_module::Item` or `Key`](#containers) as an argument, a result or an entry |
 | `can_ask` | a function that [asks whether anybody waits](#stop-when-nobody-waits), also each `async fn` of a generated module |
 | `spawn`, `wait`, `create_vm` and so on | this [function of neoc](#use-functions-of-neoc), by the name that it has in scripts |
 

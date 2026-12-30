@@ -20,16 +20,22 @@ pub const LOOPS: &str = "loops";
 pub const OPTIONAL_INTEGERS: &str = "optional_integers";
 /// [`kind::several`]
 pub const SEVERAL_RESULTS: &str = "several_results";
+/// A method with [`flag::NEXT`] that gives [`kind::several`] results. A `neoc` can know both and not this.
+pub const SEVERAL_IN_LOOPS: &str = "several_in_loops";
+/// [`kind::ITEM`], [`kind::OPTIONAL_ITEM`] and [`kind::KEY`]
+pub const ITEMS: &str = "items";
 /// [`flag::CAN_ASK`]
 pub const CAN_ASK: &str = "can_ask";
 
 /// The names of what is in the interface. Those of the functions of `neoc` are apart from them.
-pub const INTERFACE: [&str; 6] = [
+pub const INTERFACE: [&str; 8] = [
     OBJECTS,
     OPTIONAL_OBJECTS,
     LOOPS,
     OPTIONAL_INTEGERS,
     SEVERAL_RESULTS,
+    SEVERAL_IN_LOOPS,
+    ITEMS,
     CAN_ASK,
 ];
 
@@ -56,6 +62,7 @@ pub fn of_kind(kind: u32) -> Option<Vec<&'static str>> {
         kind::OBJECT | kind::OBJECT_TO_CHANGE | kind::OBJECT_TO_TAKE => vec![OBJECTS],
         kind::OPTIONAL_U64 | kind::OPTIONAL_I64 => vec![OPTIONAL_INTEGERS],
         kind::OPTIONAL_OBJECT => vec![OPTIONAL_OBJECTS],
+        kind::ITEM | kind::OPTIONAL_ITEM | kind::KEY => vec![ITEMS],
         _ => return None,
     })
 }
@@ -78,6 +85,11 @@ pub fn of_flags(flags: u32) -> Option<Vec<&'static str>> {
     let known = FLAGS.iter().fold(unnamed, |known, (flag, _)| known | flag);
     let named = FLAGS.iter().filter(|(flag, _)| flags & flag != 0);
     (flags & !known == 0).then(|| named.map(|(_, name)| *name).collect())
+}
+
+/// What a function with these flags and this result needs besides what [`of_flags`] and [`of_kind`] say of each.
+pub fn of_both(flags: u32, result: u32) -> Option<&'static str> {
+    (flags & flag::NEXT != 0 && kind::is_several(result)).then_some(SEVERAL_IN_LOOPS)
 }
 
 /// Why a host that has `offered` cannot have a library that needs `needs`. `None` if it can. A host can leave out functions of `neoc`, but
@@ -114,11 +126,11 @@ mod tests {
     /// The highest kind and all flags. A new one goes in here, and needs a name unless this list has it.
     #[test]
     fn each_kind_and_flag_is_of_the_first_interface_or_has_a_name() {
-        for value in 0..=kind::OPTIONAL_OBJECT {
+        for value in 0..=kind::KEY {
             let needs = of_kind(value).unwrap();
             assert_eq!(needs.is_empty(), value <= kind::MAP, "{value}");
         }
-        assert_eq!(of_kind(kind::OPTIONAL_OBJECT + 1), None);
+        assert_eq!(of_kind(kind::KEY + 1), None);
         let flags = [
             flag::ON_THREAD,
             flag::FROM_NEOC,
@@ -142,6 +154,15 @@ mod tests {
         );
         assert_eq!(of_kind(several | 1 << 25), None);
         assert_eq!(of_kind(kind::several(&[kind::TEXT, 200], false)), None);
+    }
+
+    #[test]
+    fn several_results_need_another_name_in_a_loop() {
+        let several = kind::several(&[kind::TEXT, kind::ITEM], false);
+        assert_eq!(of_kind(several), Some(vec![SEVERAL_RESULTS, ITEMS]));
+        assert_eq!(of_both(flag::NEXT, several), Some(SEVERAL_IN_LOOPS));
+        assert_eq!(of_both(flag::NEXT, kind::TEXT), None);
+        assert_eq!(of_both(flag::ON_THREAD, several), None);
     }
 
     #[test]

@@ -36,5 +36,6 @@ The interface has plain data, but no 64-bit integers in it, and [an older `neoc`
 
 ## Consequences
 
-- An older `neoc` refuses a library that uses one of these kinds when it loads it.
+- An older `neoc` refuses a library that uses one of these kinds, or a loop with several results, when it loads it. A package [names them](2026-12-30-let-packages-name-what-their-library-needs.md)
+  as `items` and `several_in_loops`, so that a user learns it before the installation.
 - The library copies each text that it keeps, and `neoc` does not count that for the limit of the script, as for all memory of a library.
