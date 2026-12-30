@@ -55,6 +55,7 @@ pub fn native_bindings(bindings: &[Binding]) -> Vec<Binding> {
 
 /// A native module has one function for a name, with an `Either` of the sources of its signatures. So rustc builds that too,
 /// for each function with several. Where it refuses one, it builds what is left without the signatures that have
+/// [what a script chooses](against_chosen), then without those that give the [values of pairs in each other](against_nested), and then without all that have
 /// [several results, or an optional 64-bit integer](against_newer), so that these take no signature from a function. Where it
 /// refuses that too, no signature of the function can be in the native module.
 ///
@@ -82,9 +83,12 @@ pub fn build_native_functions(
 struct Combined {
     /// Where its item is.
     place: usize,
-    /// Whether rustc can also build it without the signatures that [`against_newer`] has a reason for.
-    can_leave_out: bool,
+    /// For each smaller set of signatures that rustc can also build, in turn, why the others are not in it.
+    steps: Vec<Against>,
 }
+
+/// Why a signature is not beside others, if it is one to leave out.
+type Against = fn(&Binding) -> Option<NotNative>;
 
 impl Combined {
     /// Takes from the function what rustc has refused.
@@ -97,11 +101,13 @@ impl Combined {
                 let against = refused_by_rustc(&message);
                 refuse_native(bindings, |_| Some(against.clone()));
             }
-            // rustc has refused all together, and accepted what was left.
-            Ok(function) if self.can_leave_out && function.otherwise.is_none() => {
-                refuse_native(bindings, against_newer);
+            Ok(function) => {
+                // rustc has refused all before the step that it accepted, if it took one.
+                let taken = self.steps.len() - function.otherwise.len();
+                if let Some(&against) = self.steps[..taken].last() {
+                    refuse_native(bindings, against);
+                }
             }
-            Ok(_) => {}
         }
     }
 }
@@ -127,19 +133,24 @@ fn combine_signatures(items: &mut [Item]) -> Vec<(Combined, Attempt)> {
         let [_, _, ..] = &native[..] else {
             continue;
         };
-        let older = left_without(&native, against_newer);
-        let can_leave_out = !older.is_empty() && older.len() < native.len();
+        let mut steps = Vec::new();
+        let mut otherwise = Vec::new();
+        let mut fewest = native.len();
+        for against in [against_chosen, against_nested, against_newer] {
+            let left = left_without(&native, against);
+            if !left.is_empty() && left.len() < fewest {
+                fewest = left.len();
+                steps.push(against as Against);
+                otherwise.push(together(&left));
+            }
+        }
         let attempt = Ok(Alternatives {
             function: None,
             loops_over: None,
             best: together(&native),
-            otherwise: can_leave_out.then(|| together(&older)),
+            otherwise,
         });
-        let combined = Combined {
-            place,
-            can_leave_out,
-        };
-        all.push((combined, attempt));
+        all.push((Combined { place, steps }, attempt));
     }
     all
 }
@@ -168,7 +179,12 @@ fn together(of: &[Binding]) -> Binding {
 fn refuse_beside_objects(bindings: &mut [Binding], native: &[Binding]) -> Vec<Binding> {
     let against_optional: fn(&_) -> _ =
         |one| against_newer(one).or_else(|| against_optional_object(one));
-    for against in [against_newer, against_optional] {
+    for against in [
+        against_chosen,
+        against_nested,
+        against_newer,
+        against_optional,
+    ] {
         let left = left_without(native, against);
         if left.len() == 1 || (!left.is_empty() && !left.iter().any(has_object)) {
             refuse_native(bindings, against);
@@ -189,6 +205,20 @@ fn has_object(binding: &Binding) -> bool {
 /// alone: it has what a script chooses, an object with a type parameter, several results, or a 64-bit integer that can be
 /// missing. Native modules had the other kinds before these.
 fn against_newer(binding: &Binding) -> Option<NotNative> {
+    against_chosen(binding)
+        .or_else(|| against_results(binding, 2))
+        .or_else(|| against_optional_large(binding))
+}
+
+/// Why a signature with the values of pairs in each other is left out before the others that [`against_newer`] has a
+/// reason for: only these are more than 2, and native modules had pairs before them.
+fn against_nested(binding: &Binding) -> Option<NotNative> {
+    against_chosen(binding).or_else(|| against_results(binding, 3))
+}
+
+/// Why a signature with what a script chooses, or with an object that holds some, is left out before all others: native modules had
+/// pairs, also in each other, before these.
+fn against_chosen(binding: &Binding) -> Option<NotNative> {
     if binding.types().any(|of| is_item(&of.luau)) {
         let reason = "a native module cannot have what a script chooses beside the other signatures of this function";
         return Some(NotNative::needing(Needs::AnyValue, reason));
@@ -198,14 +228,23 @@ fn against_newer(binding: &Binding) -> Option<NotNative> {
         let reason = "a native module cannot have an object of a type with a type parameter beside the other signatures of this function";
         return Some(NotNative::needing(Needs::Objects, reason));
     }
+    None
+}
+
+/// The reason against a signature that has at least `fewest` results.
+fn against_results(binding: &Binding, fewest: usize) -> Option<NotNative> {
     let result = match &binding.result.luau {
         LuauType::Optional(inside) => inside,
         other => other,
     };
-    if matches!(result, LuauType::Several(_)) {
+    let has_them = matches!(result, LuauType::Several(all) if all.len() >= fewest);
+    has_them.then(|| {
         let reason = "a native module cannot have several results beside the other signatures of this function";
-        return Some(NotNative::needing(Needs::SeveralResults, reason));
-    }
+        NotNative::needing(Needs::SeveralResults, reason)
+    })
+}
+
+fn against_optional_large(binding: &Binding) -> Option<NotNative> {
     let is_optional_large = |of: &LuauType| matches!(of, LuauType::Optional(inside) if matches!(**inside, LuauType::U64 | LuauType::I64));
     let has_optional_large = binding.types().any(|of| is_optional_large(&of.luau));
     has_optional_large.then(|| {
@@ -355,7 +394,7 @@ impl Builder<'_> {
                     source,
                     ..call.best.clone()
                 },
-                otherwise: None,
+                otherwise: Vec::new(),
             };
             Some((place, Ok(native)))
         });
@@ -451,9 +490,9 @@ impl Builder<'_> {
 /// Goes on to the alternative, or keeps what rustc says if there is none.
 fn refuse(call: &mut Attempt, message: String) {
     if let Ok(call) = call
-        && let Some(otherwise) = call.otherwise.take()
+        && !call.otherwise.is_empty()
     {
-        call.best = otherwise;
+        call.best = call.otherwise.remove(0);
     } else {
         *call = Err(message);
     }

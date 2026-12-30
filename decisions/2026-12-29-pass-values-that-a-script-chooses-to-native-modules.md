@@ -24,7 +24,8 @@ The interface has plain data, but no 64-bit integers in it, and [an older `neoc`
 - **Three declared kinds:** `ITEM` for an argument or result, `OPTIONAL_ITEM` for a result that can be `nil`, and `KEY` for an argument that the library compares. The payload is a `Data` that is a
   boolean, a number, a text, a `u64` or an `i64`. Only behind these kinds can a `Data` be an integer.
 - **An item can be one of [several results](2026-12-29-say-every-kind-of-several-results.md),** such as a key and its value.
-- **An entry of a loop can be several results too.** As Luau only ends a loop where the first value is `nil`, that one cannot be `nil`, and not all of them together. The later ones can be.
+- **An entry of a loop can be several results too.** As Luau only ends a loop where the first value is `nil`, that one cannot be `nil`, and not all of them together. The later ones can be. An entry has
+  3 values at most, as [the kinds of more](2026-12-30-list-the-kinds-of-more-results.md) are not in the number that says what a loop gives.
   `kind::can_be_entry` says this for `neoc` and for `neoc-module`. An older `neoc` refuses a library with such a loop, since its result was to be one value.
 - **`neoc` checks a value before the call,** also that a `KEY` is not NaN. So the library refuses nothing, and a function that takes an object can have such an argument too.
 - **`neoc-module` has `Item` and `Key`** with the order, equality and hash of those in `luau-vm`. Both use the same code for these, so a map in a library behaves as one that is built in.

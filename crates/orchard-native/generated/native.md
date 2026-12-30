@@ -2,12 +2,12 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 143 | 17 |
+| all | 150 | 18 |
 | associated function | 8 | 0 |
 | associated type | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 1 | 0 |
-| function | 87 | 6 |
+| function | 94 | 7 |
 | method | 30 | 3 |
 | module | 5 | 1 |
 | struct | 11 | 3 |
@@ -109,6 +109,7 @@
 - function `orchard::halves_later`: offered as `(&str) -> (&str, &str)`
 - function `orchard::head`: offered as `(&[u8], usize) -> &[u8]`
 - function `orchard::inked`: offered as `(&str) -> Option<Vec<u8>>`
+- function `orchard::inventory`: offered as `(u32) -> (((u32, &str), (f64, bool)), ((Vec<u8>, Vec<String>), (Option<u64>, i64)))`
 - function `orchard::is_ripe`: offered as `(u32) -> bool`
 - function `orchard::joined`: offered as `(Vec<&str>) -> String`
 - function `orchard::key_and_value`: offered as `(&str) -> Option<(&str, &str)>`
@@ -118,7 +119,8 @@
 - function `orchard::lines`: offered as `(&[u8]) -> Option<Vec<Vec<u8>>>`
 - function `orchard::lower`: offered as `(Option<i32>) -> Option<i32>`
 - function `orchard::measure`: offered as `(f64) -> u32`
-  - not `(&str) -> ((u32, u32), u32)`: a native module cannot return `((u32, u32), u32)`: several results can only be single values, not a pair of them
+  - not `(&str) -> ((u32, u32), u32)`: a native module cannot have several results beside the other signatures of this function
+- function `orchard::measured`: offered as `(&str, &str) -> ((u32, u32), (u32, u32)), or an error by its kind, else 'parse_int_error'`
 - function `orchard::most_seeds`: offered as `() -> u64`
 - function `orchard::next_i16`: offered as `(i16) -> i16`
 - function `orchard::next_i32`: offered as `(i32) -> i32`
@@ -145,6 +147,7 @@
 - function `orchard::ripen`: offered as `(u32) -> u32`
 - module `orchard::ripening`: a table
 - function `orchard::ripening::bells`: offered as `() -> u32`
+- function `orchard::ripening::counted_until_bell`: offered as `(u32) -> ((String, u32), (bool, u32))`
 - function `orchard::ripening::deaf_until_bell`: offered as `(u32) -> String`
 - function `orchard::ripening::dropped`: offered as `() -> u32`
 - function `orchard::ripening::finished`: offered as `() -> u32`
@@ -155,6 +158,7 @@
 - function `orchard::ripening::wait`: offered as `(u32) -> String`
 - function `orchard::same`: offered as `(f64) -> f64` or `(&str) -> &str`
 - function `orchard::season`: offered as `(u8) -> Season`
+- function `orchard::season_limits`: offered as `() -> (&(u32, bool), &str)`
 - function `orchard::seconds`: offered as `(u32) -> Option<u64>`
 - function `orchard::shed`: not available: a module or a type has the same path
 - module `orchard::shed`: a table
@@ -164,12 +168,16 @@
 - function `orchard::sniff`: not available: it is async, and takes an object, which other tasks could use while it waits
 - function `orchard::soaked`: offered as `(&str, &[u8]) -> Vec<u8>`
 - function `orchard::sorted_by`: offered as `(Option<f64>, Option<bool>, Option<&str>, Option<&[u8]>) -> String`
+- function `orchard::sorted_fruit`: offered as `(&str) -> ((&str, String), (bool, Vec<String>))`
+- function `orchard::sorted_fruit_later`: offered as `(&str) -> ((&str, String), (bool, Vec<String>))`
 - function `orchard::spoil`: offered as `(&str) -> u32`
 - function `orchard::stamp`: offered as `() -> Stamp`
 - function `orchard::stem`: offered as `(&str) -> Option<&str>`
 - function `orchard::store`: offered as `(u32) -> u32` (only on linux and macos)
 - function `orchard::store`: offered as `(&str) -> String` (only on windows)
+- function `orchard::surveyed`: offered as `(&str) -> Option<((&str, u64), (Option<i64>, &[u8]))>`
 - function `orchard::tail`: offered as `(&[u8]) -> Option<&[u8]>`
+- function `orchard::trailing`: not available: a native module cannot return `(u32, Option<(u32, u32)>)`: an `Option` of a pair inside another pair gives one `nil` in place of two results, which a native module cannot say
 - function `orchard::variety`: offered as `(&str) -> Option<String>`
 - function `orchard::weed`: not available: a native module cannot take `T`: it can be any value of a script, such as a table, and a native module only gets items
 - function `orchard::weigh`: offered as `(f64) -> f64, or the error 'rotten'`
@@ -182,10 +190,10 @@
 
 | signatures | count |
 |---|---|
-| of the bindings | 136 |
-| of the native module | 129 |
+| of the bindings | 144 |
+| of the native module | 136 |
 | not in it, for what it cannot do with objects | 2 |
-| not in it, for several results | 1 |
+| not in it, for several results | 2 |
 | not in it, for `async` | 2 |
 | not in it, for a value of any type | 2 |
 | not in it, for something else | 0 |
@@ -193,7 +201,8 @@
 - `orchard::Pantry::counted` `(Pantry<K, V>) -> (Pantry<K, V>, usize)`: a native module cannot return `(Pantry<K, V>, usize)`: an object cannot be one of several results
 - `orchard::Pantry::set` `(&mut Pantry<K, V>, K, Option<V>) -> Option<V>`: a native module cannot take `Option<V>`
 - `orchard::gather` `(&str) -> Basket`: a native module cannot give an object from an `async` function: objects stay on the thread of the script, and the function runs on another
-- `orchard::measure` `(&str) -> ((u32, u32), u32)`: a native module cannot return `((u32, u32), u32)`: several results can only be single values, not a pair of them
+- `orchard::measure` `(&str) -> ((u32, u32), u32)`: a native module cannot have several results beside the other signatures of this function
 - `orchard::pruned` `() -> u32`: the future of an `async` function is not `Send`, so it stays on its thread, and a native module runs it on another
+- `orchard::trailing` `(u32) -> (u32, Option<(u32, u32)>)`: a native module cannot return `(u32, Option<(u32, u32)>)`: an `Option` of a pair inside another pair gives one `nil` in place of two results, which a native module cannot say
 - `orchard::weed` `(T) -> ()`: a native module cannot take `T`: it can be any value of a script, such as a table, and a native module only gets items
 - `orchard::worm` `() -> orchard::soil::Worm`: a native module cannot return `orchard::soil::Worm`: the crate has no public name for the type

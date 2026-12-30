@@ -846,7 +846,7 @@ fn an_iterator_has_one_method_which_changes_it_and_gives_what_is_there() {
     ] {
         refuses(
             vec![method(&[iterator], result, flag::NEXT)],
-            "gives the next entry of a loop, so the first value of its result cannot be `nil`",
+            "gives the next entry of a loop, so its result must be 3 values at most, and the first cannot be `nil`",
         );
     }
     for result in [

@@ -94,7 +94,7 @@ pub struct Module {
 #[repr(C)]
 pub struct Function {
     pub name: Text,
-    /// The [kinds](kind) of its arguments.
+    /// The [kinds](kind) of its arguments. For 4 or more [several results](kind::several), theirs follow in the same array.
     pub parameters: List<u32>,
     /// The [kind] of what it returns, if it neither fails nor panics.
     pub result: u32,
@@ -296,16 +296,34 @@ pub mod kind {
     const _: () = assert!(KEY < 1 << 8);
 
     /// How many values a result can have.
-    pub const MOST_RESULTS: usize = 3;
+    pub const MOST_RESULTS: usize = 8;
+
+    /// How many of them the kind of [several] results says itself. The kinds of more are listed behind the parameters.
+    pub const MOST_IN_ONE_KIND: usize = 3;
 
     /// In the kind of several results: all of them can be missing together.
     pub const ALL_CAN_BE_MISSING: u32 = 1 << 24;
 
-    /// The kind of a result that is 2 or 3 values, which a script gets one after the other. Only a result can be one.
+    /// In the kind of several results: the kinds of the values are listed behind the parameters, as for 4 or more [several] results.
+    pub const LISTED: u32 = 1 << 25;
+
+    /// The kind of a result that is 2 to 8 values, which a script gets one after the other. Only a result can be one.
     ///
-    /// The kind of the first value is in the lowest byte, that of the second in the next one, and that of the third, or 0, in the third
-    /// one. The highest byte is 0, or 1 if all of them can be missing together. In C, for a `TEXT` and a `U64` that can be missing:
-    /// `5 | 10 << 8 | 1 << 24`.
+    /// For 2 or 3 values, the kind of the first one is in the lowest byte, that of the second in the next one, and that of the third,
+    /// or 0, in the third one. The highest byte is 0, or 1 if all of them can be missing together. In C, for a `TEXT` and a `U64`
+    /// that can be missing: `5 | 10 << 8 | 1 << 24`.
+    ///
+    /// For 4 to 8 values, the kind is [`LISTED`], with their number in the lowest byte, and [`ALL_CAN_BE_MISSING`] if so. All other
+    /// bits are 0. Their kinds are in memory directly behind the last parameter of the function, in the array that `parameters.first`
+    /// points to, one for each value in their order. `parameters.count` still counts only the parameters, so with `count` parameters
+    /// and `n` values the array has `count + n` elements. Without parameters, `first` must point to the kinds of the values too. In
+    /// the first interface an element is a `u32`, and in [`v2`](super::v2) a [`Value`](super::v2::Value) whose `object` is 0. In C,
+    /// for a function of the first interface that takes a `U32` and returns four values:
+    ///
+    /// ```c
+    /// static const uint32_t kinds[] = { 9, /* the values: */ 5, 5, 10, 4 };
+    /// /* parameters = { kinds, 1 }, result = 1u << 25 | 4 */
+    /// ```
     ///
     /// A value can have each kind that a result of one value can have, but [`NOTHING`], [`ERROR`], [`PANIC`] and those of objects.
     ///
@@ -313,33 +331,56 @@ pub mod kind {
     /// all missing, the kind is [`NOTHING`] instead, and a script gets one `nil`.
     ///
     /// # Panics
-    /// If there are not 2 or 3 items, or one is no kind of a single value.
+    /// If there are not 2 to 8 items, or one is no kind of a single value.
     pub const fn several(items: &[u32], all_can_be_missing: bool) -> u32 {
         assert!(
             items.len() >= 2 && items.len() <= MOST_RESULTS,
-            "several results are 2 or 3"
+            "several results are 2 to 8"
         );
         let mut kind = if all_can_be_missing {
             ALL_CAN_BE_MISSING
         } else {
             0
         };
+        let is_listed = items.len() > MOST_IN_ONE_KIND;
+        if is_listed {
+            kind |= LISTED | items.len() as u32;
+        }
         let mut place = 0;
         while place < items.len() {
             assert!(
                 items[place] != NOTHING && !is_several(items[place]),
                 "one of several results is one value"
             );
-            kind |= items[place] << (8 * place);
+            if !is_listed {
+                kind |= items[place] << (8 * place);
+            }
             place += 1;
         }
         kind
     }
 
-    /// The kinds of the values of [`several`] results, and [`NOTHING`] after the last one.
-    pub const fn items_of(several: u32) -> [u32; MOST_RESULTS] {
+    /// The kinds of the values of 2 or 3 [`several`] results, and [`NOTHING`] after the last one. Not for [`LISTED`] ones.
+    pub const fn items_of(several: u32) -> [u32; MOST_IN_ONE_KIND] {
         let [first, second, third, _] = several.to_le_bytes();
         [first as u32, second as u32, third as u32]
+    }
+
+    /// How many kinds of values are behind the parameters of a function with this result: none without [`LISTED`].
+    pub const fn listed_count(kind: u32) -> usize {
+        if kind & LISTED == 0 {
+            0
+        } else {
+            kind.to_le_bytes()[0] as usize
+        }
+    }
+
+    /// Whether this is the kind of 4 to 8 [`several`] results, with no bit that has no meaning here.
+    pub const fn is_listed_result(kind: u32) -> bool {
+        let count = listed_count(kind);
+        kind & !(ALL_CAN_BE_MISSING | 0xFF) == LISTED
+            && count > MOST_IN_ONE_KIND
+            && count <= MOST_RESULTS
     }
 
     /// Whether this is more than a kind of a single value.
@@ -348,10 +389,11 @@ pub mod kind {
     }
 
     /// Whether a function can give this for each step of a loop. Luau ends a loop where the first value is `nil`, so that one cannot be.
-    /// Of [`several`] results, the others can be, but not all of them together.
+    /// Of [`several`] results, the others can be, but not all of them together. An entry has 3 values at most: this number does not say
+    /// what the first of [`LISTED`] ones is.
     pub const fn can_be_entry(kind: u32) -> bool {
         let first = if is_several(kind) {
-            if kind & ALL_CAN_BE_MISSING != 0 {
+            if kind & (ALL_CAN_BE_MISSING | LISTED) != 0 {
                 return false;
             }
             items_of(kind)[0]
@@ -386,7 +428,7 @@ pub mod kind {
 /// - An iterator type has exactly one method, which has [`flag::NEXT`] and takes exactly its object, as an [`OBJECT_TO_CHANGE`](kind::OBJECT_TO_CHANGE).
 ///   It returns the next entry: [`Returned::kind`] is the kind that the method declares, or [`NOTHING`](kind::NOTHING) at the end. An
 ///   [`ERROR`](kind::ERROR) or [`PANIC`](kind::PANIC) is an error in the script, as from any function. It can only declare what [`kind::can_be_entry`] says: a result whose
-///   first or only value cannot be `nil`, where Luau ends a loop. Of several results, the later ones can be `nil`, but not all together.
+///   first or only value cannot be `nil`, where Luau ends a loop. An entry has 3 values at most. Of several results, the later ones can be `nil`, but not all together.
 /// - An iterator type is used nowhere else: not by another function, as an argument or a result, and not as an entry.
 /// - Neither flag goes with the other one, or with any other flag.
 /// - The iterator can point into the object that it was started from. `neoc` frees it before that object is changed, taken or freed, so the library
@@ -432,6 +474,7 @@ pub mod v2 {
     #[repr(C)]
     pub struct Function {
         pub name: Text,
+        /// As [`super::Function::parameters`].
         pub parameters: List<Value>,
         /// What it returns, if it neither fails nor panics.
         pub result: Value,
@@ -487,6 +530,19 @@ impl<T> List<T> {
         }
         // SAFETY: as above.
         unsafe { std::slice::from_raw_parts(self.first, self.count) }
+    }
+
+    /// The `count` values that follow the items in the same array, such as the [listed](kind::listed_count) kinds of
+    /// results behind the parameters.
+    ///
+    /// # Safety
+    /// As for [`items`](Self::items), and `first` must point into an array that has `count` more values after the items.
+    pub unsafe fn behind<'a>(&self, count: usize) -> &'a [T] {
+        if count == 0 {
+            return &[];
+        }
+        // SAFETY: as above.
+        unsafe { std::slice::from_raw_parts(self.first.add(self.count), count) }
     }
 }
 

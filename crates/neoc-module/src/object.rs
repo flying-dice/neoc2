@@ -384,7 +384,7 @@ impl<T: ScriptObject> Methods<T> {
         const {
             assert!(
                 kind::can_be_entry(R::KIND),
-                "the first value of an entry of a loop cannot be `nil`, where Luau would end it: not an `Option`, `Data` or `()`, and no `Option` of a tuple"
+                "an entry of a loop has 3 values at most, and the first cannot be `nil`, where Luau would end it: not an `Option`, `Data` or `()`, and no `Option` of a tuple"
             );
         }
         forget_function(give);
@@ -402,6 +402,7 @@ impl<T: ScriptObject> Methods<T> {
             types: const { &[Some(TypeOf::of::<T>())] },
             result: kind::OBJECT,
             result_type: Some(TypeOf::of_iterator::<T, F, R>()),
+            listed: &[],
             flags: flag::STARTS_LOOP,
             call: start_loop::<T>,
         });
@@ -475,6 +476,8 @@ where
             types: const { &[Some(TypeOf::of_iterator::<T, F, R>())] },
             result: R::KIND,
             result_type: R::TYPE,
+            // An entry is one value.
+            listed: &[],
             flags: flag::NEXT,
             call: next_entry::<T, F, R>,
         }],

@@ -2,7 +2,11 @@
 
 use std::collections::{BTreeMap, btree_map};
 
-use neoc_module::{Item, Key, Methods, Module, Object, ScriptObject};
+use neoc_module::{CountingAllocator, Item, Key, Methods, Module, Object, ScriptObject};
+
+/// So that forgotten maps with much in them are collected in time.
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 struct Prices(BTreeMap<Item, Item>);
 

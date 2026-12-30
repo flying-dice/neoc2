@@ -84,8 +84,10 @@ crate's types as objects, with their methods, if the type has a public name. A f
 the type says why not. A type parameter without a default is what the script chooses, as with bindings, so containers such as a `BTreeMap` are in it. A
 function cannot take an `Option` of such a value, or one that can be anything, as `std.mem.drop` does. Before a call that makes a container grow, the module
 asks for memory as the bindings do.
-A function can give two results, also of a pair that can be missing, and take and give a 64-bit integer that can be missing. A pair with an
-object or a pair in it is not there. Such a module needs a `neoc` that knows these kinds, and an older one refuses it. Where Rust's caller could
+A function can give two results, also of a pair that can be missing, and take and give a 64-bit integer that can be missing. The values of
+pairs in each other are each a result, as with bindings, up to 8. A pair with an object in it is not there, nor is one that ends with an
+`Option` of a pair inside another pair, such as `(u32, Option<(u32, u32)>)`: its `None` is one `nil` in place of two results. Such a module
+needs a `neoc` that knows these kinds, and an older one refuses it. One with 4 results or more needs a newer `neoc` than one with 2 or 3. Where Rust's caller could
 pass a number or a text, the module converts neither into the other, so `std.cmp.max(10, 9)` is an error. A function that takes only a text in
 Rust takes a number too, as with bindings:
 

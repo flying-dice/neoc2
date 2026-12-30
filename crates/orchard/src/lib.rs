@@ -2,6 +2,11 @@
 //! `orchard-native` has, and a test there compares the two. So this has a function for each thing that a native module
 //! can carry, and for each that it cannot.
 
+#![allow(
+    clippy::type_complexity,
+    reason = "a test is about how the pairs are in each other"
+)]
+
 use std::{
     borrow::Borrow,
     cell::Cell,
@@ -584,7 +589,7 @@ impl Measure for f64 {
     }
 }
 
-/// A pair in a pair, which a native module cannot return.
+/// Another number of results, so a native module cannot have it beside the other signature.
 impl Measure for &str {
     type Size = ((u32, u32), u32);
 
@@ -595,6 +600,60 @@ impl Measure for &str {
 
 pub fn measure<T: Measure>(value: T) -> T::Size {
     value.measure()
+}
+
+/// Four results from a pair of pairs: parts of the argument, and values of their own.
+pub fn sorted_fruit(fruit: &str) -> ((&str, String), (bool, Vec<String>)) {
+    let words = fruit.split_whitespace().map(str::to_owned).collect();
+    ((fruit, fruit.to_uppercase()), (fruit.is_empty(), words))
+}
+
+/// Pairs in a pair that can be missing together, with a value that can be missing by itself.
+pub fn surveyed(row: &str) -> Option<((&str, u64), (Option<i64>, &[u8]))> {
+    let (name, count) = row.split_once(' ')?;
+    let trees = count.parse().unwrap_or(u64::MAX);
+    Some(((name, trees), (count.parse().ok(), row.as_bytes())))
+}
+
+/// As many results as a script can get.
+pub fn inventory(
+    crates: u32,
+) -> (
+    ((u32, &'static str), (f64, bool)),
+    ((Vec<u8>, Vec<String>), (Option<u64>, i64)),
+) {
+    let full = crates > 0;
+    (
+        ((crates, "crates"), (f64::from(crates) / 2.0, full)),
+        (
+            (vec![0, 255], vec!["pear".to_owned()]),
+            (full.then(|| u64::from(crates)), i64::MIN),
+        ),
+    )
+}
+
+/// A pair that the function only lends, in another one.
+pub fn season_limits() -> (&'static (u32, bool), &'static str) {
+    (&(12, true), "months")
+}
+
+/// Fails with an error, or gives the values of both pairs.
+pub fn measured(one: &str, other: &str) -> Result<((u32, u32), (u32, u32)), ParseIntError> {
+    let (one, other): (u32, u32) = (one.parse()?, other.parse()?);
+    Ok((
+        (one, other),
+        (one.wrapping_add(other), one.wrapping_mul(other)),
+    ))
+}
+
+/// A `None` is one `nil` in place of two results, which a native module cannot say.
+pub fn trailing(days: u32) -> (u32, Option<(u32, u32)>) {
+    (days, days.checked_sub(1).map(|before| (before, days)))
+}
+
+/// Pairs in a pair, later.
+pub async fn sorted_fruit_later(fruit: &str) -> ((&str, String), (bool, Vec<String>)) {
+    sorted_fruit(fruit)
 }
 
 pub fn halves(text: &str) -> (&str, &str) {
@@ -762,6 +821,15 @@ pub mod ripening {
             thread::sleep(LOOK);
         }
         guard.finish("rung")
+    }
+
+    /// As [`until_bell`], with four results.
+    pub async fn counted_until_bell(rings: u32) -> ((String, u32), (bool, u32)) {
+        let guard = Guard::new();
+        while bells() < rings {
+            time::sleep(LOOK).await;
+        }
+        ((guard.finish("rung"), rings), (true, bells()))
     }
 
     pub fn ring() {

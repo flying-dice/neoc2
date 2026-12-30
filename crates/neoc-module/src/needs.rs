@@ -18,17 +18,19 @@ pub const OPTIONAL_OBJECTS: &str = "optional_objects";
 pub const LOOPS: &str = "loops";
 /// [`kind::OPTIONAL_U64`] and [`kind::OPTIONAL_I64`]
 pub const OPTIONAL_INTEGERS: &str = "optional_integers";
-/// [`kind::several`]
+/// [`kind::several`] of 2 or 3 values
 pub const SEVERAL_RESULTS: &str = "several_results";
 /// A method with [`flag::NEXT`] that gives [`kind::several`] results. A `neoc` can know both and not this.
 pub const SEVERAL_IN_LOOPS: &str = "several_in_loops";
 /// [`kind::ITEM`], [`kind::OPTIONAL_ITEM`] and [`kind::KEY`]
 pub const ITEMS: &str = "items";
+/// [`kind::LISTED`]: [`kind::several`] of 4 or more values
+pub const LISTED_RESULTS: &str = "listed_results";
 /// [`flag::CAN_ASK`]
 pub const CAN_ASK: &str = "can_ask";
 
 /// The names of what is in the interface. Those of the functions of `neoc` are apart from them.
-pub const INTERFACE: [&str; 8] = [
+pub const INTERFACE: [&str; 9] = [
     OBJECTS,
     OPTIONAL_OBJECTS,
     LOOPS,
@@ -36,6 +38,7 @@ pub const INTERFACE: [&str; 8] = [
     SEVERAL_RESULTS,
     SEVERAL_IN_LOOPS,
     ITEMS,
+    LISTED_RESULTS,
     CAN_ASK,
 ];
 
@@ -68,6 +71,10 @@ pub fn of_kind(kind: u32) -> Option<Vec<&'static str>> {
 }
 
 fn of_several(several: u32) -> Option<Vec<&'static str>> {
+    // The kinds of listed items stand by themselves, behind the parameters.
+    if several & kind::LISTED != 0 {
+        return kind::is_listed_result(several).then(|| vec![LISTED_RESULTS]);
+    }
     // The three lowest bytes have the items.
     if several & !(0x00ff_ffff | kind::ALL_CAN_BE_MISSING) != 0 {
         return None;
@@ -152,7 +159,8 @@ mod tests {
             of_kind(several),
             Some(vec![SEVERAL_RESULTS, OPTIONAL_INTEGERS])
         );
-        assert_eq!(of_kind(several | 1 << 25), None);
+        // The items of a pair are bits that a listed result does not have.
+        assert_eq!(of_kind(several | kind::LISTED), None);
         assert_eq!(of_kind(kind::several(&[kind::TEXT, 200], false)), None);
     }
 
@@ -163,6 +171,21 @@ mod tests {
         assert_eq!(of_both(flag::NEXT, several), Some(SEVERAL_IN_LOOPS));
         assert_eq!(of_both(flag::NEXT, kind::TEXT), None);
         assert_eq!(of_both(flag::ON_THREAD, several), None);
+    }
+
+    #[test]
+    fn listed_results_need_only_their_own_name() {
+        let listed = Some(vec![LISTED_RESULTS]);
+        for count in [4, 8] {
+            let several = kind::several(&[kind::OPTIONAL_U64; 8][..count], false);
+            assert_eq!(of_kind(several), listed, "{count}");
+            assert_eq!(of_kind(several | kind::ALL_CAN_BE_MISSING), listed);
+            assert_eq!(of_kind(several | 1 << 8), None, "{count}");
+            assert_eq!(of_kind(several | 1 << 26), None, "{count}");
+        }
+        for count in [3, 9] {
+            assert_eq!(of_kind(kind::LISTED | count), None, "{count}");
+        }
     }
 
     #[test]
@@ -179,6 +202,10 @@ mod tests {
             refusal(["futures", "spawn", LOOPS, OBJECTS, "a\u{1b}"], &[LOOPS]).unwrap(),
             "it needs a newer version of neoc, for `a\\u{1b}`, `futures`, `objects`; \
              it needs what is not offered by this program: `spawn`"
+        );
+        assert_eq!(
+            refusal([SEVERAL_RESULTS, LISTED_RESULTS], &[SEVERAL_RESULTS]).unwrap(),
+            "it needs a newer version of neoc, for `listed_results`"
         );
     }
 }

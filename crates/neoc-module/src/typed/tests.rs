@@ -557,6 +557,47 @@ fn the_kind_of_several_results_says_them_all() {
 }
 
 #[test]
+fn the_kinds_of_more_than_three_results_are_behind_the_parameters() {
+    let four = [kind::U32, kind::TEXT, kind::TEXT, kind::OPTIONAL_U64];
+    let declared = kind::several(&four, true);
+    assert_eq!(declared, kind::LISTED | kind::ALL_CAN_BE_MISSING | 4);
+    assert_eq!(kind::listed_count(declared), 4);
+    assert_eq!(kind::listed_count(kind::several(&four[..3], true)), 0);
+    assert!(kind::is_several(declared) && !kind::can_be_entry(declared));
+
+    let libraries = Module::new()
+        .function("f", |one: u32, name: &str| {
+            Some((one, name.to_owned(), name.to_owned(), None::<u64>))
+        })
+        .function("none", || (1_u8, 2_u8, 3_u8, 4_u8, 5_u8, 6_u8, 7_u8, true))
+        .into_libraries();
+    // SAFETY: the libraries are there forever, with the kinds behind the parameters.
+    unsafe {
+        let [f, none] = libraries.v1.functions.items() else {
+            panic!("two functions");
+        };
+        assert_eq!(f.result, declared);
+        assert_eq!(f.parameters.items(), [kind::U32, kind::TEXT]);
+        assert_eq!(f.parameters.behind(4), four);
+        assert_eq!((none.parameters.count, none.result), (0, kind::LISTED | 8));
+        let mut eight = [kind::U8; 8];
+        eight[7] = kind::BOOL;
+        assert_eq!(none.parameters.behind(8), eight);
+
+        let [f, none] = libraries.v2.module.functions.items() else {
+            panic!("two functions");
+        };
+        assert_eq!((f.result.kind, f.result.object), (declared, 0));
+        assert_eq!(f.parameters.items().len(), 2);
+        let values = f.parameters.behind(4);
+        assert!(values.iter().all(|value| value.object == 0));
+        assert!(values.iter().map(|value| value.kind).eq(four));
+        let values = none.parameters.behind(8);
+        assert!(values.iter().map(|value| value.kind).eq(eight));
+    }
+}
+
+#[test]
 fn an_optional_integer_is_the_bits_and_a_word() {
     fn kind_and_optional(returned: &Returned) -> (u32, u64, u64) {
         // SAFETY: the kind of the callers is one of an optional integer.
@@ -774,6 +815,32 @@ fn an_optional_integer_can_be_beside_an_object_that_is_taken() {
     // SAFETY: the module is there forever.
     let parameters = unsafe { module.functions.items()[0].parameters.items() };
     assert_eq!(parameters, [kind::OBJECT_TO_TAKE, kind::OPTIONAL_U64]);
+}
+
+#[test]
+fn an_entry_of_a_loop_has_three_values_at_most_and_the_first_is_there() {
+    let several = |items: &[u32]| kind::several(items, false);
+    assert!(kind::can_be_entry(several(&[
+        kind::ITEM,
+        kind::OPTIONAL_ITEM
+    ])));
+    assert!(kind::can_be_entry(several(&[
+        kind::TEXT,
+        kind::DATA,
+        kind::OPTIONAL_U64
+    ])));
+    assert!(!kind::can_be_entry(several(&[
+        kind::OPTIONAL_ITEM,
+        kind::ITEM
+    ])));
+    assert!(!kind::can_be_entry(kind::several(&[kind::F64; 2], true)));
+    // The lowest byte of these is how many they are, and not a kind.
+    for count in 4..=8 {
+        assert!(
+            !kind::can_be_entry(several(&[kind::F64; 8][..count])),
+            "{count}"
+        );
+    }
 }
 
 /// `neoc` has given it away before the library reads the other arguments, so nobody else would free it.
