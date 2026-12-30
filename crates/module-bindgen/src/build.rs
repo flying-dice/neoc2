@@ -186,8 +186,18 @@ fn has_object(binding: &Binding) -> bool {
 }
 
 /// Why a signature can be the one that an `Either` cannot combine with others, although it could be in a native module
-/// alone: it has several results, or a 64-bit integer that can be missing. Native modules had the other kinds before these.
+/// alone: it has what a script chooses, an object with a type parameter, several results, or a 64-bit integer that can be
+/// missing. Native modules had the other kinds before these.
 fn against_newer(binding: &Binding) -> Option<NotNative> {
+    if binding.types().any(|of| is_item(&of.luau)) {
+        let reason = "a native module cannot have what a script chooses beside the other signatures of this function";
+        return Some(NotNative::needing(Needs::AnyValue, reason));
+    }
+    let has_parameters = |of: &LuauType| of.held().iter().any(|of| !of.parameters.is_empty());
+    if binding.types().any(|of| has_parameters(&of.luau)) {
+        let reason = "a native module cannot have an object of a type with a type parameter beside the other signatures of this function";
+        return Some(NotNative::needing(Needs::Objects, reason));
+    }
     let result = match &binding.result.luau {
         LuauType::Optional(inside) => inside,
         other => other,
@@ -203,6 +213,16 @@ fn against_newer(binding: &Binding) -> Option<NotNative> {
             "a native module cannot have a 64-bit integer in an `Option` beside the other signatures of this function",
         )
     })
+}
+
+/// Whether a value is an item itself, and not only an object that holds some.
+fn is_item(of: &LuauType) -> bool {
+    match of {
+        LuauType::Chosen(_) | LuauType::Any => true,
+        LuauType::Optional(inside) => is_item(inside),
+        LuauType::Several(all) => all.iter().any(is_item),
+        _ => false,
+    }
 }
 
 fn against_optional_object(binding: &Binding) -> Option<NotNative> {

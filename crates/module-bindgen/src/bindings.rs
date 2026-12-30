@@ -81,7 +81,7 @@ impl Plan {
         root: &Entry<'_>,
         host: Host,
     ) {
-        let held = host.held(&of.in_source());
+        let held = host.held(&of.in_source(host));
         text.push('\n');
         if let Some(condition) = condition(held_on, &self.systems) {
             *text += &format!("#[cfg({condition})]\n");
@@ -327,7 +327,8 @@ fn methods_of(entry: &Entry<'_>, indentation: &str) -> String {
         others.retain(|system| !systems.contains(system));
         object_types.push((systems, entries.source.clone()));
     }
-    let without_loops = format!("::luau_vm::ObjectType::of::<{}>()", of.in_source());
+    let of = of.in_source(Host::Embedded);
+    let without_loops = format!("::luau_vm::ObjectType::of::<{of}>()");
     object_types.push((others, without_loops));
     let mut text = String::new();
     for (systems, object_type) in object_types {

@@ -8,6 +8,7 @@ use std::{
     mem, slice,
 };
 
+use crate::source::Host;
 use crate::systems::restriction;
 pub use crate::systems::{System, Systems};
 
@@ -322,7 +323,8 @@ pub struct HeldType {
     /// Where a function has it, but the crate has no public path to it. If the crate has something at the path there, that is something
     /// else, such as the type of a newer version of itself.
     pub hidden_on: Systems,
-    /// The names of its type parameters without a default, as Luau has them. The bindings have `luau-vm`'s `Item` for each of them.
+    /// The names of its type parameters without a default, as Luau has them. The bindings have `luau-vm`'s `Item` for each of them,
+    /// and a native module that of `neoc-module`.
     pub parameters: Vec<String>,
     /// Where the type is defined, with the systems on which a function has it from there. Each system can define it elsewhere.
     pub definitions: BTreeMap<Definition, Systems>,
@@ -342,13 +344,14 @@ pub struct Definition {
 }
 
 impl HeldType {
-    /// As the bindings name it. A type parameter with a default is not there, since that is what the bindings have for it.
-    pub(crate) fn in_source(&self) -> String {
+    /// As the source for this host names it. A type parameter with a default is not there, since that is what the source has for it.
+    pub(crate) fn in_source(&self, host: Host) -> String {
         let path = &self.path;
         if self.parameters.is_empty() {
             return format!("::{path}");
         }
-        let items = vec!["::luau_vm::Item"; self.parameters.len()];
+        let item = format!("{}::Item", host.crate_name());
+        let items = vec![item; self.parameters.len()];
         format!("::{path}<{}>", items.join(", "))
     }
 
