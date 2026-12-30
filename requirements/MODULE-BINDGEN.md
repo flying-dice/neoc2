@@ -80,7 +80,11 @@ For users of `neoc`, this writes [a native module](../docs/publish-a-package.md#
 a package that also uses `neoc-module`: `native.rs`, the source of the library, its `native.luau`, and the report `native.md`. A native module
 carries less than bindings do, and the report says why for each item and each signature that it does not have. Scripts hold values of the
 crate's types as objects, with their methods, if the type has a public name and each type parameter has a default. A function can return an
-`Option` of one. Scripts loop over one as with bindings, if each entry is one value that the library can give; otherwise the line of the type says why not:
+`Option` of one. Scripts loop over one as with bindings, if each entry is one value that the library can give; otherwise the line of the type says why not.
+A function can give two results, also of a pair that can be missing, and take and give a 64-bit integer that can be missing. A pair with an
+object or a pair in it is not there. Such a module needs a `neoc` that knows these kinds, and an older one refuses it. Where Rust's caller could
+pass a number or a text, the module converts neither into the other, so `std.cmp.max(10, 9)` is an error. A function that takes only a text in
+Rust takes a number too, as with bindings:
 
     module-bindgen --native generated shop
 

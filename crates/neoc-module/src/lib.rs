@@ -44,7 +44,8 @@ pub use neoc_function::NeocFunction;
 pub use object::TypeOf;
 pub use object::{Methods, Object, ScriptObject};
 pub use typed::{
-    Argument, Either, ErrorCode, Function, FunctionThatCanAsk, Outcome, Refusal, Value, Waiting,
+    Argument, Either, ErrorCode, Exact, Function, FunctionThatCanAsk, Outcome, Refusal, Value,
+    Waiting,
 };
 #[doc(hidden)]
 pub use typed::{drop_panic, forget_function, forgotten_function, message_of_panic};

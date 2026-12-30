@@ -524,6 +524,17 @@ impl<'call> State<'call> {
         Returned(count + second(self).0, PhantomData)
     }
 
+    /// The results of `give` for each item, one after the other. Only for a few items: nothing makes room on the stack.
+    #[inline]
+    pub(crate) fn return_each<T>(
+        self,
+        items: impl Iterator<Item = T>,
+        give: impl Fn(Self, T) -> Returned<'call>,
+    ) -> Returned<'call> {
+        let count = items.map(|item| give(Self(self.0, PhantomData), item).0);
+        Returned(count.sum(), PhantomData)
+    }
+
     /// A table with what `give` returns, each under the name at its place. What has no name is an error.
     pub(crate) fn return_named(
         self,

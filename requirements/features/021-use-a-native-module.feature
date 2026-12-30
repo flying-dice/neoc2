@@ -28,6 +28,9 @@ Feature: Use a native module
       fn sell(count: u32) -> Result<u32, SoldOut>       // of 3 pears
       fn list(options: Data) -> Data                    // the name and size of each pear, from the size `smallest` on
       fn size_of(name: &str) -> Option<f64>
+      fn split(text: &str) -> (&str, &str)              // the first word, and what follows it
+      fn find(name: &str) -> Option<(f64, u32)>         // the size and the place of a pear
+      fn weigh(count: Option<u64>) -> Option<u64>       // of 150 grams each
       fn visit() -> u32                                 // how often it was called
       fn broken()                                       // panics with "a bug"
       mod numbers {
@@ -63,6 +66,16 @@ Feature: Use a native module
       | pears.size_of("Williams")         | 5                    |
       | pears.size_of("Beth")             | nil                  |
       | select(2, pcall(pears.sell, 4)).code | sold_out          |
+      | table.concat({ pears.split("green pears") }, "+") | green+pears |
+      | select("#", pears.split("pears")) | 2                    |
+      | table.concat({ pears.find("Williams") }, "+") | 5+2      |
+      | select("#", pears.find("Beth"))   | 1                    |
+      | pears.find("Beth")                | nil                  |
+      | pears.weigh(3)                    | 450                  |
+      | typeof(pears.weigh(3))            | u64                  |
+      | pears.weigh(pears.weigh(1))       | 22500                |
+      | pears.weigh()                     | nil                  |
+      | pears.weigh(nil)                  | nil                  |
 
   Scenario Outline: A mistake is an error in the script
     Given a file `main.luau` containing:
@@ -82,6 +95,10 @@ Feature: Use a native module
       | pears.sell(4)                | main.luau:2: there are no pears                                                    |
       | pears.broken()               | main.luau:2: broken: a bug                                                         |
       | pears.count = nil            | attempt to modify a readonly table                                                 |
+      | pears.split()                | main.luau:2: missing argument #1 to 'split'                                        |
+      | pears.split({})              | main.luau:2: invalid argument #1 to 'split' (string expected, got table)           |
+      | pears.weigh("3")             | main.luau:2: invalid argument #1 to 'weigh' (u64 expected, got string)             |
+      | pears.weigh(-1)              | main.luau:2: invalid argument #1 to 'weigh' (whole number from 0 to 18446744073709551615 expected) |
 
   Scenario Outline: A library that cannot be used says why
     Given a file `main.luau` containing:
