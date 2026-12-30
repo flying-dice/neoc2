@@ -23,6 +23,7 @@ use crate::{
     error::Error,
     handles::next_number,
     order::{Kind, let_others_first},
+    thread_bound::OnItsThread,
 };
 
 /// While a script is busy, changes wait for it. More than these are lost, or they would take ever more memory. Linux keeps as many for Lute, and loses
@@ -166,6 +167,7 @@ impl Drop for Watcher {
 /// Waits until [`take_changes`] has something for the group with this number. `false` if no watcher is left. Only one call can wait at a time for a
 /// group.
 pub async fn has_changes(group: usize) -> Result<bool, Error> {
+    let _on_its_thread = OnItsThread::new();
     let queue = queue_of(group)?;
     queue.clone().start_to_follow();
     let found = poll_fn(|context| queue.poll(context)).await;

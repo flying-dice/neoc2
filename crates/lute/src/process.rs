@@ -27,6 +27,7 @@ use crate::{
     handles,
     order::{Kind, let_others_first},
     os_text,
+    thread_bound::OnItsThread,
 };
 
 mod output;
@@ -133,6 +134,7 @@ pub fn start_in_shell(
 ///
 /// If this is dropped before, the program is ended too. A script cannot do that, but the end of its VM does.
 pub async fn finish(program: usize) -> Result<Finished, Error> {
+    let _on_its_thread = OnItsThread::new();
     let started = STARTED.with_borrow_mut(|started| started.remove(&program));
     let mut started = started.ok_or(Error::Closed)?;
     let (status, [stdout, stderr]) = if started.stdout.is_some() {

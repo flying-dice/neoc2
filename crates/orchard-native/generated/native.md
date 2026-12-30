@@ -2,14 +2,14 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 106 | 14 |
+| all | 129 | 16 |
 | associated function | 6 | 1 |
 | associated type | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 1 | 0 |
-| function | 65 | 3 |
+| function | 87 | 5 |
 | method | 20 | 2 |
-| module | 4 | 1 |
+| module | 5 | 1 |
 | struct | 9 | 3 |
 | trait | 0 | 1 |
 | variant | 0 | 2 |
@@ -65,11 +65,14 @@
 - method `orchard::Windfall::days`: offered as `(&Windfall) -> u32`
 - function `orchard::added`: offered as `(u32, u32) -> (u32, bool)`
 - function `orchard::back`: offered as `(Option<isize>) -> Option<isize>`
+- function `orchard::blossom`: offered as `(&str) -> Option<String>`
 - function `orchard::bruise`: offered as `(&str) -> u32`
 - module `orchard::cellar`: a table
 - function `orchard::cellar::jars`: offered as `() -> u32`
 - module `orchard::cellar::shelf`: a table
 - function `orchard::cellar::shelf::label`: offered as `(&str) -> String`
+- function `orchard::compost`: offered as `(&str) -> ()`
+- function `orchard::count_later`: offered as `(&str) -> u32, or an error by its kind, else 'parse_int_error'`
 - function `orchard::count_trees`: offered as `(&str) -> u32, or an error by its kind, else 'parse_int_error'`
 - function `orchard::days_left`: offered as `(u32) -> Option<u32>`
 - function `orchard::deepest_root`: offered as `() -> i64`
@@ -77,20 +80,25 @@
 - function `orchard::digits`: offered as `(&str, Option<u32>) -> Option<u32>, or an error by its kind, else 'parse_int_error'`
 - function `orchard::double`: offered as `(f64) -> f64`
 - function `orchard::doubled_i64`: offered as `(Option<i64>) -> Option<i64>`
+- function `orchard::doubled_i64_later`: offered as `(Option<i64>) -> Option<i64>`
 - function `orchard::doubled_u64`: offered as `(Option<u64>) -> Option<u64>`
+- function `orchard::doubled_u64_later`: offered as `(Option<u64>) -> Option<u64>`
 - function `orchard::drive_of`: offered as `(&str) -> Option<String>` (only on windows)
 - function `orchard::end`: offered as `() -> &str`, which a script writes as `["end"]`
 - function `orchard::first_word`: offered as `(&str) -> &str`
 - function `orchard::further`: offered as `(Option<usize>) -> Option<usize>`
+- function `orchard::gather`: not available: a native module cannot give an object from an `async` function: objects stay on the thread of the script, and the function runs on another
 - function `orchard::glued`: offered as `(Vec<&[u8]>) -> Vec<u8>`
 - function `orchard::graft`: offered as `(&str) -> String` (only on linux and macos)
 - function `orchard::greeting`: offered as `(&str) -> String`
 - function `orchard::halves`: offered as `(&str) -> (&str, &str)`
+- function `orchard::halves_later`: offered as `(&str) -> (&str, &str)`
 - function `orchard::head`: offered as `(&[u8], usize) -> &[u8]`
 - function `orchard::inked`: offered as `(&str) -> Option<Vec<u8>>`
 - function `orchard::is_ripe`: offered as `(u32) -> bool`
 - function `orchard::joined`: offered as `(Vec<&str>) -> String`
 - function `orchard::key_and_value`: offered as `(&str) -> Option<(&str, &str)>`
+- function `orchard::key_and_value_later`: offered as `(&str) -> Option<(&str, &str)>`
 - function `orchard::labels`: offered as `(Option<Vec<&str>>, Option<Vec<&[u8]>>) -> Option<Vec<String>>`
 - function `orchard::larger`: offered as `(&str, &str) -> &str`
 - function `orchard::lines`: offered as `(&[u8]) -> Option<Vec<Vec<u8>>>`
@@ -110,14 +118,27 @@
 - function `orchard::next_usize`: offered as `(usize) -> usize`
 - function `orchard::packed`: offered as `(&str) -> Basket, or the error 'rotten'`
 - function `orchard::pick`: offered as `(&str) -> Option<Basket>`
+- function `orchard::pitted`: offered as `(&str) -> &str`
 - function `orchard::plant`: offered as `(f64) -> u32, or an error by its kind, else 'parse_int_error'` or `(&str) -> u32, or an error by its kind, else 'parse_int_error'`
 - module `orchard::pond`: a table (only on linux)
 - module `orchard::pond`: not available: a native module has no function in it (only on macos and windows)
 - function `orchard::pond::frogs`: offered as `() -> u32` (only on linux)
 - function `orchard::priced`: offered as `(f64, Option<&str>) -> String` or `(&str, Option<&str>) -> String`
+- function `orchard::prune`: offered as `(u32) -> ()`
+- function `orchard::pruned`: not available: the future of an `async` function is not `Send`, so it stays on its thread, and a native module runs it on another
 - function `orchard::rest`: offered as `() -> ()`
 - function `orchard::reversed`: offered as `(&[u8]) -> Vec<u8>`
-- function `orchard::ripen`: not available: a native module cannot run an `async` function
+- function `orchard::ripen`: offered as `(u32) -> u32`
+- module `orchard::ripening`: a table
+- function `orchard::ripening::bells`: offered as `() -> u32`
+- function `orchard::ripening::deaf_until_bell`: offered as `(u32) -> String`
+- function `orchard::ripening::dropped`: offered as `() -> u32`
+- function `orchard::ripening::finished`: offered as `() -> u32`
+- function `orchard::ripening::ring`: offered as `() -> ()`
+- function `orchard::ripening::runtime`: offered as `() -> String`
+- function `orchard::ripening::started`: offered as `() -> u32`
+- function `orchard::ripening::until_bell`: offered as `(u32) -> String`
+- function `orchard::ripening::wait`: offered as `(u32) -> String`
 - function `orchard::same`: offered as `(f64) -> f64` or `(&str) -> &str`
 - function `orchard::season`: offered as `(u8) -> Season`
 - function `orchard::seconds`: offered as `(u32) -> Option<u64>`
@@ -126,7 +147,10 @@
 - function `orchard::shed::tools`: offered as `() -> u32`
 - function `orchard::small`: offered as `(Option<u8>, Option<u16>, Option<i8>, Option<i16>) -> String`
 - function `orchard::smaller`: offered as `(&str, &str) -> &str`
+- function `orchard::sniff`: not available: it is async, and takes an object, which other tasks could use while it waits
+- function `orchard::soaked`: offered as `(&str, &[u8]) -> Vec<u8>`
 - function `orchard::sorted_by`: offered as `(Option<f64>, Option<bool>, Option<&str>, Option<&[u8]>) -> String`
+- function `orchard::spoil`: offered as `(&str) -> u32`
 - function `orchard::stamp`: offered as `() -> Stamp`
 - function `orchard::stem`: offered as `(&str) -> Option<&str>`
 - function `orchard::store`: offered as `(u32) -> u32` (only on linux and macos)
@@ -134,6 +158,7 @@
 - function `orchard::tail`: offered as `(&[u8]) -> Option<&[u8]>`
 - function `orchard::variety`: offered as `(&str) -> Option<String>`
 - function `orchard::weigh`: offered as `(f64) -> f64, or the error 'rotten'`
+- function `orchard::weigh_later`: offered as `(f64) -> f64, or the error 'rotten'`
 - function `orchard::windfall`: offered as `(u32) -> Option<Windfall>`
 - function `orchard::words`: offered as `(&str) -> Vec<String>`
 - function `orchard::worm`: not available: a native module cannot return `orchard::soil::Worm`: the crate has no public name for the type
@@ -142,16 +167,17 @@
 
 | signatures | count |
 |---|---|
-| of the bindings | 100 |
-| of the native module | 95 |
+| of the bindings | 123 |
+| of the native module | 117 |
 | not in it, for what it cannot do with objects | 3 |
 | not in it, for several results | 1 |
-| not in it, for `async` | 1 |
+| not in it, for `async` | 2 |
 | not in it, for a value of any type | 0 |
 | not in it, for something else | 0 |
 
 - `orchard::Stock::empty` `() -> Stock<T>`: a native module cannot return `Stock<T>`: what is in it has a type of `luau-vm`, which no library has
 - `orchard::Stock::size` `(&Stock<T>) -> usize`: a native module cannot take `&Stock<T>`: what is in it has a type of `luau-vm`, which no library has
+- `orchard::gather` `(&str) -> Basket`: a native module cannot give an object from an `async` function: objects stay on the thread of the script, and the function runs on another
 - `orchard::measure` `(&str) -> ((u32, u32), u32)`: a native module cannot return `((u32, u32), u32)`: several results can only be single values, not a pair of them
-- `orchard::ripen` `(u32) -> u32`: a native module cannot run an `async` function
+- `orchard::pruned` `() -> u32`: the future of an `async` function is not `Send`, so it stays on its thread, and a native module runs it on another
 - `orchard::worm` `() -> orchard::soil::Worm`: a native module cannot return `orchard::soil::Worm`: the crate has no public name for the type

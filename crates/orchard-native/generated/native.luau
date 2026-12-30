@@ -221,6 +221,8 @@ return (nil :: any) :: {
     --- Several results, of two kinds.
     added: (one: number, other: number) -> (number, boolean),
     back: (offset: number?) -> number?,
+    --- Can be missing.
+    blossom: (tree: string) -> string?,
     bruise: (fruit: string) -> number,
     cellar: {
         jars: () -> number,
@@ -228,6 +230,12 @@ return (nil :: any) :: {
             label: (fruit: string) -> string,
         },
     },
+    --- Gives nothing.
+    compost: (_fruit: string) -> (),
+    --- Fails with an error that says its kind.
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
+    count_later: (text: string) -> number,
     --- Fails with an error that says its kind.
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
@@ -242,8 +250,10 @@ return (nil :: any) :: {
     digits: (text: string, radix: number?) -> number?,
     double: (number: number) -> number,
     doubled_i64: (number: (number | i64)?) -> i64?,
+    doubled_i64_later: (number: (number | i64)?) -> i64?,
     --- Whole numbers of 64 bits that can be left out, and can be missing in the result.
     doubled_u64: (number: (number | u64)?) -> u64?,
+    doubled_u64_later: (number: (number | u64)?) -> u64?,
     --- Only Windows has this.
     ---
     --- Scripts only get it on windows.
@@ -260,12 +270,16 @@ return (nil :: any) :: {
     graft: (twig: string) -> string,
     greeting: (name: string) -> string,
     halves: (text: string) -> (string, string),
+    --- Two results, parts of the argument.
+    halves_later: (text: string) -> (string, string),
     head: (bytes: string, count: number) -> string,
     inked: (text: string) -> string?,
     is_ripe: (days: number) -> boolean,
     joined: (words: {string}) -> string,
     --- Two texts that can both be missing, parts of the argument.
     key_and_value: (line: string) -> (string?, string?),
+    --- Two results that can both be missing.
+    key_and_value_later: (line: string) -> (string?, string?),
     labels: (names: {string}?, marks: {string}?) -> {string}?,
     --- The larger of two, as `std::cmp::max`.
     larger: (one: string, other: string) -> string,
@@ -290,6 +304,8 @@ return (nil :: any) :: {
     packed: (fruit: string) -> Basket,
     --- An object that can be missing.
     pick: (fruit: string) -> Basket?,
+    --- A part of the argument, so Rust borrows it.
+    pitted: (fruit: string) -> string,
     --- Two signatures, which both can fail.
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
@@ -302,8 +318,26 @@ return (nil :: any) :: {
     },
     --- Two signatures that also take what can be left out.
     priced: ((price: number, unit: string?) -> string) & ((price: string, unit: string?) -> string),
+    prune: (branches: number) -> (),
     rest: () -> (),
     reversed: (bytes: string) -> string,
+    ripen: (days: number) -> number,
+    --- Functions that wait, and count what becomes of their futures. A test compares what was with what is. Only a `tokio`
+    --- runtime can run those that wait.
+    ripening: {
+        bells: () -> number,
+        --- As [`until_bell`], but blocks its thread, so nothing can stop it.
+        deaf_until_bell: (rings: number) -> string,
+        dropped: () -> number,
+        finished: () -> number,
+        ring: () -> (),
+        --- Which runtime runs it.
+        runtime: () -> string,
+        started: () -> number,
+        --- Waits until the bell has rung this often.
+        until_bell: (rings: number) -> string,
+        wait: (milliseconds: number) -> string,
+    },
     --- The script chooses the type, and gets one back.
     same: ((value: number) -> number) & ((value: string) -> string),
     season: (month: number) -> Season,
@@ -315,7 +349,10 @@ return (nil :: any) :: {
     small: (one: number?, two: number?, three: number?, four: number?) -> string,
     --- The smaller of two, as `std::cmp::min`. Of what a script can choose, only texts have an order.
     smaller: (one: string, other: string) -> string,
+    --- Borrows its arguments, and gives a result of its own.
+    soaked: (fruit: string, juice: string) -> string,
     sorted_by: (weight: number?, descending: boolean?, name: string?, mark: string?) -> string,
+    spoil: (fruit: string) -> number,
     stamp: () -> Stamp,
     stem: (name: string) -> string?,
     --- Windows has another signature.
@@ -329,6 +366,10 @@ return (nil :: any) :: {
     ---
     --- If it fails, the `code` of the error is `rotten`.
     weigh: (grams: number) -> number,
+    --- Fails with an error without a kind.
+    ---
+    --- If it fails, the `code` of the error is `rotten`.
+    weigh_later: (grams: number) -> number,
     windfall: (days: number) -> Windfall?,
     words: (text: string) -> {string},
 }

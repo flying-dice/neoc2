@@ -88,6 +88,28 @@ Rust takes a number too, as with bindings:
 
     module-bindgen --native generated shop
 
+An `async fn` is in it too, if the package turns on the feature `async` of `neoc-module`. The script waits for it as with bindings, and its
+other tasks go on meanwhile. The library waits for the future on a thread of `neoc`, so such a function cannot give an object, which stays on
+the thread of the script.
+
+Nor is one in it whose future is not `Send`: the library runs a future on another thread than the script's. An author whose `async fn` uses
+state of its thread, such as a `thread_local!`, has it hold a value across an `await` that is not `Send`:
+
+    struct OnItsThread(PhantomData<*const ()>);
+    impl Drop for OnItsThread {
+        fn drop(&mut self) {}
+    }
+
+    pub async fn sold() -> u32 {
+        let _on_its_thread = OnItsThread(PhantomData);
+        std::future::ready(()).await;
+        SOLD.get()
+    }
+
+The empty `Drop` keeps the value to the end of the function, and a function without any `await` needs one as above, or its future holds
+nothing. **The bindgen cannot find such state itself:** a function that uses it and has a `Send` future is in the module, and does not find
+there what the thread of the script has. [How that works](../decisions/2026-12-29-run-async-functions-of-a-crate-in-native-modules.md).
+
 With `--target`, once for each system, one module is for those systems, such as for Linux and Windows:
 
     module-bindgen --native generated --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-msvc shop

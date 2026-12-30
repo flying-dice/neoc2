@@ -105,7 +105,7 @@ pub trait Function<'call, Arguments, R>: Sized {
 /// Module::new().function_that_can_ask("search", search);
 /// ```
 #[repr(transparent)]
-pub struct Waiting(interface::Waiting);
+pub struct Waiting(pub(crate) interface::Waiting);
 
 impl Waiting {
     /// Whether nobody waits any more. Then stop: what the function returns is lost. Once true, it stays true.

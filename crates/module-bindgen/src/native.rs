@@ -164,18 +164,13 @@ fn missing(answer: &Answer) -> Vec<Missing> {
 }
 
 fn needs(binding: &Binding, against: &NotNative) -> Needs {
-    let by_types = || {
+    against.needs.unwrap_or_else(|| {
         if binding.types().any(|of| of.luau.has_any_value()) {
             Needs::AnyValue
         } else {
             Needs::Other
         }
-    };
-    if binding.is_async {
-        Needs::Async
-    } else {
-        against.needs.unwrap_or_else(by_types)
-    }
+    })
 }
 
 /// A table is only in the library if a function is somewhere in it. That of the crate is always there.

@@ -2,6 +2,8 @@
 
 #[path = "../generated/bindings.rs"]
 mod bindings;
+#[path = "native/waits.rs"]
+mod waits;
 
 use std::{
     collections::BTreeMap,

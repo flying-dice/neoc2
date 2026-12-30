@@ -2,7 +2,7 @@
 //! `orchard-native` has, and a test there compares the two. So this has a function for each thing that a native module
 //! can carry, and for each that it cannot.
 
-use std::{error::Error, fmt, num::ParseIntError};
+use std::{cell::Cell, error::Error, fmt, marker::PhantomData, num::ParseIntError};
 
 /// The smaller of two, as `std::cmp::min`. Of what a script can choose, only texts have an order.
 pub fn smaller<T: Ord>(one: T, other: T) -> T {
@@ -497,6 +497,183 @@ pub fn joined(words: Vec<&str>) -> String {
 
 pub async fn ripen(days: u32) -> u32 {
     days + 1
+}
+
+/// Borrows its arguments, and gives a result of its own.
+pub async fn soaked(fruit: &str, juice: &[u8]) -> Vec<u8> {
+    [fruit.as_bytes(), juice].concat()
+}
+
+/// A part of the argument, so Rust borrows it.
+pub async fn pitted(fruit: &str) -> &str {
+    fruit.strip_suffix(" stone").unwrap_or(fruit)
+}
+
+/// Can be missing.
+pub async fn blossom(tree: &str) -> Option<String> {
+    (!tree.is_empty()).then(|| format!("{tree} blossom"))
+}
+
+/// Fails with an error that says its kind.
+pub async fn count_later(text: &str) -> Result<u32, ParseIntError> {
+    text.parse()
+}
+
+/// Fails with an error without a kind.
+pub async fn weigh_later(grams: f64) -> Result<f64, Rotten> {
+    weigh(grams)
+}
+
+/// Gives nothing.
+pub async fn compost(_fruit: &str) {}
+
+pub async fn spoil(fruit: &str) -> u32 {
+    panic!("spoiled {fruit}")
+}
+
+/// Two results, parts of the argument.
+pub async fn halves_later(text: &str) -> (&str, &str) {
+    halves(text)
+}
+
+/// Two results that can both be missing.
+pub async fn key_and_value_later(line: &str) -> Option<(&str, &str)> {
+    key_and_value(line)
+}
+
+pub async fn doubled_u64_later(number: Option<u64>) -> Option<u64> {
+    doubled_u64(number)
+}
+
+pub async fn doubled_i64_later(number: Option<i64>) -> Option<i64> {
+    doubled_i64(number)
+}
+
+/// Takes an object, which stays on the thread of the script.
+pub async fn sniff(basket: &Basket) -> usize {
+    basket.count()
+}
+
+/// Gives an object.
+pub async fn gather(fruit: &str) -> Basket {
+    let mut basket = Basket::new();
+    basket.put(fruit);
+    basket
+}
+
+thread_local! {
+    /// How many branches this thread has pruned.
+    static PRUNED: Cell<u32> = const { Cell::new(0) };
+}
+
+pub fn prune(branches: u32) {
+    PRUNED.set(PRUNED.get().saturating_add(branches));
+}
+
+/// Keeps the future of an `async fn` on its thread, if it holds one across an `await`.
+struct OnItsThread(PhantomData<*const ()>);
+
+/// So that rustc keeps it to the end of the function.
+impl Drop for OnItsThread {
+    fn drop(&mut self) {}
+}
+
+/// What [`prune`] has counted on the thread of the script, so its future has to stay there.
+pub async fn pruned() -> u32 {
+    let _on_its_thread = OnItsThread(PhantomData);
+    // Without an `await`, the future would hold nothing.
+    std::future::ready(()).await;
+    PRUNED.get()
+}
+
+/// Functions that wait, and count what becomes of their futures. A test compares what was with what is. Only a `tokio`
+/// runtime can run those that wait.
+pub mod ripening {
+    use std::{
+        sync::atomic::{AtomicU32, Ordering},
+        thread,
+        time::Duration,
+    };
+
+    use tokio::{runtime::Handle, time};
+
+    static STARTED: AtomicU32 = AtomicU32::new(0);
+    static FINISHED: AtomicU32 = AtomicU32::new(0);
+    static DROPPED: AtomicU32 = AtomicU32::new(0);
+    static BELLS: AtomicU32 = AtomicU32::new(0);
+
+    /// How often the functions that wait for the bell look for it.
+    const LOOK: Duration = Duration::from_millis(1);
+
+    /// What a future holds while it runs.
+    struct Guard;
+
+    impl Guard {
+        fn new() -> Self {
+            STARTED.fetch_add(1, Ordering::SeqCst);
+            Self
+        }
+
+        fn finish(self, result: &str) -> String {
+            FINISHED.fetch_add(1, Ordering::SeqCst);
+            result.to_owned()
+        }
+    }
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            DROPPED.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    pub async fn wait(milliseconds: u32) -> String {
+        let guard = Guard::new();
+        time::sleep(Duration::from_millis(milliseconds.into())).await;
+        guard.finish("ripe")
+    }
+
+    /// Waits until the bell has rung this often.
+    pub async fn until_bell(rings: u32) -> String {
+        let guard = Guard::new();
+        while bells() < rings {
+            time::sleep(LOOK).await;
+        }
+        guard.finish("rung")
+    }
+
+    /// As [`until_bell`], but blocks its thread, so nothing can stop it.
+    pub async fn deaf_until_bell(rings: u32) -> String {
+        let guard = Guard::new();
+        while bells() < rings {
+            thread::sleep(LOOK);
+        }
+        guard.finish("rung")
+    }
+
+    pub fn ring() {
+        BELLS.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub fn bells() -> u32 {
+        BELLS.load(Ordering::SeqCst)
+    }
+
+    pub fn started() -> u32 {
+        STARTED.load(Ordering::SeqCst)
+    }
+
+    pub fn finished() -> u32 {
+        FINISHED.load(Ordering::SeqCst)
+    }
+
+    pub fn dropped() -> u32 {
+        DROPPED.load(Ordering::SeqCst)
+    }
+
+    /// Which runtime runs it.
+    pub async fn runtime() -> String {
+        Handle::current().id().to_string()
+    }
 }
 
 /// The script chooses the type, and gets one back.

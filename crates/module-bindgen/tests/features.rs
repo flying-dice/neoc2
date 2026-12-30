@@ -204,6 +204,20 @@ fn a_package_with_neoc_module(world: &mut World, name: String) {
     world.append("package/Cargo.toml", &dependency);
 }
 
+#[given(
+    regex = r"^a package that uses `(\w+)`, `luau-vm` and `neoc-module` with its feature `async`$"
+)]
+fn a_package_with_async_neoc_module(world: &mut World, name: String) {
+    a_package_with_neoc_module(world, name);
+    // Of the dependency that the step above has added last.
+    let manifest = "package/Cargo.toml";
+    let without = fs::read_to_string(world.dir.path().join(manifest)).unwrap();
+    let without = without
+        .strip_suffix(" }\n")
+        .expect("it ends with the dependency");
+    world.write(manifest, &format!("{without}, features = ['async'] }}\n"));
+}
+
 #[given("the package gives no edition")]
 fn a_package_without_an_edition(world: &mut World) {
     let manifest = "package/Cargo.toml";
