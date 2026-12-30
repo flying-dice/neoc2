@@ -21,6 +21,7 @@ to offer functions of their own puts them into a crate, and it goes the same way
 
 Everything that can be offered is offered, so that scripts can work with all of a crate from the start. A module with a small, chosen surface is a
 crate of its own, such as `lute`.
+A package with a native module can [leave out](#leave-out-functions) what it does not want to offer.
 
 ## How it works
 
@@ -118,6 +119,23 @@ state of its thread, such as a `thread_local!`, has it hold a value across an `a
 The empty `Drop` keeps the value to the end of the function, and a function without any `await` needs one as above, or its future holds
 nothing. **The bindgen cannot find such state itself:** a function that uses it and has a `Send` future is in the module, and does not find
 there what the thread of the script has. [How that works](../decisions/2026-12-29-run-async-functions-of-a-crate-in-native-modules.md).
+
+<a id="leave-out-functions"></a>The package can leave out functions, also constructors and methods, and loops over a type. Its `Cargo.toml` names each by its path in the
+report, with a reason:
+
+    [package.metadata.module-bindgen.functions-left-out]
+    "shop::exit" = "it would lose what the script has printed"
+
+    [package.metadata.module-bindgen.loops-left-out]
+    "shop::Receiver" = "it could wait for ever"
+
+They are not in the library, nor in `native.luau`, and the report has the reason. A function that a type alias offers under a second path is gone there
+too. An entry that matches nothing on one of the systems is an error, and nothing is written. If only some systems have the function, the entry names them, and the path
+that another system has for it needs an entry of its own:
+
+    "shop::drive" = { reason = "scripts have no drives", only-on = ["windows"] }
+
+[How that works](../decisions/2026-12-30-let-a-package-leave-out-generated-functions.md).
 
 With `--target`, once for each system, one module is for those systems, such as for Linux and Windows:
 

@@ -1,0 +1,32 @@
+[package]
+name = "orchard-picked-native"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# As `orchard-native`, but the package chooses what scripts get. `init.luau` has its own `greeting` in place of that of
+# `orchard`. The rest is for tests: one of each kind of thing that can be left out, beside siblings that stay.
+[package.metadata.module-bindgen.functions-left-out]
+"orchard::greeting" = "this package greets in its own words"
+"orchard::Basket::new" = "scripts get their baskets with `packed`"
+"orchard::Basket::into_fruits" = "a script keeps its basket"
+
+[package.metadata.module-bindgen.loops-left-out]
+"orchard::Harvest" = "scripts only ask for the ripest"
+
+# `module-bindgen --native generated orchard` writes the source, and `ACCEPT=1 cargo test -p module-bindgen --test committed` too.
+[lib]
+crate-type = ["cdylib"]
+path = "generated/native.rs"
+test = false
+doctest = false
+
+# The source uses `orchard` and `neoc-module` only, with the feature `async` for the `async fn`s of the crate. `luau-vm` is there for `module-bindgen`.
+[lints.cargo]
+unused_dependencies = "allow"
+
+[dependencies]
+# `module-bindgen` needs `luau-vm` to plan.
+luau-vm = { path = "../luau-vm" }
+neoc-module = { path = "../neoc-module", features = ["async"] }
+orchard = { path = "../orchard" }

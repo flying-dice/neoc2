@@ -479,6 +479,49 @@ The command sees the crate as a debug build has it. If a crate has its [global a
 only in release builds, use `--release`: `module-bindgen --native . --release shop`. The sign is that `cargo build --release` fails, and rustc says
 that there are two global allocators.
 
+#### Leave out a function
+
+The module offers all of the crate that it can. Name what scripts should not get in the package's `Cargo.toml`, by its path in `native.md` and with a
+reason, and run the command again:
+
+```toml
+[package.metadata.module-bindgen.functions-left-out]
+"shop::exit" = "it would lose what the script has printed"
+"shop::Till::open" = "it waits for a person"
+
+[package.metadata.module-bindgen.loops-left-out]
+"shop::Orders" = "it waits for the next order"
+```
+
+- **It is gone from the library,** so a script that requires `native` itself does not find it either. It is also gone from `native.luau`, and `native.md` has your reason.
+- **Constructors and methods are functions too.** If you leave out the only function that gives a type, scripts have no value for its other methods.
+- **A loop that you leave out is an error when the script runs.** Luau's checker does not find it before.
+- **An entry that matches nothing is an error,** such as after an update of the crate, and no file is written.
+- **For several systems, each of them must have it.** If only some do, name them as `native.md` does: `"shop::drive" = { reason = "scripts have no drives", only-on = ["windows"] }`.
+  Then look in `native.md` whether the others have the same function under another path, and add an entry for that.
+- **Look for other functions that do the same.** Only what you name is left out, and a new version of the crate can add more.
+
+To put a function of your own in its place, add it in `init.luau`:
+
+```luau
+--!strict
+local native = require("@self/native")
+
+local function exit(status: number)
+    error(`shop wants to exit with {status}`)
+end
+
+-- A copy, since the table of `native` is the same for every file.
+local shop = table.clone(native) :: any
+shop.exit = exit
+return shop :: typeof(native) & { exit: typeof(exit) }
+```
+
+Scripts then get yours from the package, and nothing under that name from `native`. A method cannot be replaced like this: the methods of an object are in
+the library.
+
+#### What the module can carry
+
 Scripts hold values of the crate's types as [objects](#objects), if the crate has a public name for the type. A type parameter without a default is
 what the script chooses, as in [a container](#containers): a map of the crate, or one of Rust that the crate passes on with `pub use`, takes booleans,
 numbers, texts, `u64` and `i64`. A function cannot take an `Option` of such a value. A function that only takes a value, as Rust's `drop` does, takes

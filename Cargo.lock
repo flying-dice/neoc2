@@ -2076,6 +2076,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "orchard-picked-native"
+version = "0.0.1"
+dependencies = [
+ "luau-vm",
+ "neoc-module",
+ "orchard",
+]
+
+[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

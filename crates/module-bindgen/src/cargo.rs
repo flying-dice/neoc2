@@ -43,11 +43,9 @@ pub fn rustc_arguments(
     target: &str,
     release: bool,
 ) -> Result<Vec<String>, Box<dyn Error>> {
-    // Without the dependencies, because other packages of the workspace can have some that are not here.
-    let mut metadata = cargo(folder, "metadata");
-    metadata.args(["--format-version=1", "--no-deps"]);
-    let metadata: Value = serde_json::from_slice(&checked_stdout(metadata)?)?;
-    let package = package_id(folder, &metadata)?;
+    let metadata = metadata(folder)?;
+    let package = package(folder, &metadata)?["id"].as_str();
+    let package = package.ok_or("cargo gives the package no id")?;
 
     // An unstable setting also turns on what other packages of the workspace do. The plan would obey it,
     // but the build does not.
@@ -103,15 +101,27 @@ pub fn check_std(folder: &Path, target: &str) -> Result<(), Box<dyn Error>> {
     Err(format!("there is no std for `{target}` here: run `rustup target add {target}`").into())
 }
 
+/// What `package.metadata.module-bindgen` of the package in this folder says, or `null`.
+pub fn left_out(folder: &Path) -> Result<Value, Box<dyn Error>> {
+    let metadata = metadata(folder)?;
+    Ok(package(folder, &metadata)?["metadata"]["module-bindgen"].clone())
+}
+
+/// Without the dependencies, because other packages of the workspace can have some that are not here.
+fn metadata(folder: &Path) -> Result<Value, Box<dyn Error>> {
+    let mut metadata = cargo(folder, "metadata");
+    metadata.args(["--format-version=1", "--no-deps"]);
+    Ok(serde_json::from_slice(&checked_stdout(metadata)?)?)
+}
+
 /// Of the package in this folder, which can be one of many in the metadata.
-fn package_id<'a>(folder: &Path, metadata: &'a Value) -> Result<&'a str, Box<dyn Error>> {
+fn package<'a>(folder: &Path, metadata: &'a Value) -> Result<&'a Value, Box<dyn Error>> {
     let mut manifest = cargo(folder, "locate-project");
     manifest.arg("--message-format=plain");
     let manifest = String::from_utf8(checked_stdout(manifest)?)?;
     let mut packages = list(&metadata["packages"]);
     let package = packages.find(|package| package["manifest_path"] == manifest.trim_end());
-    let id = package.and_then(|package| package["id"].as_str());
-    id.ok_or("this is not the folder of a package, but of a workspace".into())
+    package.ok_or("this is not the folder of a package, but of a workspace".into())
 }
 
 /// What cargo would build.

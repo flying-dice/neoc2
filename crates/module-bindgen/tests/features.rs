@@ -233,6 +233,21 @@ fn a_package_with_async_neoc_module(world: &mut World, name: String) {
     world.write(manifest, &format!("{without}, features = ['async'] }}\n"));
 }
 
+/// Before the dependencies, since a later step adds one at the end of the file. In place of what an earlier step left
+/// out.
+#[given("the package leaves out:")]
+fn a_package_that_leaves_out(world: &mut World, step: &Step) {
+    let tables = step.docstring().expect("the step has no text").trim();
+    let manifest = "package/Cargo.toml";
+    let before = fs::read_to_string(world.dir.path().join(manifest)).unwrap();
+    let (before, dependencies) = before.split_once("[dependencies]\n").unwrap();
+    let before = before
+        .split_once("[package.metadata.")
+        .map_or(before, |(kept, _)| kept);
+    let with_them = format!("{before}{tables}\n[dependencies]\n{dependencies}");
+    world.write(manifest, &with_them);
+}
+
 #[given("the package gives no edition")]
 fn a_package_without_an_edition(world: &mut World) {
     let manifest = "package/Cargo.toml";
@@ -282,6 +297,12 @@ fn a_file_has_the_line(world: &mut World, file: String, line: String) {
 fn a_file_has_a_line_that_begins_with(world: &mut World, file: String, start: String) {
     let text = fs::read_to_string(world.dir.path().join("package").join(file)).unwrap();
     assert!(text.lines().any(|line| line.starts_with(&start)), "{text}");
+}
+
+#[then(regex = "^`(out/.+)` does not mention \"(.+)\"$")]
+fn a_file_does_not_mention(world: &mut World, file: String, text: String) {
+    let content = fs::read_to_string(world.dir.path().join("package").join(file)).unwrap();
+    assert!(!content.contains(&text), "{content}");
 }
 
 #[then(regex = "^the package builds with `([^`]+)` as its library( for a release)?$")]
