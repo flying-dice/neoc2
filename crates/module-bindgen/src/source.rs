@@ -107,7 +107,8 @@ pub fn native_module_without_calls(host: Host) -> String {
     let functions = host.coding_closures("error").map(|coded| {
         format!(".function(\"\", || ::std::result::Result::map_err({failed}, {coded}))")
     });
-    format!("::neoc_module::Module::new(){}", functions.concat())
+    let exact = ".function(\"\", |_: ::neoc_module::Exact<f64>| ())";
+    format!("::neoc_module::Module::new(){}{exact}", functions.concat())
 }
 
 /// A call whose types `luau-vm` takes and gives.
@@ -124,8 +125,9 @@ pub struct Fitting<'a> {
     /// Whether its caller chooses types.
     pub is_generic: bool,
     pub is_async: bool,
-    /// Whether a native module can have the call too, or why not. `None` if none is planned.
-    pub native: Option<Result<(), NotNative>>,
+    /// Whether a native module can have the call too, or why not. `None` if none is planned. If it can, this says for each
+    /// parameter whether it is [exact](Passed::parameter_type_of_exact) there.
+    pub native: Option<Result<Vec<bool>, NotNative>>,
 }
 
 /// What a function needs memory for. The binding asks for it before the call, so that a script gets an error without it.
@@ -202,6 +204,13 @@ impl Passed {
         }
     }
 
+    /// The parameter of a native module for an argument that `neoc` must not convert, because Rust's caller could pass a
+    /// number as well as a text. What the closure passes on is its `.0`.
+    fn parameter_type_of_exact(&self) -> String {
+        let of = self.parameter_type(Host::Embedded);
+        format!("::neoc_module::Exact<{of}>")
+    }
+
     /// What it passes on, if the parameter has this name.
     fn argument(&self, name: &str, host: Host) -> String {
         match self {
@@ -272,6 +281,32 @@ impl Returns {
         }
     }
 
+    /// Whether it is a pair, or an `Option` of one, with a pair as one of its two parts.
+    pub fn is_nested_pair(&self) -> bool {
+        match self {
+            Self::Pair(both) => both.iter().any(Self::has_pair),
+            Self::Optional(inside) | Self::Borrowed(inside) => inside.is_nested_pair(),
+            _ => false,
+        }
+    }
+
+    fn has_pair(&self) -> bool {
+        match self {
+            Self::Pair(_) => true,
+            Self::Optional(inside) | Self::Borrowed(inside) => inside.has_pair(),
+            _ => false,
+        }
+    }
+
+    /// Whether it is several results, and one of them is an object.
+    pub fn has_object_in_pair(&self) -> bool {
+        match self {
+            Self::Pair(both) => both.iter().any(Self::has_object),
+            Self::Optional(inside) | Self::Borrowed(inside) => inside.has_object_in_pair(),
+            _ => false,
+        }
+    }
+
     /// Whether it is two or more values: a pair, or a clone of one.
     pub fn is_pair(&self) -> bool {
         match self {
@@ -319,7 +354,7 @@ impl Returns {
         }
     }
 
-    fn has_object(&self) -> bool {
+    pub fn has_object(&self) -> bool {
         match self {
             Self::Object(_) => true,
             Self::Never | Self::Text | Self::AsItIs(_) => false,
@@ -391,18 +426,37 @@ impl Fitting<'_> {
     /// The parameters of the closure and what it does with them, for this host.
     fn closure_for(&self, host: Host) -> Closure {
         let named = (0..).map(|place| format!("a{place}")).zip(&self.parameters);
+        let exact = match (host, &self.native) {
+            (Host::Native { .. }, Some(Ok(exact))) => &exact[..],
+            _ => &[],
+        };
         let (typed, passed): (Vec<_>, Vec<_>) = named
-            .map(|(name, (_, passed))| {
-                let typed = format!("{name}: {}", passed.parameter_type(host));
-                (typed, passed.argument(&name, host))
+            .enumerate()
+            .map(|(place, (name, (_, passed)))| {
+                if exact.get(place) == Some(&true) {
+                    let typed = format!("{name}: {}", passed.parameter_type_of_exact());
+                    (typed, format!("{name}.0"))
+                } else {
+                    let typed = format!("{name}: {}", passed.parameter_type(host));
+                    (typed, passed.argument(&name, host))
+                }
             })
             .unzip();
         let typed = typed.join(", ");
         let mut call = format!("::{}({})", self.path, passed.join(", "));
         let mut parameters = format!("|{typed}|");
-        if self.is_async {
-            call += ".await";
-            parameters.insert_str(0, "async ");
+        match host {
+            _ if !self.is_async => {}
+            Host::Embedded => {
+                call += ".await";
+                parameters.insert_str(0, "async ");
+            }
+            // `neoc` calls it on a thread of its own, where the library waits for the future.
+            Host::Native { .. } => {
+                call = format!("::neoc_module::block_on(waiting, {call})");
+                let comma = if typed.is_empty() { "" } else { ", " };
+                parameters = format!("|waiting: &::neoc_module::Waiting{comma}{typed}|");
+            }
         }
         if let Some(room) = &self.room {
             call = format!("{{ {} {call} }}", room.check());
@@ -494,7 +548,7 @@ impl Fitting<'_> {
             error,
             is_async: self.is_async,
             source,
-            native: self.native.clone().map(|fits| fits.map(|()| native)),
+            native: self.native.clone().map(|fits| fits.map(|_| native)),
         }
     }
 }

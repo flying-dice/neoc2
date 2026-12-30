@@ -70,6 +70,26 @@ local calls = {
     function(m) return m.further(2 ^ 53 - 1) end,
     function(m) return m.back(-7) end,
     function(m) return m.back(nil) end,
+    -- Several results, and both parts of a pair that can be missing.
+    function(m) return m.added(1, 2) end,
+    function(m) return m.added(4294967295, 2) end,
+    function(m) return m.halves("pears") end,
+    function(m) return m.halves("é") end,
+    function(m) return m.key_and_value("size=12") end,
+    function(m) return m.key_and_value("é=") end,
+    function(m) return m.key_and_value("pears") end,
+    -- Whole numbers of 64 bits that can be left out or missing.
+    function(m) return m.seconds(2) end,
+    function(m) return m.seconds(0) end,
+    function(m) return m.doubled_u64() end,
+    function(m) return m.doubled_u64(nil) end,
+    function(m) return m.doubled_u64(2 ^ 62) end,
+    function(m) return m.doubled_u64(m.most_seeds()) end,
+    function(m) return m.doubled_u64(-1) end,
+    function(m) return m.doubled_i64() end,
+    function(m) return m.doubled_i64(-3) end,
+    function(m) return m.doubled_i64(m.deepest_root()) end,
+    function(m) return m.measure(2.5) end,
     -- Lists of texts, and results that can be missing.
     function(m) return m.joined({ "ripe", "pears" }) end,
     function(m) return m.joined({}) end,
@@ -95,6 +115,29 @@ local calls = {
     function(m) return m.next_u64(-1) end,
     function(m) return m.next_i64(true) end,
     function(m) return m.head("pears", nil) end,
+    -- What is async.
+    function(m) return m.ripen(3) end,
+    function(m) return m.soaked("pear", "\xff\0") end,
+    function(m) return m.pitted("plum stone") end,
+    function(m) return m.pitted("é \0") end,
+    function(m) return m.blossom("fig") end,
+    function(m) return m.blossom("") end,
+    function(m) return m.count_later("12") end,
+    function(m) return m.count_later("twelve") end,
+    function(m) return m.weigh_later(1.5) end,
+    function(m) return m.weigh_later(0) end,
+    function(m) return m.compost("core") end,
+    function(m) return m.spoil("plum") end,
+    function(m) return m.halves_later("é") end,
+    function(m) return m.key_and_value_later("a=b") end,
+    function(m) return m.key_and_value_later("a") end,
+    function(m) return m.doubled_u64_later(9223372036854775807) end,
+    function(m) return m.doubled_u64_later(nil) end,
+    function(m) return m.doubled_i64_later(-3) end,
+    function(m) return m.doubled_i64_later() end,
+    function(m) return m.doubled_i64_later("three") end,
+    function(m) return m.soaked("pear") end,
+    function(m) return m.pitted("\xff") end,
     -- Windows has another signature, so one of these is wrong on each system.
     function(m) return m.store(1) end,
     function(m) return m.store("top") end,
@@ -524,7 +567,12 @@ assert(not pcall(function()
 end))
 
 -- What a native module cannot carry is not there, and the bindings have it.
-for _, name in { "halves", "seconds", "ripen", "worm", "Stock" } do
+for _, name in { "gather", "pruned", "worm", "Stock" } do
     assert(bound[name] ~= nil, name)
     assert(native[name] == nil, name)
 end
+
+-- What stays on the thread of the script only the bindings have, and there it sees what that thread has done.
+bound.prune(3)
+native.prune(3)
+assert(bound.pruned() == 3)

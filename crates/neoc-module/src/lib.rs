@@ -19,6 +19,8 @@
 #[cfg(not(panic = "unwind"))]
 compile_error!("neoc-module needs panic = \"unwind\", so that a panic is an error in the script");
 
+#[cfg(feature = "async")]
+mod block_on;
 mod coded;
 mod data;
 pub mod files;
@@ -29,6 +31,8 @@ mod neoc_function;
 mod object;
 mod typed;
 
+#[cfg(feature = "async")]
+pub use block_on::block_on;
 pub use coded::Coded;
 pub use data::Data;
 #[doc(hidden)]
@@ -44,7 +48,8 @@ pub use neoc_function::NeocFunction;
 pub use object::TypeOf;
 pub use object::{Methods, Object, ScriptObject};
 pub use typed::{
-    Argument, Either, ErrorCode, Function, FunctionThatCanAsk, Outcome, Refusal, Value, Waiting,
+    Argument, Either, ErrorCode, Exact, Function, FunctionThatCanAsk, Outcome, Refusal, Value,
+    Waiting,
 };
 #[doc(hidden)]
 pub use typed::{drop_panic, forget_function, forgotten_function, message_of_panic};

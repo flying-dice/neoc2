@@ -28,6 +28,7 @@ mod items;
 mod loops;
 mod objects;
 mod offers;
+mod several;
 mod shop;
 mod waits;
 

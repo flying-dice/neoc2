@@ -85,9 +85,9 @@ neoc_module::export!(|| Module::new().function("copies", copies));
 To offer a crate as it is, [generate the module](#generate-one-from-a-crate) instead of writing it.
 
 A function that takes any table takes a [`neoc_module::Data`](../crates/neoc-module/src/data.rs), and one that returns a table returns that. A list of texts can also be
-a `Vec<&str>` or `Vec<&[u8]>`. A script can leave out an argument that is an `Option`, such as `Option<u32>` or `Option<&str>`, but not of a 64-bit integer. For an `Option<u32>`, the text `"1"` is an error, though a script can pass it for a `u32`. A table is either a list without gaps or a map with
+a `Vec<&str>` or `Vec<&[u8]>`. A script can leave out an argument that is an `Option`, such as `Option<u32>`, `Option<u64>` or `Option<&str>`. For an `Option<u32>`, the text `"1"` is an error, though a script can pass it for a `u32`. A table is either a list without gaps or a map with
 texts as names, and an empty one comes as a list. A result that is an `Option` is `nil` in the script if it is `None`, also
-of a number, a text, a list or `Data`, but not of a 64-bit integer. Two functions can share a name with [`neoc_module::Either`](../crates/neoc-module/src/typed.rs), and a script gets the one for the kinds of what it passed. Both take the same number of arguments, and if one returns `()`, so does the other. If they differ in the kind of an argument, or one has an `Option`, a list or `Data`, the text `"1"` is no number at any argument, and no argument can be a 64-bit integer. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
+of a number, a text, a list or `Data`. A function can return 2 or 3 of these as a tuple, such as `(&str, u64)`, and the script gets as many results. An `Option` of such a tuple is one `nil` if it is `None`. An object cannot be in a tuple. A library with a tuple, or with an `Option` of a 64-bit integer, needs a `neoc` that knows them: an older one refuses the whole module. Two functions can share a name with [`neoc_module::Either`](../crates/neoc-module/src/typed.rs), and a script gets the one for the kinds of what it passed. Both take the same number of arguments, and if one returns `()`, so does the other. If they differ in the kind of an argument, or one has an `Option`, a list or `Data`, the text `"1"` is no number at any argument, and no argument can be a 64-bit integer or an `Option` of one. If only one of the two returns a 64-bit integer, an `Option` of one or a tuple, or both return different ones, the pair does not compile. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
 the script gets an error with a `code` and a `message`. An argument or a result with more than 4,194,304 values or 256 MB of text in tables is an error too. What is in several
 places counts for each.
 
@@ -347,6 +347,8 @@ next to it gives scripts its functions with `return require("@self/native")`, an
 `native = { systems = { "x86_64-unknown-linux-gnu", "aarch64-apple-darwin" } }`. Add
 to the release one library for each, such as `native-x86_64-unknown-linux-gnu.so`, and a file `SHA256SUMS` with what `sha256sum native-*` prints.
 A library for Linux works with the C library it was built with, and with newer ones, so build it on an old system.
+`neoc install` takes the library for the exact name of the system that it was built for, so one for `-gnu` and one for `-musl` are apart, and
+a package with only one of them is refused on the other.
 
 Scripts need `--allow` with the name of the repository in lower case, whatever the `name` in `loom.config.luau` says: `--allow pears` for `Example/Pears`. `neoc install` refuses two packages with native modules
 whose repositories have the same name, so choose one that no other is likely to have.
@@ -368,6 +370,9 @@ Put an empty `native.rs` at the top of the repository, next to `Cargo.toml`, and
 module-bindgen --native . shop
 ```
 
+For the `async fn`s of the crate, turn on the feature `async`: `neoc-module = { path = "..", features = ["async"] }`. Without it, they are not
+in the module, and the report says so.
+
 It writes `native.rs`, `native.luau`, which is then where a release needs it, and the report `native.md`. Commit the three. After an update of the
 crate, run it again. The diff then shows each function that has come, changed or been lost, and `native.md` says why one is not there.
 
@@ -381,7 +386,8 @@ bindings give, so a text or a value that Rust copies is a copy, and an object is
 is Luau's own error then.
 
 Once one function takes or returns an object, the module needs a `neoc` that knows objects: an older one refuses
-the whole module, also its other functions.
+the whole module, also its other functions. A package cannot say yet which `neoc` it needs, so that is only refused when a script loads
+the module, not when it is installed.
 
 Without `--target`, the files are for the system on which the command ran, and a crate can offer other functions on others.
 
@@ -397,7 +403,7 @@ module-bindgen --native . --target x86_64-unknown-linux-gnu --target aarch64-app
 One `native.rs` and one `native.luau` are for all of them, and the documentation in the latter says which system has what.
 `native.rs` has a `#[cfg(..)]` where they differ. A function or a method that only some have is on the others too, and a call there is
 an error such as "frost: scripts only get it on linux". The command tells systems apart by their system and processor, so
-it takes only one of two that differ in the C library.
+it takes only one of two that differ in the C library: one `native.rs` cannot be for both `x86_64-unknown-linux-gnu` and `-musl`.
 
 The command builds no library. What is still yours to do:
 
@@ -407,7 +413,30 @@ The command builds no library. What is still yours to do:
   [above](#write-a-native-module).
 - Run the command again with the same `--target`s after an update of the crate.
 
-`native.md` says at its end what a native module cannot carry. Two results, also as the entries of a loop, and optional 64-bit integers are among it,
-since no `neoc` takes those from a native module yet.
+A generated module has functions with up to two results, also ones that are missing together, and with 64-bit integers that can be missing. A pair with
+an object or another pair in it is not there, nor is a loop with a pair for each entry, and `native.md` says at its end what else is not. A module with several results or an optional
+64-bit integer needs a `neoc` that knows them: an older one refuses the whole module with "needs a newer version of neoc".
 
-Each function holds up the script until it returns. Write a module by hand for one that can take long, with `function_on_thread`.
+A generated module converts no number to a text, and no text to a number, where Rust's caller could pass either. So `max(10, 9)` of std is an
+error and not `"9"`. A function that takes only a text in Rust takes a number too, as Luau's own functions do. For this it uses
+[`neoc_module::Exact`](../crates/neoc-module/src/typed.rs), so the package needs a `neoc-module` that has it.
+
+Each function holds up the script until it returns, but for an `async fn`. Write a module by hand for any other that can take long, with
+`function_on_thread`.
+
+#### `async` functions
+
+A generated module waits for an `async fn` with [`neoc_module::block_on`](../crates/neoc-module/src/block_on.rs), which a module that you
+write can call in a function for `function_that_can_ask` too. Only the coroutine that calls it waits. All calls share one `tokio`
+runtime of the library, with timers and whatever else your crate turns on in `tokio`.
+
+- **A limit that stops the script or a request drops the future,** within a moment if it waits in an `await`. One that blocks its thread goes on
+  until it returns, and tasks that the crate has spawned itself go on too.
+- **A script that closes the coroutine does not cancel the call:** the script still waits for it before it ends.
+- **A call that waits holds one of the threads of `neoc`,** of which there are 512. Further calls wait for a free one.
+- **The future must be `Send`,** because the module runs it on another thread than the script's. A function whose future is not is left out, and
+  the report says so. If an `async fn` of your crate uses state of its thread, such as a `thread_local!`, make its future stay there:
+  [how](../requirements/MODULE-BINDGEN.md#now). **A function that uses such state and has a `Send` future cannot be recognised:** it is in the
+  module, and does not find there what the thread of the script has.
+- **An object cannot go with it:** an `async fn` that gives one is not in the module. One that takes one is not in the bindings either.
+- The module needs a `neoc` that knows [functions that can ask](#stop-when-nobody-waits): an older one refuses the whole module.

@@ -837,10 +837,14 @@ fn an_iterator_has_one_method_which_changes_it_and_gives_what_is_there() {
         value(kind::DATA, 0),
         value(kind::OPTIONAL_OBJECT, SHELF),
         value(kind::OPTIONAL_ITEM, 0),
+        value(kind::OPTIONAL_U64, 0),
+        value(kind::OPTIONAL_I64, 0),
+        value(kind::several(&[kind::F64, kind::BOOL], false), 0),
+        value(kind::several(&[kind::F64, kind::BOOL], true), 0),
     ] {
         refuses(
             vec![method(&[iterator], result, flag::NEXT)],
-            "gives the next entry of a loop, so its result cannot be one that can be `nil`",
+            "gives the next entry of a loop, so its result must be one value that cannot be `nil`",
         );
     }
     for result in [
@@ -901,7 +905,7 @@ fn an_optional_object_is_only_a_result_of_a_type_on_the_thread_of_the_script() {
         "'f' needs a newer version of neoc"
     );
     // Numbers that have no meaning here.
-    for unknown in [25, 26, 31] {
+    for unknown in [31, 32] {
         assert_eq!(
             with(&[], value(unknown, 0), 0),
             "'f' needs a newer version of neoc"

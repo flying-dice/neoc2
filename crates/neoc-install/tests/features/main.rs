@@ -148,6 +148,7 @@ impl World {
             .replace("{folder}", folder)
             .replace("{my neoc}", MY_NEOC)
             .replace("<my system>", MY_SYSTEM)
+            .replace("<my other C library>", &with_other_c_library())
     }
 
     fn command(&self, arguments: &str) -> Command {
@@ -249,7 +250,11 @@ fn text(step: &Step) -> &str {
 
 #[given(regex = "^`(.+)` has (?:released|replaced) `(v[0-9.]+)` (?:with|by) the files:$")]
 fn has_released(world: &mut World, repository: String, tag: String, step: &Step) {
-    let file = |row: &Vec<String>| (row[0].clone(), row[1].replace("<my system>", MY_SYSTEM));
+    let file = |row: &Vec<String>| {
+        let text = row[1].replace("<my system>", MY_SYSTEM);
+        let text = text.replace("<my other C library>", &with_other_c_library());
+        (row[0].clone(), text)
+    };
     let files = rows(step).iter().map(file).collect();
     release(world, &repository, &tag, files);
 }
@@ -397,6 +402,25 @@ fn release_files_of(library: &str) -> [(String, Vec<u8>); 2] {
     ]
 }
 
+/// The system that differs from mine in its C library only. Only Linux has one.
+fn with_other_c_library() -> String {
+    match MY_SYSTEM.strip_suffix("-gnu") {
+        Some(system) => format!("{system}-musl"),
+        None => MY_SYSTEM.replace("-musl", "-gnu"),
+    }
+}
+
+#[given(
+    regex = "^the release `(.+)` of `(.+)` has a native module for the system with the other C library only$"
+)]
+fn has_other_c_library(world: &mut World, tag: String, repository: String) {
+    let name = format!("native-{}.so", with_other_c_library());
+    let modules = [(name, b"for the other".to_vec())];
+    world
+        .github
+        .add_assets(&repository, &tag, &modules, <[u8]>::to_vec);
+}
+
 /// The crate is `orchard`, and `orchard-native` has what the bindgen has made of it.
 #[given(
     regex = "^`(.+)` has released `(.+)` with the native module that `module-bindgen` has made of a crate$"
@@ -408,7 +432,10 @@ fn has_released_generated_module(world: &mut World, repository: String, tag: Str
     );
     let types = fs::read_to_string(TYPES_OF_ORCHARD).unwrap();
     let files = [
-        ("init.luau", "return require(\"@self/native\")".to_owned()),
+        (
+            "init.luau",
+            include_str!("../../../orchard-native/init.luau").to_owned(),
+        ),
         ("native.luau", types),
         (MANIFEST, manifest),
     ];

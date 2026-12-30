@@ -32,8 +32,8 @@ use rustc_trait_selection::{
 use crate::{
     names::{Named, Target, Through},
     plan::{
-        Binding, Definition, HeldType, LuauType, NotNative, Parameter, System, Systems, Type,
-        is_luau_name, names_in,
+        Binding, Definition, HeldType, LuauType, Needs, NotNative, Parameter, System, Systems,
+        Type, is_luau_name, names_in,
     },
     rustc::{short, solve},
     source::{Alternatives, Fitting, Host, Passed, Returns, Room},
@@ -66,6 +66,10 @@ pub struct Calls<'tcx> {
 struct NativeTraits {
     argument: DefId,
     value: DefId,
+    /// Rust's `Send`, which says whether a future can run on another thread.
+    send: DefId,
+    /// Whether it has `block_on`, which it only does with its feature `async`.
+    has_block_on: bool,
 }
 
 /// Functions of Rust itself that abort the program: a type by whose name rustc knows the crate, and the path in that crate.
@@ -136,6 +140,13 @@ impl<'tcx> Calls<'tcx> {
             Ok::<_, String>(NativeTraits {
                 argument: find_in(krate, "Argument")?,
                 value: find_in(krate, "Value")?,
+                send: tcx
+                    .get_diagnostic_item(sym::Send)
+                    .ok_or("this Rust has no trait `Send`")?,
+                has_block_on: tcx.module_children(krate.as_def_id()).iter().any(|child| {
+                    matches!(child.res, Res::Def(DefKind::Fn, _))
+                        && child.ident.as_str() == "block_on"
+                }),
             })
         });
         let find_struct = |name: &str| {
@@ -549,23 +560,50 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let [(value, error), (written_value, written_error)] =
             outputs.map(|output| self.calls.value_and_error(output));
         let parameters = self.parameters(signature, written, arguments)?;
+        let takes_object = parameters.iter().any(|(_, passed)| {
+            matches!(
+                passed,
+                Passed::Borrowed { .. } | Passed::Copied(_) | Passed::Taken(_)
+            )
+        });
+        if is_async && takes_object {
+            // rustc refuses the binding too, but does not say why.
+            let reason =
+                "it is async, and takes an object, which other tasks could use while it waits";
+            return refused(reason.to_owned());
+        }
         if value.is_ty_var() || error.is_some_and(|error| error.has_non_region_infer()) {
             self.check_inferred(arguments)?;
         }
         let (result, result_in_source) = self.result(value, written_value)?;
         let room = self.room(signature.inputs(), &parameters, value);
         let native = self.calls.native.as_ref().map(|traits| {
-            if is_async {
-                let reason = "a native module cannot run an `async` function";
-                return Err(NotNative::new(reason));
+            // First, as nothing else would help. A future that is not `Send` can use what belongs to the thread that has made it,
+            // and `neoc` runs it on another one. It is what an `async fn` returns, before anything waits for it.
+            if is_async && !self.implements(traits.send, signature.output()) {
+                let reason = "the future of an `async` function is not `Send`, so it stays on its thread, and a native module runs \
+                              it on another";
+                return Err(NotNative::needing(Needs::Async, reason));
             }
-            self.native_arguments(traits, signature, written, &parameters)?;
+            // Before the other reasons, which would not help: without `async`, it could give the object. One that takes an object
+            // has been refused above, for the bindings too.
+            if is_async && result_in_source.has_object() {
+                let reason = "a native module cannot give an object from an `async` function: objects stay on the thread of the script, \
+                              and the function runs on another";
+                return Err(NotNative::needing(Needs::Async, reason));
+            }
+            let exact = self.native_arguments(traits, signature, written, &parameters)?;
             self.native_result(traits, value, written_value, &result_in_source)?;
             if room.is_some() {
                 let reason = "a native module cannot ask for the memory that the call needs";
                 return Err(NotNative::new(reason));
             }
-            Ok(())
+            // Last, so that the feature is only named for what it would add.
+            if is_async && !traits.has_block_on {
+                let reason = "a native module only runs an `async` function with the feature `async` of `neoc-module`";
+                return Err(NotNative::needing(Needs::Async, reason));
+            }
+            Ok(exact)
         });
         let fitting = Fitting {
             function: self.tcx.def_path_hash(self.id),
@@ -593,37 +631,125 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         Ok(fitting.bindings())
     }
 
-    /// Why a native module cannot take the arguments, if it cannot.
+    /// Why a native module cannot take the arguments, if it cannot, and otherwise which of them it takes as `Exact`.
     fn native_arguments(
         &self,
         traits: &NativeTraits,
         signature: FnSig<'tcx>,
         written: FnSig<'tcx>,
         parameters: &[(Parameter, Passed)],
-    ) -> Result<(), NotNative> {
+    ) -> Result<Vec<bool>, NotNative> {
         let inputs = signature.inputs().iter().zip(written.inputs());
-        for ((&input, &written), (_, passed)) in inputs.zip(parameters) {
+        let objects = self.objects_among(signature.inputs(), parameters);
+        let mut exact = Vec::new();
+        for (place, ((&input, &written), (_, passed))) in inputs.zip(parameters).enumerate() {
             let refused = |why: &str| {
                 let of = self.short(input, written);
                 format!("a native module cannot take `{of}`{why}")
             };
             match passed {
-                Passed::AsItIs(_) if self.implements(traits.argument, input) => {}
+                Passed::AsItIs(_) if self.implements(traits.argument, input) => {
+                    let is_exact = self.must_be_exact(place, input, &objects);
+                    exact.push(is_exact);
+                    continue;
+                }
                 Passed::Borrowed { .. } | Passed::Copied(_) | Passed::Taken(_) => {
                     // Not `builtin_deref`, which also leads into a `Box` that the function takes.
                     let held = match *input.kind() {
                         ty::Ref(_, to, _) => to,
                         _ => input,
                     };
-                    self.native_object(held)
-                        .map_err(|why| NotNative::for_object(refused(&format!(": {why}"))))?;
+                    self.native_object(held).map_err(|why| {
+                        NotNative::needing(Needs::Objects, refused(&format!(": {why}")))
+                    })?;
                 }
                 Passed::AsItIs(_) | Passed::Chosen { .. } => {
                     return Err(NotNative::new(refused("")));
                 }
             }
+            exact.push(false);
         }
-        self.native_taken(signature, written, parameters)
+        self.native_taken(signature, written, parameters, &exact)?;
+        Ok(exact)
+    }
+
+    /// The objects among the arguments, by their places. Each has its type already, so Rust's caller cannot choose another for what
+    /// depends on it.
+    fn objects_among(
+        &self,
+        inputs: &[Ty<'tcx>],
+        parameters: &[(Parameter, Passed)],
+    ) -> Vec<(usize, Ty<'tcx>)> {
+        let all = inputs.iter().zip(parameters).enumerate();
+        let objects = all.filter(|(_, (_, (_, passed)))| {
+            matches!(
+                passed,
+                Passed::Borrowed { .. } | Passed::Copied(_) | Passed::Taken(_)
+            )
+        });
+        let types = objects.map(|(place, (&input, _))| {
+            let known = self.infcx.deeply_resolve_ignoring_regions(input);
+            (place, self.tcx.erase_and_anonymize_regions(known))
+        });
+        types.collect()
+    }
+
+    /// Whether `neoc` must not convert between a number and a text for the argument at this place: it is one of them, and Rust's
+    /// caller could pass the other sort there too, with the same `objects`. An `Option` or a list goes through plain data anyway,
+    /// which converts nothing, and `neoc` converts no text to a 64-bit integer.
+    fn must_be_exact(&self, place: usize, input: Ty<'tcx>, objects: &[(usize, Ty<'tcx>)]) -> bool {
+        let own = self.calls.written(self.id).inputs()[place];
+        if self.is_list(input)
+            || self.inside_option(input).is_some()
+            || self.is_large_integer(input)
+            || self.parameters_in(own).is_empty()
+        {
+            return false;
+        }
+        let input = self.infcx.deeply_resolve_ignoring_regions(input);
+        let mut others = self.other_sort(input).into_iter();
+        others.any(|other| self.can_be_called_with(&[&[(place, other)], objects].concat()))
+    }
+
+    /// Every type of text if this is a number, and every type of number, also behind a reference, if this is a text. None for what is
+    /// neither. These are what Rust's caller could pass, also if scripts never get a signature with one.
+    fn other_sort(&self, of: Ty<'tcx>) -> Vec<Ty<'tcx>> {
+        let types = &self.tcx.types;
+        if matches!(of.kind(), ty::Int(_) | ty::Uint(_) | ty::Float(_)) {
+            let lifetime = self.tcx.lifetimes.re_erased;
+            let texts = [types.str_, Ty::new_slice(self.tcx, types.u8)];
+            let borrowed = texts.map(|text| Ty::new_imm_ref(self.tcx, lifetime, text));
+            let owned = texts.into_iter().filter_map(|text| self.owned_type(text));
+            borrowed.into_iter().chain(owned).collect()
+        } else if self.is_text(of) {
+            let numbers = [
+                types.f32,
+                types.f64,
+                types.u8,
+                types.u16,
+                types.u32,
+                types.u64,
+                types.u128,
+                types.usize,
+                types.i8,
+                types.i16,
+                types.i32,
+                types.i64,
+                types.i128,
+                types.isize,
+            ];
+            let borrowed =
+                numbers.map(|of| Ty::new_imm_ref(self.tcx, self.tcx.lifetimes.re_erased, of));
+            numbers.into_iter().chain(borrowed).collect()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Whether it is a `u64` or an `i64`, which scripts have types of their own for.
+    fn is_large_integer(&self, of: Ty<'tcx>) -> bool {
+        let types = &self.tcx.types;
+        of == types.u64 || of == types.i64
     }
 
     /// `neoc-module` does not compile a function that takes an object for itself and also has an argument that it can
@@ -633,24 +759,30 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         signature: FnSig<'tcx>,
         written: FnSig<'tcx>,
         parameters: &[(Parameter, Passed)],
+        exact: &[bool],
     ) -> Result<(), NotNative> {
         let inputs = signature.inputs().iter().zip(written.inputs());
-        let all: Vec<_> = inputs.zip(parameters).collect();
+        let all: Vec<_> = inputs.zip(parameters).zip(exact).collect();
         let taken = all
             .iter()
-            .find(|(_, (_, passed))| matches!(passed, Passed::Taken(_)));
-        // The values that the library checks itself.
-        let refusable = all
-            .iter()
-            .find(|&&((&of, _), _)| self.is_list(of) || self.inside_option(of).is_some());
-        let (Some(&((&taken, &of_taken), _)), Some(&((&other, &of_other), _))) = (taken, refusable)
+            .find(|((_, (_, passed)), _)| matches!(passed, Passed::Taken(_)));
+        // The values that the library checks itself. `neoc` checks an `Option` of a 64-bit integer.
+        let refusable = all.iter().find(|&&(((&of, _), _), &is_exact)| {
+            let is_left_out = self
+                .inside_option(of)
+                .is_some_and(|inside| !self.is_large_integer(inside));
+            is_exact || self.is_list(of) || is_left_out
+        });
+        let (Some(&(((&taken, &of_taken), _), _)), Some(&(((&other, &of_other), _), _))) =
+            (taken, refusable)
         else {
             return Ok(());
         };
         let (taken, other) = (self.short(taken, of_taken), self.short(other, of_other));
-        Err(NotNative::for_object(format!(
+        let reason = format!(
             "a native module cannot take `{taken}` for itself beside `{other}`: a wrong value there would destroy the object"
-        )))
+        );
+        Err(NotNative::needing(Needs::Objects, reason))
     }
 
     /// Why a native module cannot have values of this held type as objects.
@@ -681,7 +813,15 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         if let Some(held) = self.object_in(value, returns) {
             return self
                 .native_object(held)
-                .map_err(|why| NotNative::for_object(refused(&format!(": {why}"))));
+                .map_err(|why| NotNative::needing(Needs::Objects, refused(&format!(": {why}"))));
+        }
+        if returns.has_object_in_pair() {
+            let reason = refused(": an object cannot be one of several results");
+            return Err(NotNative::needing(Needs::Objects, reason));
+        }
+        if returns.is_nested_pair() {
+            let reason = refused(": several results can only be single values, not a pair of them");
+            return Err(NotNative::needing(Needs::SeveralResults, reason));
         }
         let given = self.native_type(value, returns);
         if given.is_some_and(|given| self.implements(traits.value, given)) {
@@ -700,7 +840,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         }
     }
 
-    /// The type that a binding for a native module returns for this value. `None` for what has none, such as a pair.
+    /// The type that a binding for a native module returns for this value. `None` for what has none, such as an object.
     fn native_type(&self, value: Ty<'tcx>, returns: &Returns) -> Option<Ty<'tcx>> {
         match returns {
             Returns::Never => Some(self.tcx.types.unit),
@@ -711,7 +851,16 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 let inside = self.native_type(self.inside_option(value)?, inside)?;
                 Some(Ty::new_option(self.tcx, inside))
             }
-            Returns::Object(_) | Returns::Pair(_) => None,
+            Returns::Pair(both) => {
+                let ty::Tuple(values) = *value.kind() else {
+                    return None;
+                };
+                let given = values.iter().zip(&**both);
+                let given = given.map(|(value, returns)| self.native_type(value, returns));
+                let given: Option<Vec<_>> = given.collect();
+                Some(Ty::new_tup(self.tcx, &given?))
+            }
+            Returns::Object(_) => None,
         }
     }
 
@@ -734,19 +883,9 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         arguments: GenericArgsRef<'tcx>,
         chosen: &[Choice<'tcx>],
     ) -> Result<FnSig<'tcx>, Stop<'tcx>> {
-        let signature = self
-            .tcx
-            .fn_sig(self.id)
-            .instantiate(self.tcx, arguments)
-            .skip_norm_wip();
-        let signature = self
-            .infcx
-            .instantiate_binder_with_fresh_vars(DUMMY_SP, FnCall, signature);
         // Before the types of the signature: rustc reports a problem once, and a bound says more about it.
         self.register_bounds(arguments);
-        let signature =
-            self.ocx
-                .normalize(&self.cause, self.env, ty::Unnormalized::new_wip(signature));
+        let signature = self.instantiated(arguments);
         self.check_no_errors(self.ocx.try_evaluate_obligations())?;
         self.choose_for_containers(signature);
         self.choose(signature, chosen)?;
@@ -944,6 +1083,19 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
 
     /// rustc reports a problem once. So what follows from a bound, such as `F::Output: ToString`, comes after
     /// it, wherever the function has it.
+    fn instantiated(&self, arguments: GenericArgsRef<'tcx>) -> FnSig<'tcx> {
+        let signature = self
+            .tcx
+            .fn_sig(self.id)
+            .instantiate(self.tcx, arguments)
+            .skip_norm_wip();
+        let signature = self
+            .infcx
+            .instantiate_binder_with_fresh_vars(DUMMY_SP, FnCall, signature);
+        self.ocx
+            .normalize(&self.cause, self.env, ty::Unnormalized::new_wip(signature))
+    }
+
     fn register_bounds(&self, arguments: GenericArgsRef<'tcx>) {
         let bounds = self.tcx.clauses_of(self.id);
         let bounds = bounds.instantiate(self.tcx, arguments).into_iter();
@@ -1053,7 +1205,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         returns: &Returns,
         host: Host,
     ) -> Result<String, NotNative> {
-        self.native_object(value).map_err(NotNative::for_object)?;
+        self.native_object(value)
+            .map_err(|why| NotNative::needing(Needs::Objects, why))?;
         // The interface gives one value for each step.
         if returns.is_pair() {
             let reason = "a native module cannot give several results for each entry";
@@ -1062,7 +1215,8 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         if let Some(held) = self.object_in(entry, returns) {
             self.native_object(held).map_err(|why| {
                 let of = self.short(entry, entry);
-                NotNative::for_object(format!("a native module cannot give `{of}`: {why}"))
+                let reason = format!("a native module cannot give `{of}`: {why}");
+                NotNative::needing(Needs::Objects, reason)
             })?;
         }
         Ok(returns.converter(host))
@@ -1302,15 +1456,22 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     /// Whether the function orders or hashes what this argument has of a type parameter. To find out, this asks rustc whether the
     /// function could also be called with a type there that has neither.
     fn orders_or_hashes(&self, own: Ty<'tcx>, arguments: GenericArgsRef<'tcx>) -> bool {
+        let mut parameters = self.parameters_in(own).into_iter();
+        parameters.any(|parameter| self.needs_order_or_hash(parameter, arguments))
+    }
+
+    /// The type parameters that a type of the signature has, by their places.
+    fn parameters_in(&self, own: Ty<'tcx>) -> Vec<u32> {
         // As in `<Map<K, V> as Entry>::Value`, which can be `V`.
         let env = TypingEnv::non_body_analysis(self.tcx, self.id);
         let resolved = ty::Unnormalized::new_wip(own);
         let resolved = self.tcx.try_normalize_erasing_regions(env, resolved);
-        let mut parts = resolved.unwrap_or(own).walk();
-        parts.any(|part| match part.as_type().map(Ty::kind) {
-            Some(ty::Param(parameter)) => self.needs_order_or_hash(parameter.index, arguments),
-            _ => false,
-        })
+        let parts = resolved.unwrap_or(own).walk();
+        let parameters = parts.filter_map(|part| match part.as_type().map(Ty::kind) {
+            Some(ty::Param(parameter)) => Some(parameter.index),
+            _ => None,
+        });
+        parameters.collect()
     }
 
     fn needs_order_or_hash(&self, parameter: u32, arguments: GenericArgsRef<'tcx>) -> bool {
@@ -1341,6 +1502,26 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         });
         // If rustc gives up, NaN is an error rather than a wrong place in a map.
         is_needed.unwrap_or(true)
+    }
+
+    /// Whether Rust's caller can pass values of these types at these places. rustc infers the type parameters from them alone, as they
+    /// can all differ from what was chosen for scripts. A bound that it cannot decide holds.
+    fn can_be_called_with(&self, passed: &[(usize, Ty<'tcx>)]) -> bool {
+        let can_be = solve(self.tcx, |infcx| {
+            let call = Call::new(self.calls, infcx, self.id, self.path);
+            let arguments = infcx.fresh_args_for_item(DUMMY_SP, self.id);
+            call.register_bounds(arguments);
+            let signature = call.instantiated(arguments);
+            let takes_all = passed.iter().all(|&(place, of)| {
+                let of = ty::fold_regions(call.tcx, of, |_, _| call.during);
+                let input = signature.inputs()[place];
+                call.ocx.eq(&call.cause, call.env, of, input).is_ok()
+            });
+            let errors = call.ocx.try_evaluate_obligations();
+            takes_all && errors.into_iter().next().is_none()
+        });
+        // If rustc gives up, a script rather gets an error than a value that was converted.
+        can_be.unwrap_or(true)
     }
 
     /// `None` for a type whose values scripts cannot hold: a type parameter without a default can only be what the script
@@ -1593,10 +1774,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             ty::Uint(UintTy::U64) => Some(LuauType::U64),
             ty::Int(_) | ty::Uint(_) | ty::Float(_) => Some(LuauType::Number),
             ty::Bool => Some(LuauType::Boolean),
-            ty::Ref(_, to, Mutability::Not) if to.is_str() || self.is_bytes(to) => {
-                Some(LuauType::Text)
-            }
-            ty::Adt(..) if self.is_owned_text(of) => Some(LuauType::Text),
+            _ if self.is_text(of) => Some(LuauType::Text),
             ty::Adt(_, inside)
                 if self.is_list(of)
                     && self.luau_type(inside.type_at(0), part_of(written, 0))
@@ -1667,6 +1845,14 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     /// `[u8]`.
     fn is_bytes(&self, of: Ty<'tcx>) -> bool {
         matches!(*of.kind(), ty::Slice(byte) if byte == self.tcx.types.u8)
+    }
+
+    /// Whether a script passes a text for it.
+    fn is_text(&self, of: Ty<'tcx>) -> bool {
+        match *of.kind() {
+            ty::Ref(_, to, Mutability::Not) => to.is_str() || self.is_bytes(to),
+            _ => self.is_owned_text(of),
+        }
     }
 
     /// `String` or `Vec<u8>`.

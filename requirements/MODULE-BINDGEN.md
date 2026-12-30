@@ -80,9 +80,35 @@ For users of `neoc`, this writes [a native module](../docs/publish-a-package.md#
 a package that also uses `neoc-module`: `native.rs`, the source of the library, its `native.luau`, and the report `native.md`. A native module
 carries less than bindings do, and the report says why for each item and each signature that it does not have. Scripts hold values of the
 crate's types as objects, with their methods, if the type has a public name and each type parameter has a default. A function can return an
-`Option` of one. Scripts loop over one as with bindings, if each entry is one value that the library can give; otherwise the line of the type says why not:
+`Option` of one. Scripts loop over one as with bindings, if each entry is one value that the library can give; otherwise the line of the type says why not.
+A function can give two results, also of a pair that can be missing, and take and give a 64-bit integer that can be missing. A pair with an
+object or a pair in it is not there. Such a module needs a `neoc` that knows these kinds, and an older one refuses it. Where Rust's caller could
+pass a number or a text, the module converts neither into the other, so `std.cmp.max(10, 9)` is an error. A function that takes only a text in
+Rust takes a number too, as with bindings:
 
     module-bindgen --native generated shop
+
+An `async fn` is in it too, if the package turns on the feature `async` of `neoc-module`. The script waits for it as with bindings, and its
+other tasks go on meanwhile. The library waits for the future on a thread of `neoc`, so such a function cannot give an object, which stays on
+the thread of the script.
+
+Nor is one in it whose future is not `Send`: the library runs a future on another thread than the script's. An author whose `async fn` uses
+state of its thread, such as a `thread_local!`, has it hold a value across an `await` that is not `Send`:
+
+    struct OnItsThread(PhantomData<*const ()>);
+    impl Drop for OnItsThread {
+        fn drop(&mut self) {}
+    }
+
+    pub async fn sold() -> u32 {
+        let _on_its_thread = OnItsThread(PhantomData);
+        std::future::ready(()).await;
+        SOLD.get()
+    }
+
+The empty `Drop` keeps the value to the end of the function, and a function without any `await` needs one as above, or its future holds
+nothing. **The bindgen cannot find such state itself:** a function that uses it and has a `Send` future is in the module, and does not find
+there what the thread of the script has. [How that works](../decisions/2026-12-29-run-async-functions-of-a-crate-in-native-modules.md).
 
 With `--target`, once for each system, one module is for those systems, such as for Linux and Windows:
 

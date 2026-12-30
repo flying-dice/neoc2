@@ -11,6 +11,7 @@ extern crate rustc_driver;
 mod files;
 
 use std::{
+    collections::BTreeSet,
     env,
     io::BufRead,
     path::{Path, PathBuf},
@@ -60,6 +61,8 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
         concat!(env!("CARGO_TARGET_TMPDIR"), "/systems"),
     ]);
     build.args(CRATES.map(|name| format!("--package={name}")));
+    // For the `async` functions of the crates in native modules.
+    build.arg("--features=neoc-module/async");
     for system in systems() {
         build.args(["--target", system]);
         // These take the place of build scripts that need a C compiler for the system. Without the libraries, the crates
@@ -110,6 +113,44 @@ fn orchard_is_up_to_date() {
     for (name, text) in native.files() {
         check_file(&folder.join(name), &text);
     }
+}
+
+/// Or else a release of it would leave out a system, or promise one that nothing is built for.
+#[test]
+fn the_package_of_orchard_is_for_every_system() {
+    let manifest = include_str!("../../orchard-native/loom.config.luau");
+    let (_, list) = manifest.split_once("systems = {").unwrap();
+    let (list, _) = list.split_once('}').unwrap();
+    let advertised: BTreeSet<_> = list.split('"').skip(1).step_by(2).collect();
+    let systems: BTreeSet<_> = systems().collect();
+    let missing: Vec<_> = systems.difference(&advertised).collect();
+    let extra: Vec<_> = advertised.difference(&systems).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "crates/orchard-native/loom.config.luau lacks {missing:?}, and has {extra:?} beyond rust-toolchain.toml"
+    );
+}
+
+/// So one native module cannot be generated for both: a plan is about an OS and a processor, and `Plan::merge` refuses
+/// two plans for one pair, which its tests show. rustc says this without a std for musl.
+#[test]
+fn gnu_and_musl_are_one_system_to_a_plan() {
+    let cfg = |system: &str| {
+        let mut rustc = Command::new("rustc");
+        rustc.args(["--print=cfg", "--target", system]);
+        let output = rustc.current_dir(REPOSITORY).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let [gnu, musl] = ["x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl"].map(cfg);
+    let of_a_plan = |cfg: &str| {
+        let lines = cfg
+            .lines()
+            .filter(|line| line.starts_with("target_os=") || line.starts_with("target_arch="));
+        lines.map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(of_a_plan(&gnu), of_a_plan(&musl));
+    assert_ne!(gnu, musl);
 }
 
 /// Those that the toolchain has a std for.

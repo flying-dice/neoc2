@@ -1729,6 +1729,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "native-release"
+version = "0.0.1"
+dependencies = [
+ "libloading",
+ "neoc-module",
+ "neoc-packages",
+ "object",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "neoc-cli"
 version = "0.0.1"
 dependencies = [
@@ -1770,6 +1784,7 @@ dependencies = [
  "flate2",
  "futures",
  "jsonc-parser",
+ "native-release",
  "neoc-module",
  "neoc-packages",
  "rustls",
@@ -1955,6 +1970,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "object"
+version = "0.41.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "61d294bc254b94d6535104c15fed6c315463ff2fd097f2c8ee4786c70431001b"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2034,6 +2058,9 @@ dependencies = [
 [[package]]
 name = "orchard"
 version = "0.0.1"
+dependencies = [
+ "tokio",
+]
 
 [[package]]
 name = "orchard-native"

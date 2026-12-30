@@ -29,6 +29,7 @@ use crate::{
     net,
     order::{Kind, let_others_first},
     os_text, system_error,
+    thread_bound::OnItsThread,
 };
 
 /// Opens a file and gives its handle, for the functions below. `mode` has any of these letters, in any order, and as often as anybody likes. This is not
@@ -43,6 +44,7 @@ use crate::{
 /// Hidden so that the bindgen does not offer it to scripts: `neoc` gives them the handle.
 #[doc(hidden)]
 pub async fn open(path: &[u8], mode: &str) -> Result<Opened, Error> {
+    let _on_its_thread = OnItsThread::new();
     let mode = Mode::of(mode).ok_or_else(|| Error::UnknownMode(mode.to_owned()))?;
     let path = path_of(path)?;
     let handle = handles::next_number()?;
@@ -115,6 +117,7 @@ impl Mode {
 /// What is in the file from where the last call has stopped to its end. An error if that is more than a script can have
 /// in a text, as it is for a device that never ends.
 pub async fn read(handle: usize) -> Result<Vec<u8>, Error> {
+    let _on_its_thread = OnItsThread::new();
     let file = handles::get(handle)?;
     let start = on_a_thread({
         let file = file.clone();
@@ -155,6 +158,7 @@ fn read_rest_within(file: &fs::File, mut contents: Vec<u8>, size: usize) -> io::
 
 /// Writes all of it where the last call has stopped, or at the end of a file that was opened with an `a`.
 pub async fn write(handle: usize, contents: &[u8]) -> Result<(), Error> {
+    let _on_its_thread = OnItsThread::new();
     let file = handles::get(handle)?;
     let (start, rest) = contents.split_at(contents.len().min(FIRST_PART));
     write_part(&file, start).await?;
@@ -195,6 +199,7 @@ pub fn is_open(handle: usize) -> bool {
 
 /// Nothing can use the handle afterwards.
 pub async fn close(handle: usize) -> Result<(), Error> {
+    let _on_its_thread = OnItsThread::new();
     let file = handles::remove(handle)?;
     let closed = on_a_thread(move || {
         drop(file);

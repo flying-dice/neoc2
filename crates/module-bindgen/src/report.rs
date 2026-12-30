@@ -15,10 +15,6 @@ use crate::{
 const NEEDS: [(Needs, &str); Needs::Other as usize + 1] = [
     (Needs::Objects, "what it cannot do with objects"),
     (Needs::SeveralResults, "several results"),
-    (
-        Needs::OptionalLargeInteger,
-        "a 64-bit integer in an `Option`",
-    ),
     (Needs::Async, "`async`"),
     (Needs::AnyValue, "a value of any type"),
     (Needs::Other, "something else"),

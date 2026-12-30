@@ -8,9 +8,12 @@ mod common;
 
 use std::{
     collections::HashMap,
-    env,
+    env::{
+        self,
+        consts::{DLL_EXTENSION, DLL_PREFIX, DLL_SUFFIX},
+    },
     fs::{self, File},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Output},
     sync::LazyLock,
 };
@@ -201,6 +204,20 @@ fn a_package_with_neoc_module(world: &mut World, name: String) {
     world.append("package/Cargo.toml", &dependency);
 }
 
+#[given(
+    regex = r"^a package that uses `(\w+)`, `luau-vm` and `neoc-module` with its feature `async`$"
+)]
+fn a_package_with_async_neoc_module(world: &mut World, name: String) {
+    a_package_with_neoc_module(world, name);
+    // Of the dependency that the step above has added last.
+    let manifest = "package/Cargo.toml";
+    let without = fs::read_to_string(world.dir.path().join(manifest)).unwrap();
+    let without = without
+        .strip_suffix(" }\n")
+        .expect("it ends with the dependency");
+    world.write(manifest, &format!("{without}, features = ['async'] }}\n"));
+}
+
 #[given("the package gives no edition")]
 fn a_package_without_an_edition(world: &mut World) {
     let manifest = "package/Cargo.toml";
@@ -268,6 +285,29 @@ fn the_package_builds(world: &mut World, source: String) {
     let output = cargo.current_dir(world.dir.path().join("package")).output();
     let output = output.unwrap();
     assert!(output.status.success(), "{output:?}");
+}
+
+/// As `neoc` would, a program loads the library from a folder beside the script, with its types. The folder is `out`.
+#[when(regex = r"^the package runs `main\.luau` with `(.+)` as its native module:$")]
+fn run_with_native_module(world: &mut World, step: &Step, source: String) {
+    let neoc_disk = format!("{REPOSITORY}/crates/neoc-disk");
+    let dependency = format!("neoc-disk = {{ path = {neoc_disk:?} }}\n");
+    world.append("package/Cargo.toml", &dependency);
+    the_package_builds(world, source);
+
+    let script = step.docstring().expect("the step has no text");
+    world.write("package/main.luau", script.trim_start());
+    let types = fs::read_to_string(world.dir.path().join("package/out/native.luau")).unwrap();
+    world.write("package/module/native.luau", &types);
+    let built = format!("{TARGET}/{}/debug", env!("SYSTEM"));
+    let library = Path::new(&built).join(format!("{DLL_PREFIX}uses{DLL_SUFFIX}"));
+    let installed = world.dir.path().join("package/module/native");
+    fs::copy(library, installed.with_extension(DLL_EXTENSION)).unwrap();
+    world.write(
+        "package/src/main.rs",
+        include_str!("sample/native_program.rs"),
+    );
+    run_the_program(world);
 }
 
 /// The driver takes it in place of the one that `luau-vm` comes with. The folder is `out`.
@@ -524,6 +564,11 @@ fn a_package_with_bindings(world: &mut World, name: String) {
 fn run_a_script_in_the_package(world: &mut World, step: &Step) {
     let script = step.docstring().expect("the step has no text");
     world.write("package/main.luau", script.trim_start());
+    run_the_program(world);
+}
+
+/// The program of the package, `src/main.rs`.
+fn run_the_program(world: &mut World) {
     let mut cargo = Command::new(env::var_os("CARGO").unwrap());
     // Where the program with the bindings has the crates from, so they are not built again.
     cargo.args([
