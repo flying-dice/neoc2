@@ -9,7 +9,7 @@ use std::{
 
 use crate::{
     interface::{self, List, Payload, Returned, kind},
-    room::{has_room, raise_no_memory},
+    room::{copied, has_room, raise_no_memory},
     typed::{Argument, Sealed, Single, Value, owned},
 };
 
@@ -72,14 +72,11 @@ type Held = Scalar<Integer, Arc<Vec<u8>>>;
 /// A library can keep any number of these, and `Arc` ends the program without memory. So this asks for room first, and a script gets an
 /// error, as with an item in a program.
 fn shared(text: &[u8]) -> Arc<Vec<u8>> {
-    let mut copy = Vec::new();
-    // The rest is for the `Arc`: its counts and the `Vec`.
-    if copy.try_reserve_exact(text.len()).is_err()
-        || !has_room(size_of::<Vec<u8>>() + 2 * size_of::<usize>())
-    {
+    let copy = copied(text);
+    // For the `Arc`: its counts and the `Vec`.
+    if !has_room(size_of::<Vec<u8>>() + 2 * size_of::<usize>()) {
         raise_no_memory();
     }
-    copy.extend_from_slice(text);
     Arc::new(copy)
 }
 

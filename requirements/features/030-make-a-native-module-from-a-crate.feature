@@ -497,7 +497,7 @@ Feature: Make a native module from a crate
     Then `out/native.md` has the line "- struct `stall::Basket`: a table, and a loop over a value gives `&String`"
     And `out/native.md` has the line "- struct `stall::Tree`: a table, and a loop over a value gives `Fruit`"
     And `out/native.md` has the line "- method `stall::Basket::pick`: offered as `(&Basket) -> Option<Fruit>`"
-    And `out/native.rs` has the line "            .iterable(::std::borrow::ToOwned::to_owned)"
+    And `out/native.rs` has the line "            .iterable(::neoc_module::copied)"
     When I check `right.luau` with Luau's type checker
     Then it finds nothing
     When I check `main.luau` with Luau's type checker
@@ -653,7 +653,7 @@ Feature: Make a native module from a crate
     And the package has a folder `out`
     When I run `module-bindgen --native out --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-msvc depot` in this folder
     Then `out/native.rs` has the line "        #[cfg(target_os = "linux")] let methods = methods.iterable(|result| result);"
-    And `out/native.rs` has the line "        #[cfg(target_os = "windows")] let methods = methods.iterable(::std::borrow::ToOwned::to_owned);"
+    And `out/native.rs` has the line "        #[cfg(target_os = "windows")] let methods = methods.iterable(::neoc_module::copied);"
     And the package builds with `out/native.rs` as its library
 
   Scenario: A container of a crate is in a native module
@@ -679,6 +679,7 @@ Feature: Make a native module from a crate
     Then `out/native.md` has the line "- struct `stall::Prices`: a table, and a loop over a value gives `(&K, &V)`"
     And `out/native.md` has the line "- method `stall::Prices::cheapest`: offered as `(&Prices<K, V>) -> Option<(&K, &V)>`"
     And `out/native.md` has the line "- method `stall::Prices::keep`: not available: a native module cannot take `Option<V>`"
+    And `out/native.luau` has the line "    ["@type"]: "stall::Prices in the native module of stall","
     When the package runs `main.luau` with `out/native.rs` as its native module:
       """
       local stall = require("./module/native")
@@ -710,6 +711,7 @@ Feature: Make a native module from a crate
     When I run `module-bindgen --native out stall` in this folder
     Then `out/native.md` has the line "- function `stall::is_among`: offered as `(&str, Vec<&str>) -> bool`"
     And `out/native.md` has the line "  - not `(T, Vec<T>) -> bool`: a native module cannot have what a script chooses beside the other signatures of this function"
+    And `out/native.luau` has the line "    ["@type"]: "alloc::vec::Vec in the native module of stall","
     And the package builds with `out/native.rs` as its library
 
   Scenario: The library of a crate with the name of its wrapper compiles

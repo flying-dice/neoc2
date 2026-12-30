@@ -79,6 +79,55 @@ pub fn room_to_shrink(container: &impl Container, to: usize) {
     }
 }
 
+/// A copy of a text, for a function that returns one that it only borrows. Without memory for it, the script gets an error, where `to_owned`
+/// would end the program.
+///
+/// ```
+/// use neoc_module::{Module, copied};
+///
+/// static LONGEST: &str = "pears";
+/// Module::new().function("longest", || copied(LONGEST));
+/// ```
+pub fn copied<T: TextToCopy + ?Sized>(text: &T) -> T::Owned {
+    text.try_copy().unwrap_or_else(|| raise_no_memory())
+}
+
+/// A text or bytes, for [`copied`].
+pub trait TextToCopy: ToOwned {
+    /// Nothing if there is no memory for it.
+    fn try_copy(&self) -> Option<Self::Owned>;
+}
+
+impl TextToCopy for str {
+    fn try_copy(&self) -> Option<String> {
+        let mut copy = String::new();
+        copy.try_reserve_exact(self.len()).ok()?;
+        copy.push_str(self);
+        Some(copy)
+    }
+}
+
+impl TextToCopy for String {
+    fn try_copy(&self) -> Option<String> {
+        self.as_str().try_copy()
+    }
+}
+
+impl TextToCopy for [u8] {
+    fn try_copy(&self) -> Option<Vec<u8>> {
+        let mut copy = Vec::new();
+        copy.try_reserve_exact(self.len()).ok()?;
+        copy.extend_from_slice(self);
+        Some(copy)
+    }
+}
+
+impl TextToCopy for Vec<u8> {
+    fn try_copy(&self) -> Option<Vec<u8>> {
+        self.as_slice().try_copy()
+    }
+}
+
 /// Unlike a panic, this shows nothing on stderr. Every function from Rust is called where it is caught.
 #[doc(hidden)]
 #[cold]

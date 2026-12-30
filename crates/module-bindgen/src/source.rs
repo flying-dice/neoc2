@@ -41,7 +41,7 @@ impl Host {
         match self {
             Self::Embedded => "::luau_vm::copied",
             // A result of a native module cannot point into what the function borrows from elsewhere, so it owns it.
-            Self::Native { .. } => "::std::borrow::ToOwned::to_owned",
+            Self::Native { .. } => "::neoc_module::copied",
         }
     }
 

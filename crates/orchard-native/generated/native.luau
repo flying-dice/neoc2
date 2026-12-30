@@ -115,7 +115,7 @@ export type Harvest = typeof(setmetatable({} :: {}, {} :: {
 }))
 
 export type Pantry<K, V> = typeof(setmetatable({} :: {}, {} :: {
-    ["@type"]: "orchard::Pantry",
+    ["@type"]: "orchard::Pantry in the native module of orchard",
     ["@K"]: K,
     ["@V"]: V,
     __iter: (Pantry<K, V>) -> () -> (K?, V),
@@ -187,7 +187,7 @@ export type Stamp = typeof(setmetatable({} :: {}, {} :: {
 }))
 
 export type Stock<T> = typeof(setmetatable({} :: {}, {} :: {
-    ["@type"]: "orchard::Stock",
+    ["@type"]: "orchard::Stock in the native module of orchard",
     ["@T"]: T,
     __index: {
         size: (self: Stock<T>) -> number,

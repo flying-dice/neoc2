@@ -29,23 +29,23 @@ static NEOC_COUNTING_ALLOCATOR: ::neoc_module::CountingAllocator = ::neoc_module
     let module = module.function_that_can_ask("doubled_u64_later", |waiting: &::neoc_module::Waiting, a0: ::std::option::Option<u64>| -> ::std::option::Option<u64> { ::neoc_module::block_on(waiting, ::orchard::doubled_u64_later(a0)) });
     #[cfg(target_os = "windows")] let module = module.function("drive_of", |a0: &str| -> ::std::option::Option<::std::string::String> { ::orchard::drive_of(a0) });
     #[cfg(any(target_os = "linux", target_os = "macos"))] let module = module.function("drive_of", || ::neoc_module::Refusal("scripts only get it on windows"));
-    let module = module.function("end", || ::std::borrow::ToOwned::to_owned(::orchard::end()));
-    let module = module.function("first_word", |a0: &str| ::std::borrow::ToOwned::to_owned(::orchard::first_word(a0)));
+    let module = module.function("end", || ::neoc_module::copied(::orchard::end()));
+    let module = module.function("first_word", |a0: &str| ::neoc_module::copied(::orchard::first_word(a0)));
     let module = module.function("further", |a0: ::std::option::Option<usize>| -> ::std::option::Option<usize> { ::orchard::further(a0) });
     let module = module.function("glued", |a0: ::std::vec::Vec<&[u8]>| -> ::std::vec::Vec<u8> { ::orchard::glued(a0) });
     #[cfg(any(target_os = "linux", target_os = "macos"))] let module = module.function("graft", |a0: &str| -> ::std::string::String { ::orchard::graft(a0) });
     #[cfg(target_os = "windows")] let module = module.function("graft", || ::neoc_module::Refusal("scripts only get it on linux and macos"));
     let module = module.function("greeting", |a0: &str| -> ::std::string::String { ::orchard::greeting(a0) });
-    let module = module.function("halves", |a0: &str| { let (one, other) = ::orchard::halves(a0); (::std::borrow::ToOwned::to_owned(one), ::std::borrow::ToOwned::to_owned(other)) });
-    let module = module.function_that_can_ask("halves_later", |waiting: &::neoc_module::Waiting, a0: &str| { let (one, other) = ::neoc_module::block_on(waiting, ::orchard::halves_later(a0)); (::std::borrow::ToOwned::to_owned(one), ::std::borrow::ToOwned::to_owned(other)) });
-    let module = module.function("head", |a0: &[u8], a1: usize| ::std::borrow::ToOwned::to_owned(::orchard::head(a0, a1)));
+    let module = module.function("halves", |a0: &str| { let (one, other) = ::orchard::halves(a0); (::neoc_module::copied(one), ::neoc_module::copied(other)) });
+    let module = module.function_that_can_ask("halves_later", |waiting: &::neoc_module::Waiting, a0: &str| { let (one, other) = ::neoc_module::block_on(waiting, ::orchard::halves_later(a0)); (::neoc_module::copied(one), ::neoc_module::copied(other)) });
+    let module = module.function("head", |a0: &[u8], a1: usize| ::neoc_module::copied(::orchard::head(a0, a1)));
     let module = module.function("inked", |a0: &str| -> ::std::option::Option<::std::vec::Vec<u8>> { ::orchard::inked(a0) });
     let module = module.function("is_ripe", |a0: u32| -> bool { ::orchard::is_ripe(a0) });
     let module = module.function("joined", |a0: ::std::vec::Vec<&str>| -> ::std::string::String { ::orchard::joined(a0) });
-    let module = module.function("key_and_value", |a0: &str| ::std::option::Option::map(::orchard::key_and_value(a0), |result| { let (one, other) = result; (::std::borrow::ToOwned::to_owned(one), ::std::borrow::ToOwned::to_owned(other)) }));
-    let module = module.function_that_can_ask("key_and_value_later", |waiting: &::neoc_module::Waiting, a0: &str| ::std::option::Option::map(::neoc_module::block_on(waiting, ::orchard::key_and_value_later(a0)), |result| { let (one, other) = result; (::std::borrow::ToOwned::to_owned(one), ::std::borrow::ToOwned::to_owned(other)) }));
+    let module = module.function("key_and_value", |a0: &str| ::std::option::Option::map(::orchard::key_and_value(a0), |result| { let (one, other) = result; (::neoc_module::copied(one), ::neoc_module::copied(other)) }));
+    let module = module.function_that_can_ask("key_and_value_later", |waiting: &::neoc_module::Waiting, a0: &str| ::std::option::Option::map(::neoc_module::block_on(waiting, ::orchard::key_and_value_later(a0)), |result| { let (one, other) = result; (::neoc_module::copied(one), ::neoc_module::copied(other)) }));
     let module = module.function("labels", |a0: ::std::option::Option<std::vec::Vec<&str>>, a1: ::std::option::Option<std::vec::Vec<&[u8]>>| -> ::std::option::Option<::std::vec::Vec<std::string::String>> { ::orchard::labels(a0, a1) });
-    let module = module.function("larger", |a0: ::neoc_module::Exact<&str>, a1: ::neoc_module::Exact<&str>| ::std::borrow::ToOwned::to_owned(::orchard::larger(a0.0, a1.0)));
+    let module = module.function("larger", |a0: ::neoc_module::Exact<&str>, a1: ::neoc_module::Exact<&str>| ::neoc_module::copied(::orchard::larger(a0.0, a1.0)));
     let module = module.function("lines", |a0: &[u8]| -> ::std::option::Option<::std::vec::Vec<std::vec::Vec<u8>>> { ::orchard::lines(a0) });
     let module = module.function("lower", |a0: ::std::option::Option<i32>| -> ::std::option::Option<i32> { ::orchard::lower(a0) });
     let module = module.function("measure", |a0: ::neoc_module::Exact<f64>| -> u32 { ::orchard::measure(a0.0) });
@@ -62,26 +62,26 @@ static NEOC_COUNTING_ALLOCATOR: ::neoc_module::CountingAllocator = ::neoc_module
     let module = module.function("next_usize", |a0: usize| -> usize { ::orchard::next_usize(a0) });
     let module = module.function("packed", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::orchard::packed(a0), |object| ::neoc_module::Object::<Held<::orchard::Basket>>::new(Held(object))), |error| ::neoc_module::Coded::new(&error, "rotten")));
     let module = module.function("pick", |a0: &str| ::std::option::Option::map(::orchard::pick(a0), |object| ::neoc_module::Object::<Held<::orchard::Basket>>::new(Held(object))));
-    let module = module.function_that_can_ask("pitted", |waiting: &::neoc_module::Waiting, a0: &str| ::std::borrow::ToOwned::to_owned(::neoc_module::block_on(waiting, ::orchard::pitted(a0))));
+    let module = module.function_that_can_ask("pitted", |waiting: &::neoc_module::Waiting, a0: &str| ::neoc_module::copied(::neoc_module::block_on(waiting, ::orchard::pitted(a0))));
     let module = module.function("plant", ::neoc_module::Either(|a0: ::neoc_module::Exact<f64>| ::std::result::Result::map_err(::orchard::plant(a0.0), |mut error| ::neoc_module::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error")), |a0: ::neoc_module::Exact<&str>| ::std::result::Result::map_err(::orchard::plant(a0.0), |mut error| ::neoc_module::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error"))));
     let module = module.function("priced", ::neoc_module::Either(|a0: ::neoc_module::Exact<f64>, a1: ::std::option::Option<&str>| -> ::std::string::String { ::orchard::priced(a0.0, a1) }, |a0: ::neoc_module::Exact<&str>, a1: ::std::option::Option<&str>| -> ::std::string::String { ::orchard::priced(a0.0, a1) }));
     let module = module.function("prune", |a0: u32| -> () { ::orchard::prune(a0) });
     let module = module.function("rest", || -> () { ::orchard::rest() });
     let module = module.function("reversed", |a0: &[u8]| -> ::std::vec::Vec<u8> { ::orchard::reversed(a0) });
     let module = module.function_that_can_ask("ripen", |waiting: &::neoc_module::Waiting, a0: u32| -> u32 { ::neoc_module::block_on(waiting, ::orchard::ripen(a0)) });
-    let module = module.function("same", ::neoc_module::Either(|a0: ::neoc_module::Exact<f64>| -> f64 { ::orchard::same(a0.0) }, |a0: ::neoc_module::Exact<&str>| ::std::borrow::ToOwned::to_owned(::orchard::same(a0.0))));
+    let module = module.function("same", ::neoc_module::Either(|a0: ::neoc_module::Exact<f64>| -> f64 { ::orchard::same(a0.0) }, |a0: ::neoc_module::Exact<&str>| ::neoc_module::copied(::orchard::same(a0.0))));
     let module = module.function("season", |a0: u8| ::neoc_module::Object::<Held<::orchard::Season>>::new(Held(::orchard::season(a0))));
     let module = module.function("seconds", |a0: u32| -> ::std::option::Option<u64> { ::orchard::seconds(a0) });
     let module = module.function("small", |a0: ::std::option::Option<u8>, a1: ::std::option::Option<u16>, a2: ::std::option::Option<i8>, a3: ::std::option::Option<i16>| -> ::std::string::String { ::orchard::small(a0, a1, a2, a3) });
-    let module = module.function("smaller", |a0: ::neoc_module::Exact<&str>, a1: ::neoc_module::Exact<&str>| ::std::borrow::ToOwned::to_owned(::orchard::smaller(a0.0, a1.0)));
+    let module = module.function("smaller", |a0: ::neoc_module::Exact<&str>, a1: ::neoc_module::Exact<&str>| ::neoc_module::copied(::orchard::smaller(a0.0, a1.0)));
     let module = module.function_that_can_ask("soaked", |waiting: &::neoc_module::Waiting, a0: &str, a1: &[u8]| -> ::std::vec::Vec<u8> { ::neoc_module::block_on(waiting, ::orchard::soaked(a0, a1)) });
     let module = module.function("sorted_by", |a0: ::std::option::Option<f64>, a1: ::std::option::Option<bool>, a2: ::std::option::Option<&str>, a3: ::std::option::Option<&[u8]>| -> ::std::string::String { ::orchard::sorted_by(a0, a1, a2, a3) });
     let module = module.function_that_can_ask("spoil", |waiting: &::neoc_module::Waiting, a0: &str| -> u32 { ::neoc_module::block_on(waiting, ::orchard::spoil(a0)) });
     let module = module.function("stamp", || ::neoc_module::Object::<Held<::orchard::Stamp>>::new(Held(::orchard::stamp())));
-    let module = module.function("stem", |a0: &str| ::std::option::Option::map(::orchard::stem(a0), ::std::borrow::ToOwned::to_owned));
+    let module = module.function("stem", |a0: &str| ::std::option::Option::map(::orchard::stem(a0), ::neoc_module::copied));
     #[cfg(target_os = "windows")] let module = module.function("store", |a0: &str| -> ::std::string::String { ::orchard::store(a0) });
     #[cfg(any(target_os = "linux", target_os = "macos"))] let module = module.function("store", |a0: u32| -> u32 { ::orchard::store(a0) });
-    let module = module.function("tail", |a0: &[u8]| ::std::option::Option::map(::orchard::tail(a0), ::std::borrow::ToOwned::to_owned));
+    let module = module.function("tail", |a0: &[u8]| ::std::option::Option::map(::orchard::tail(a0), ::neoc_module::copied));
     let module = module.function("variety", |a0: &str| -> ::std::option::Option<::std::string::String> { ::orchard::variety(a0) });
     let module = module.function("weigh", |a0: f64| ::std::result::Result::map_err(::orchard::weigh(a0), |error| ::neoc_module::Coded::new(&error, "rotten")));
     let module = module.function_that_can_ask("weigh_later", |waiting: &::neoc_module::Waiting, a0: f64| ::std::result::Result::map_err(::neoc_module::block_on(waiting, ::orchard::weigh_later(a0)), |error| ::neoc_module::Coded::new(&error, "rotten")));
@@ -98,7 +98,7 @@ static NEOC_COUNTING_ALLOCATOR: ::neoc_module::CountingAllocator = ::neoc_module
         let module = module.function("put", |a0: &mut Held<::orchard::Basket>, a1: &str| -> () { ::orchard::Basket::put(&mut a0.0, a1) });
         #[cfg(any(target_os = "linux", target_os = "macos"))] let module = module.function("shake", |a0: &mut Held<::orchard::Basket>| -> usize { ::orchard::Basket::shake(&mut a0.0) });
         #[cfg(target_os = "windows")] let module = module.function("shake", || ::neoc_module::Refusal("scripts only get it on linux and macos"));
-        let module = module.function("top", |a0: &Held<::orchard::Basket>| ::std::borrow::ToOwned::to_owned(::orchard::Basket::top(&a0.0)));
+        let module = module.function("top", |a0: &Held<::orchard::Basket>| ::neoc_module::copied(::orchard::Basket::top(&a0.0)));
         module
     });
     let module = module.module("Bed", ::neoc_module::Module::new()
@@ -124,7 +124,7 @@ static NEOC_COUNTING_ALLOCATOR: ::neoc_module::CountingAllocator = ::neoc_module
         .function("new", |a0: u32| ::neoc_module::Object::<Held<::orchard::Ripeness>>::new(Held(::orchard::Ripeness::new(a0))))
         .function("ripen", |a0: &mut Held<::orchard::Ripeness>| -> () { ::orchard::Ripeness::ripen(&mut a0.0) }));
     let module = module.module("Season", ::neoc_module::Module::new()
-        .function("name", |a0: &Held<::orchard::Season>| ::std::borrow::ToOwned::to_owned(::orchard::Season::name(&a0.0))));
+        .function("name", |a0: &Held<::orchard::Season>| ::neoc_module::copied(::orchard::Season::name(&a0.0))));
     let module = module.module("Seed", ::neoc_module::Module::new()
         .function("generation", |a0: &Held<::orchard::Seed>| -> u32 { ::orchard::Seed::generation(&a0.0) })
         .function("new", || ::neoc_module::Object::<Held<::orchard::Seed>>::new(Held(::orchard::Seed::new())))
@@ -196,8 +196,8 @@ impl ::neoc_module::ScriptObject for Held<::orchard::Basket> {
         let methods = methods.add("put", |a0: &mut Held<::orchard::Basket>, a1: &str| -> () { ::orchard::Basket::put(&mut a0.0, a1) });
         #[cfg(target_os = "windows")] let methods = methods.add("shake", |_: &Held<::orchard::Basket>| ::neoc_module::Refusal("scripts only get it on linux and macos"));
         #[cfg(any(target_os = "linux", target_os = "macos"))] let methods = methods.add("shake", |a0: &mut Held<::orchard::Basket>| -> usize { ::orchard::Basket::shake(&mut a0.0) });
-        let methods = methods.add("top", |a0: &Held<::orchard::Basket>| ::std::borrow::ToOwned::to_owned(::orchard::Basket::top(&a0.0)));
-        let methods = methods.iterable(::std::borrow::ToOwned::to_owned);
+        let methods = methods.add("top", |a0: &Held<::orchard::Basket>| ::neoc_module::copied(::orchard::Basket::top(&a0.0)));
+        let methods = methods.iterable(::neoc_module::copied);
         methods
     }
 }
@@ -261,7 +261,7 @@ impl ::neoc_module::ScriptObject for Held<::orchard::Season> {
 
     fn methods(methods: ::neoc_module::Methods<Self>) -> ::neoc_module::Methods<Self> {
         methods
-            .add("name", |a0: &Held<::orchard::Season>| ::std::borrow::ToOwned::to_owned(::orchard::Season::name(&a0.0)))
+            .add("name", |a0: &Held<::orchard::Season>| ::neoc_module::copied(::orchard::Season::name(&a0.0)))
     }
 }
 
@@ -308,7 +308,7 @@ impl ::neoc_module::ScriptObject for Held<::orchard::Tags> {
     fn methods(methods: ::neoc_module::Methods<Self>) -> ::neoc_module::Methods<Self> {
         methods
             .add("add", |a0: &mut Held<::orchard::Tags>, a1: &str| -> () { ::orchard::Tags::add(&mut a0.0, a1) })
-            .iterable(|result| { let (one, other) = result; (::std::borrow::ToOwned::to_owned(one), other) })
+            .iterable(|result| { let (one, other) = result; (::neoc_module::copied(one), other) })
     }
 }
 

@@ -55,7 +55,8 @@ pub use neoc_function::NeocFunction;
 pub use object::TypeOf;
 pub use object::{Methods, Object, ScriptObject};
 pub use room::{
-    Container, room_for_one, room_for_parts, room_to_append, room_to_shrink, room_to_split,
+    Container, TextToCopy, copied, room_for_one, room_for_parts, room_to_append, room_to_shrink,
+    room_to_split,
 };
 #[doc(hidden)]
 pub use room::{NO_MEMORY, has_room, has_room_for_parts, raise_no_memory};
