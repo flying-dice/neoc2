@@ -2,15 +2,15 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 132 | 13 |
-| associated function | 7 | 0 |
+| all | 143 | 17 |
+| associated function | 8 | 0 |
 | associated type | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 1 | 0 |
-| function | 87 | 5 |
-| method | 21 | 1 |
+| function | 87 | 6 |
+| method | 30 | 3 |
 | module | 5 | 1 |
-| struct | 10 | 2 |
+| struct | 11 | 3 |
 | trait | 0 | 1 |
 | variant | 0 | 2 |
 
@@ -29,6 +29,7 @@
 - struct `orchard::Bed`: a table, and a loop over a value gives `Sprout`
 - associated function `orchard::Bed::new`: offered as `(u8) -> Bed`
 - method `orchard::Bed::sow`: offered as `(&mut Bed) -> ()`
+- struct `orchard::Claimed`: not available: a native module has no function in it
 - struct `orchard::Harvest`: a table, and a loop over a value gives `&Ripeness`
 - method `orchard::Harvest::add`: offered as `(&mut Harvest, u32) -> ()`
 - associated function `orchard::Harvest::new`: offered as `() -> Harvest`
@@ -36,6 +37,19 @@
 - trait `orchard::Measure`: not available: scripts only get functions
 - associated type `orchard::Measure::Size`: not available: scripts only get functions
 - method `orchard::Measure::measure`: not available: it belongs to a trait
+- struct `orchard::Pantry`: a table, and a loop over a value gives `(&K, &V)`
+- method `orchard::Pantry::claim`: offered as `(&mut Pantry<K, V>, K, V) -> (), or the error 'claimed'`
+- method `orchard::Pantry::counted`: not available: a native module cannot return `(Pantry<K, V>, usize)`: an object cannot be one of several results
+- method `orchard::Pantry::first`: offered as `(&Pantry<K, V>) -> Option<(&K, &V)>`
+- method `orchard::Pantry::get`: offered as `(&Pantry<K, V>, &Q) -> Option<&V>`
+- method `orchard::Pantry::has_value`: offered as `(&Pantry<K, V>, &V) -> bool`
+- method `orchard::Pantry::insert`: offered as `(&mut Pantry<K, V>, K, V) -> Option<V>`
+- method `orchard::Pantry::is_empty`: offered as `(&Pantry<K, V>) -> bool`
+- method `orchard::Pantry::len`: offered as `(&Pantry<K, V>) -> usize`
+- associated function `orchard::Pantry::new`: offered as `() -> Pantry<K, V>`
+- method `orchard::Pantry::pop_first`: offered as `(&mut Pantry<K, V>) -> Option<(K, V)>`
+- method `orchard::Pantry::remove`: offered as `(&mut Pantry<K, V>, &Q) -> Option<V>`
+- method `orchard::Pantry::set`: not available: a native module cannot take `Option<V>`
 - struct `orchard::Ripeness`: a table
 - method `orchard::Ripeness::days`: offered as `(Ripeness) -> u32`
 - associated function `orchard::Ripeness::new`: offered as `(u32) -> Ripeness`
@@ -157,6 +171,7 @@
 - function `orchard::store`: offered as `(&str) -> String` (only on windows)
 - function `orchard::tail`: offered as `(&[u8]) -> Option<&[u8]>`
 - function `orchard::variety`: offered as `(&str) -> Option<String>`
+- function `orchard::weed`: not available: a native module cannot take `T`: it can be any value of a script, such as a table, and a native module only gets items
 - function `orchard::weigh`: offered as `(f64) -> f64, or the error 'rotten'`
 - function `orchard::weigh_later`: offered as `(f64) -> f64, or the error 'rotten'`
 - function `orchard::windfall`: offered as `(u32) -> Option<Windfall>`
@@ -167,15 +182,18 @@
 
 | signatures | count |
 |---|---|
-| of the bindings | 123 |
-| of the native module | 119 |
-| not in it, for what it cannot do with objects | 1 |
+| of the bindings | 136 |
+| of the native module | 129 |
+| not in it, for what it cannot do with objects | 2 |
 | not in it, for several results | 1 |
 | not in it, for `async` | 2 |
-| not in it, for a value of any type | 0 |
+| not in it, for a value of any type | 2 |
 | not in it, for something else | 0 |
 
+- `orchard::Pantry::counted` `(Pantry<K, V>) -> (Pantry<K, V>, usize)`: a native module cannot return `(Pantry<K, V>, usize)`: an object cannot be one of several results
+- `orchard::Pantry::set` `(&mut Pantry<K, V>, K, Option<V>) -> Option<V>`: a native module cannot take `Option<V>`
 - `orchard::gather` `(&str) -> Basket`: a native module cannot give an object from an `async` function: objects stay on the thread of the script, and the function runs on another
 - `orchard::measure` `(&str) -> ((u32, u32), u32)`: a native module cannot return `((u32, u32), u32)`: several results can only be single values, not a pair of them
 - `orchard::pruned` `() -> u32`: the future of an `async` function is not `Send`, so it stays on its thread, and a native module runs it on another
+- `orchard::weed` `(T) -> ()`: a native module cannot take `T`: it can be any value of a script, such as a table, and a native module only gets items
 - `orchard::worm` `() -> orchard::soil::Worm`: a native module cannot return `orchard::soil::Worm`: the crate has no public name for the type

@@ -104,6 +104,17 @@ extern crate r#orchard;
         .function("add", |a0: &mut Held<::orchard::Harvest>, a1: u32| -> () { ::orchard::Harvest::add(&mut a0.0, a1) })
         .function("new", || ::neoc_module::Object::<Held<::orchard::Harvest>>::new(Held(::orchard::Harvest::new())))
         .function("ripest", |a0: &Held<::orchard::Harvest>| ::std::option::Option::map(::orchard::Harvest::ripest(&a0.0), |result| ::neoc_module::Object::<Held<::orchard::Ripeness>>::new(Held(::std::clone::Clone::clone(result))))));
+    let module = module.module("Pantry", ::neoc_module::Module::new()
+        .function("claim", |a0: &mut Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>, a1: ::neoc_module::Key, a2: ::neoc_module::Item| ::std::result::Result::map_err({ ::neoc_module::room_for_parts(); ::orchard::Pantry::claim(&mut a0.0, a1.0, a2) }, |error| ::neoc_module::Coded::new(&error, "claimed")))
+        .function("first", |a0: &Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>| ::std::option::Option::map(::orchard::Pantry::first(&a0.0), |result| { let (one, other) = result; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) }))
+        .function("get", |a0: &Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>, a1: ::neoc_module::Key| ::std::option::Option::map(::orchard::Pantry::get(&a0.0, &a1.0), ::std::clone::Clone::clone))
+        .function("has_value", |a0: &Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>, a1: ::neoc_module::Item| -> bool { ::orchard::Pantry::has_value(&a0.0, &a1) })
+        .function("insert", |a0: &mut Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>, a1: ::neoc_module::Key, a2: ::neoc_module::Item| -> ::std::option::Option<::neoc_module::Item> { { ::neoc_module::room_for_parts(); ::orchard::Pantry::insert(&mut a0.0, a1.0, a2) } })
+        .function("is_empty", |a0: &Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>| -> bool { ::orchard::Pantry::is_empty(&a0.0) })
+        .function("len", |a0: &Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>| -> usize { ::orchard::Pantry::len(&a0.0) })
+        .function("new", || ::neoc_module::Object::<Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>>::new(Held({ ::neoc_module::room_for_parts(); ::orchard::Pantry::new() })))
+        .function("pop_first", |a0: &mut Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>| -> ::std::option::Option<(::neoc_module::Item, ::neoc_module::Item)> { ::orchard::Pantry::pop_first(&mut a0.0) })
+        .function("remove", |a0: &mut Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>, a1: ::neoc_module::Key| -> ::std::option::Option<::neoc_module::Item> { ::orchard::Pantry::remove(&mut a0.0, &a1.0) }));
     let module = module.module("Ripeness", ::neoc_module::Module::new()
         .function("days", |a0: &Held<::orchard::Ripeness>| -> u32 { ::orchard::Ripeness::days(a0.0) })
         .function("new", |a0: u32| ::neoc_module::Object::<Held<::orchard::Ripeness>>::new(Held(::orchard::Ripeness::new(a0))))
@@ -207,6 +218,25 @@ impl ::neoc_module::ScriptObject for Held<::orchard::Harvest> {
             .add("add", |a0: &mut Held<::orchard::Harvest>, a1: u32| -> () { ::orchard::Harvest::add(&mut a0.0, a1) })
             .add("ripest", |a0: &Held<::orchard::Harvest>| ::std::option::Option::map(::orchard::Harvest::ripest(&a0.0), |result| ::neoc_module::Object::<Held<::orchard::Ripeness>>::new(Held(::std::clone::Clone::clone(result)))))
             .iterable(|result| ::neoc_module::Object::<Held<::orchard::Ripeness>>::new(Held(::std::clone::Clone::clone(result))))
+    }
+}
+
+#[rustfmt::skip]
+impl ::neoc_module::ScriptObject for Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>> {
+    const NAME: &'static str = "Pantry";
+
+    fn methods(methods: ::neoc_module::Methods<Self>) -> ::neoc_module::Methods<Self> {
+        methods
+            .add("claim", |a0: &mut Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>, a1: ::neoc_module::Key, a2: ::neoc_module::Item| ::std::result::Result::map_err({ ::neoc_module::room_for_parts(); ::orchard::Pantry::claim(&mut a0.0, a1.0, a2) }, |error| ::neoc_module::Coded::new(&error, "claimed")))
+            .add("first", |a0: &Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>| ::std::option::Option::map(::orchard::Pantry::first(&a0.0), |result| { let (one, other) = result; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) }))
+            .add("get", |a0: &Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>, a1: ::neoc_module::Key| ::std::option::Option::map(::orchard::Pantry::get(&a0.0, &a1.0), ::std::clone::Clone::clone))
+            .add("has_value", |a0: &Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>, a1: ::neoc_module::Item| -> bool { ::orchard::Pantry::has_value(&a0.0, &a1) })
+            .add("insert", |a0: &mut Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>, a1: ::neoc_module::Key, a2: ::neoc_module::Item| -> ::std::option::Option<::neoc_module::Item> { { ::neoc_module::room_for_parts(); ::orchard::Pantry::insert(&mut a0.0, a1.0, a2) } })
+            .add("is_empty", |a0: &Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>| -> bool { ::orchard::Pantry::is_empty(&a0.0) })
+            .add("len", |a0: &Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>| -> usize { ::orchard::Pantry::len(&a0.0) })
+            .add("pop_first", |a0: &mut Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>| -> ::std::option::Option<(::neoc_module::Item, ::neoc_module::Item)> { ::orchard::Pantry::pop_first(&mut a0.0) })
+            .add("remove", |a0: &mut Held<::orchard::Pantry<::neoc_module::Item, ::neoc_module::Item>>, a1: ::neoc_module::Key| -> ::std::option::Option<::neoc_module::Item> { ::orchard::Pantry::remove(&mut a0.0, &a1.0) })
+            .iterable(|result| { let (one, other) = result; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) })
     }
 }
 

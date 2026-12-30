@@ -77,6 +77,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         #[cfg(target_os = "windows")] ::luau_vm::Offer::new(c"store", ::orchard::store),
         ::luau_vm::Offer::new(c"tail", ::orchard::tail),
         ::luau_vm::Offer::new(c"variety", ::orchard::variety),
+        ::luau_vm::Offer::new(c"weed", |a0: ::luau_vm::Anything| -> () { ::orchard::weed(a0) }),
         ::luau_vm::Offer::new(c"weigh", |a0: f64| ::std::result::Result::map_err(::orchard::weigh(a0), |error| ::luau_vm::Coded::new(&error, "rotten"))),
         ::luau_vm::Offer::new_async(c"weigh_later", async |a0: f64| ::std::result::Result::map_err(::orchard::weigh_later(a0).await, |error| ::luau_vm::Coded::new(&error, "rotten"))),
         ::luau_vm::Offer::new(c"windfall", |a0: u32| ::std::option::Option::map(::orchard::windfall(a0), ::luau_vm::Object::<::orchard::Windfall>::new)),
@@ -125,6 +126,28 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"ripest", |a0: &::orchard::Harvest| ::std::option::Option::map(::orchard::Harvest::ripest(a0), |result| ::luau_vm::Object::<::orchard::Ripeness>::new(::std::clone::Clone::clone(result)))),
             ],
             methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of_iterable::<::orchard::Harvest, _, _>(|result| ::luau_vm::Object::<::orchard::Ripeness>::new(::std::clone::Clone::clone(result)))),
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"Pantry",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"claim", |a0: &mut ::orchard::Pantry<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key, a2: ::luau_vm::Item| ::std::result::Result::map_err({ ::luau_vm::room_for_parts(); ::orchard::Pantry::claim(a0, a1.0, a2) }, |error| ::luau_vm::Coded::new(&error, "claimed"))),
+                ::luau_vm::Offer::new(c"counted", |a0: ::luau_vm::Object<::orchard::Pantry<::luau_vm::Item, ::luau_vm::Item>>| { let (one, other) = { ::luau_vm::room_for_parts(); ::orchard::Pantry::counted(a0.into_inner()) }; (::luau_vm::Object::<::orchard::Pantry<::luau_vm::Item, ::luau_vm::Item>>::new(one), other) }),
+                ::luau_vm::Offer::new(c"first", |a0: &::orchard::Pantry<::luau_vm::Item, ::luau_vm::Item>| ::std::option::Option::map(::orchard::Pantry::first(a0), |result| { let (one, other) = result; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) })),
+                ::luau_vm::Offer::new(c"get", |a0: &::orchard::Pantry<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| ::std::option::Option::map(::orchard::Pantry::get(a0, &a1.0), ::std::clone::Clone::clone)),
+                ::luau_vm::Offer::new(c"has_value", |a0: &::orchard::Pantry<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Item| -> bool { ::orchard::Pantry::has_value(a0, &a1) }),
+                ::luau_vm::Offer::new(c"insert", |a0: &mut ::orchard::Pantry<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key, a2: ::luau_vm::Item| -> ::std::option::Option<::luau_vm::Item> { { ::luau_vm::room_for_parts(); ::orchard::Pantry::insert(a0, a1.0, a2) } }),
+                ::luau_vm::Offer::new(c"is_empty", |a0: &::orchard::Pantry<::luau_vm::Item, ::luau_vm::Item>| -> bool { ::orchard::Pantry::is_empty(a0) }),
+                ::luau_vm::Offer::new(c"len", |a0: &::orchard::Pantry<::luau_vm::Item, ::luau_vm::Item>| -> usize { ::orchard::Pantry::len(a0) }),
+                ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::orchard::Pantry<::luau_vm::Item, ::luau_vm::Item>>::new({ ::luau_vm::room_for_parts(); ::orchard::Pantry::new() })),
+                ::luau_vm::Offer::new(c"pop_first", |a0: &mut ::orchard::Pantry<::luau_vm::Item, ::luau_vm::Item>| -> ::std::option::Option<(::luau_vm::Item, ::luau_vm::Item)> { ::orchard::Pantry::pop_first(a0) }),
+                ::luau_vm::Offer::new(c"remove", |a0: &mut ::orchard::Pantry<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key| -> ::std::option::Option<::luau_vm::Item> { ::orchard::Pantry::remove(a0, &a1.0) }),
+                ::luau_vm::Offer::new(c"set", |a0: &mut ::orchard::Pantry<::luau_vm::Item, ::luau_vm::Item>, a1: ::luau_vm::Key, a2: ::std::option::Option<::luau_vm::Item>| -> ::std::option::Option<::luau_vm::Item> { { ::luau_vm::room_for_parts(); ::orchard::Pantry::set(a0, a1.0, a2) } }),
+            ],
+            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of_iterable::<::orchard::Pantry<::luau_vm::Item, ::luau_vm::Item>, _, _>(|result| { let (one, other) = result; (::std::clone::Clone::clone(one), ::std::clone::Clone::clone(other)) })),
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
@@ -292,7 +315,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
     ],
     refused: || ::std::vec![
         ::luau_vm::Refused { reason: "it is async, and takes an object, which other tasks could use while it waits", names: "sniff" },
-        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Rotten Stamp" },
+        ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Claimed Rotten Stamp" },
         #[cfg(any(target_os = "macos", target_os = "windows"))] ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "pond" },
         ::luau_vm::Refused { reason: "scripts only get functions", names: "Measure" },
         #[cfg(target_os = "windows")] ::luau_vm::Refused { reason: "scripts only get it on linux and macos", names: "graft" },

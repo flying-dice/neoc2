@@ -60,3 +60,16 @@ orchard.compost("core")
 assert(first == "pe" and second == "ar" and key == nil and value == nil)
 assert(juice == "pearjuice" and pitted == "plum" and blossom == nil and later == 3)
 assert(orchard.ripening.wait(1) == "ripe")
+
+-- The checker knows what is in a map.
+local pantry: orchard.Pantry<string, number> = orchard.Pantry.new()
+assert(pantry:insert("pears", 3) == nil)
+local count: number? = pantry:get("pears")
+assert(count == 3)
+for name, number in pantry do
+    local text: string = name
+    local of: number = number
+    assert(text == "pears" and of == 3)
+end
+local first: string?, its: number? = pantry:first()
+assert(first == "pears" and its == 3)

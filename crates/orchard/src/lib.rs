@@ -2,7 +2,15 @@
 //! `orchard-native` has, and a test there compares the two. So this has a function for each thing that a native module
 //! can carry, and for each that it cannot.
 
-use std::{cell::Cell, error::Error, fmt, marker::PhantomData, num::ParseIntError};
+use std::{
+    borrow::Borrow,
+    cell::Cell,
+    collections::{BTreeMap, btree_map},
+    error::Error,
+    fmt,
+    marker::PhantomData,
+    num::ParseIntError,
+};
 
 /// The smaller of two, as `std::cmp::min`. Of what a script can choose, only texts have an order.
 pub fn smaller<T: Ord>(one: T, other: T) -> T {
@@ -421,6 +429,112 @@ impl<T> Stock<T> {
         self.0.len()
     }
 }
+
+/// A map of what its caller chooses, as Rust's `BTreeMap`.
+pub struct Pantry<K, V>(BTreeMap<K, V>);
+
+impl<K: Ord, V> Pantry<K, V> {
+    pub fn new() -> Self {
+        Self(BTreeMap::new())
+    }
+
+    pub fn insert(&mut self, key: K, value: V) -> Option<V> {
+        self.0.insert(key, value)
+    }
+
+    /// Fails if there is something under the key already.
+    pub fn claim(&mut self, key: K, value: V) -> Result<(), Claimed> {
+        match self.0.entry(key) {
+            btree_map::Entry::Occupied(_) => Err(Claimed),
+            btree_map::Entry::Vacant(free) => {
+                free.insert(value);
+                Ok(())
+            }
+        }
+    }
+
+    pub fn get<Q: Ord + ?Sized>(&self, key: &Q) -> Option<&V>
+    where
+        K: Borrow<Q>,
+    {
+        self.0.get(key)
+    }
+
+    pub fn remove<Q: Ord + ?Sized>(&mut self, key: &Q) -> Option<V>
+    where
+        K: Borrow<Q>,
+    {
+        self.0.remove(key)
+    }
+
+    pub fn has_value(&self, value: &V) -> bool
+    where
+        V: PartialEq,
+    {
+        self.0.values().any(|other| other == value)
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The key and the value that come first.
+    pub fn first(&self) -> Option<(&K, &V)> {
+        self.0.first_key_value()
+    }
+
+    pub fn pop_first(&mut self) -> Option<(K, V)> {
+        self.0.pop_first()
+    }
+
+    /// An object in a pair, which a native module cannot return.
+    pub fn counted(self) -> (Self, usize) {
+        let count = self.0.len();
+        (self, count)
+    }
+
+    /// What a script chooses in an `Option`, which a native module cannot take.
+    pub fn set(&mut self, key: K, value: Option<V>) -> Option<V> {
+        match value {
+            Some(value) => self.0.insert(key, value),
+            None => self.0.remove(&key),
+        }
+    }
+}
+
+impl<K: Ord, V> Default for Pantry<K, V> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Each entry is a key and a value.
+impl<'a, K, V> IntoIterator for &'a Pantry<K, V> {
+    type Item = (&'a K, &'a V);
+    type IntoIter = btree_map::Iter<'a, K, V>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+#[derive(Debug)]
+pub struct Claimed;
+
+impl fmt::Display for Claimed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("there is something under this key already")
+    }
+}
+
+impl Error for Claimed {}
+
+/// Takes any value of a script, which a native module cannot.
+pub fn weed<T>(_: T) {}
 
 mod soil {
     pub struct Worm;

@@ -554,23 +554,101 @@ end)
 assert(not ended and string.find(why, "'put' ended this loop, because it can change the Basket", 1, true), why)
 assert(native.pick("plum"):count() == 1 and native.pick("rotten") == nil and native.windfall(2):days() == 2)
 
--- The interface has no loop with two values for each entry.
+-- A loop with two values for each entry.
 local tags, their_tags = bound.Tags.new(), native.Tags.new()
 tags:add("ripe")
 their_tags:add("ripe")
-for tag, length in tags do
-    assert(tag == "ripe" and length == 4)
-end
-assert(not pcall(function()
-    for _ in their_tags do
+local function entries(of)
+    local found = {}
+    for one, other in of do
+        table.insert(found, `{show(one)}, {show(other)}`)
     end
-end))
+    return table.concat(found, "; ")
+end
+assert(entries(tags) == "string ripe, number 4" and entries(their_tags) == entries(tags))
+
+-- A map of what a script chooses. Each step goes on with the map of its module, and both give the same.
+local function large(module, number)
+    return module.next_u64(number - 1)
+end
+local function signed(module, number)
+    return module.next_i64(number - 1)
+end
+local steps = {
+    function(p) return p:is_empty(), p:len(), p:first() end,
+    function(p) return p:pop_first() end,
+    function(p) return entries(p) end,
+    function(p) return p:insert("b", 1), p:insert("a", "\xff"), p:insert("", 0 / 0), p:insert("a\0", false) end,
+    function(p) return p:insert(2.5, 1), p:insert(true, 2), p:insert(false, 3), p:insert(-0, -0) end,
+    -- A number and a 64-bit integer with its value are one key.
+    function(p, m) return p:insert(5, "five"), p:insert(large(m, 5), "u64"), p:get(signed(m, 5)), p:get(5) end,
+    function(p, m) return p:insert(large(m, 9007199254740993), "large"), p:get(9007199254740993), p:get(large(m, 9007199254740993)) end,
+    function(p, m) return p:insert(signed(m, -3), m.most_seeds()), p:get(-3), p:get(0) end,
+    function(p) return p:len(), p:first() end,
+    function(p) return entries(p) end,
+    function(p) return p:get("b"), p:get("none"), p:get("\xff") end,
+    function(p, m) return p:has_value("u64"), p:has_value(0 / 0), p:has_value(1), p:has_value(large(m, 1)), p:has_value("1") end,
+    function(p) return p:claim("new", 1) end,
+    function(p) return p:claim("new", 2) end,
+    function(p) return p:get("new") end,
+    function(p) return p:remove("new"), p:remove("new"), p:remove(2.5) end,
+    function(p) return p:pop_first() end,
+    function(p) return p:pop_first() end,
+    function(p) return p:insert(0 / 0, 1) end,
+    function(p) return p:claim(0 / 0, 1) end,
+    function(p) return p:get(0 / 0) end,
+    function(p) return p:remove(0 / 0) end,
+    function(p) return p:insert({}, 1) end,
+    function(p) return p:insert(1, print) end,
+    function(p) return p:insert(1) end,
+    function(p) return p:get() end,
+    function(p) return p:has_value() end,
+    function(p) return entries(p) end,
+    -- A loop that stops early leaves the map as it is, and reading is fine during one.
+    function(p)
+        for key in p do
+            break
+        end
+        local found = {}
+        for key, value in p do
+            table.insert(found, show(p:get(key)))
+        end
+        return table.concat(found, " "), p:insert("after", 1)
+    end,
+    function(p)
+        for key, value in p do
+            p:insert("during", value)
+        end
+    end,
+    function(p) return entries(p) end,
+}
+local ours_map, theirs_map = bound.Pantry.new(), native.Pantry.new()
+local outcomes = {}
+for place, step in steps do
+    local expected = outcome(bound, function(m) return step(ours_map, m) end)
+    local got = outcome(native, function(m) return step(theirs_map, m) end)
+    assert(got == expected, `step {place}: the bindings give {expected}, the native module {got}`)
+    outcomes[place] = got
+end
+-- So that the steps do not only compare two failures.
+local function said(place, words)
+    assert(string.find(outcomes[place], words, 1, true), `step {place}: {outcomes[place]}`)
+end
+said(6, "string five; string u64")
+said(14, "there is something under this key already")
+said(19, "NaN cannot be compared")
+said(29, "string u64")
+said(30, "'insert' ended this loop, because it can change the Pantry")
 
 -- What a native module cannot carry is not there, and the bindings have it.
-for _, name in { "gather", "pruned", "worm", "Stock" } do
+for _, name in { "gather", "pruned", "worm", "weed" } do
     assert(bound[name] ~= nil, name)
     assert(native[name] == nil, name)
 end
+for _, name in { "counted", "set" } do
+    assert(bound.Pantry[name] ~= nil and native.Pantry[name] == nil, name)
+end
+assert(native.Stock.empty():size() == 0 and bound.Stock.empty():size() == 0)
 
 -- What stays on the thread of the script only the bindings have, and there it sees what that thread has done.
 bound.prune(3)

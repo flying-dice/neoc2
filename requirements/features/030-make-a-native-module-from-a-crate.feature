@@ -13,8 +13,8 @@ Feature: Make a native module from a crate
   Several results are a pair of single values, which can be missing together. A 64-bit integer can be missing as an argument,
   as a result, or in a pair. A pair with an object in it, or with a pair in it, is not in a native module.
 
-  A native module cannot combine every signature of a function with several results, or a 64-bit integer that can be missing, with
-  the others of that name. It then has the signatures without these, and the report names the rest. It cannot combine several
+  A native module cannot combine every signature of a function with what a script chooses, an object of a type with a type
+  parameter, several results, or a 64-bit integer that can be missing, with the others of that name. It then has the signatures without these, and the report names the rest. It cannot combine several
   signatures if one has an object. It then leaves out those with such results, and if that is not enough, those that give an
   object that can be missing. It keeps what is left if that is one signature, or several without objects. Otherwise it has none.
 
@@ -25,10 +25,11 @@ Feature: Make a native module from a crate
   For an `async fn`, the library waits for the future on a thread of `neoc`, so the coroutine that calls it waits and the others go
   on. That needs the feature `async` of `neoc-module`. Objects stay on the thread of the script, so such a function cannot give one.
 
-  Scripts hold values of the crate's types as objects, as with bindings, if the crate has a public name for the type and each of its
-  type parameters has a default. Their methods are the functions in the table of the type that take such a value first. A function
+  Scripts hold values of the crate's types as objects, as with bindings, if the crate has a public name for the type. For each type
+  parameter without a default, such a value has what the script chooses, as a map has: a boolean, a number, a text, a `u64` or an
+  `i64`. A function cannot take an `Option` of one, or a value that can be anything, as Rust's `drop` does. Their methods are the functions in the table of the type that take such a value first. A function
   can return an `Option` of one, and a script gets `nil` for a `None`. Where scripts can loop over such a value with bindings,
-  they can with the module too, if each entry is one value that the library can give.
+  they can with the module too, if each entry is one value or a pair of single values that the library can give.
 
   Background:
     Given a Rust crate `shop` containing:
@@ -514,9 +515,19 @@ Feature: Make a native module from a crate
           pub fn new() -> Self { Tags(Vec::new()) }
       }
       impl<'a> IntoIterator for &'a Tags {
-          type Item = (&'a str, usize);
-          type IntoIter = std::iter::Map<std::slice::Iter<'a, String>, fn(&String) -> (&str, usize)>;
-          fn into_iter(self) -> Self::IntoIter { self.0.iter().map(|tag| (tag, tag.len())) }
+          type Item = ((&'a str, usize), usize);
+          type IntoIter = std::iter::Map<std::slice::Iter<'a, String>, fn(&String) -> ((&str, usize), usize)>;
+          fn into_iter(self) -> Self::IntoIter { self.0.iter().map(|tag| ((tag, tag.len()), 1)) }
+      }
+      pub struct Sold;
+      pub struct Sales;
+      impl Sales {
+          pub fn new() -> Self { Sales }
+      }
+      impl<'a> IntoIterator for &'a Sales {
+          type Item = (u32, Sold);
+          type IntoIter = std::option::IntoIter<(u32, Sold)>;
+          fn into_iter(self) -> Self::IntoIter { Some((1, Sold)).into_iter() }
       }
       pub struct Store;
       impl Store {
@@ -530,7 +541,7 @@ Feature: Make a native module from a crate
       }
       pub struct Row(Tags);
       impl<'a> IntoIterator for &'a Row {
-          type Item = (&'a str, usize);
+          type Item = ((&'a str, usize), usize);
           type IntoIter = <&'a Tags as IntoIterator>::IntoIter;
           fn into_iter(self) -> Self::IntoIter { (&self.0).into_iter() }
       }
@@ -538,9 +549,10 @@ Feature: Make a native module from a crate
     And a package that uses `stall`, `luau-vm` and `neoc-module`
     And the package has a folder `out`
     When I run `module-bindgen --native out stall` in this folder
-    Then `out/native.md` has the line "- struct `stall::Tags`: a table, without loops over a value: a native module cannot give several results for each entry"
+    Then `out/native.md` has the line "- struct `stall::Tags`: a table, without loops over a value: a native module can only give single values for each entry, not a pair of them"
+    And `out/native.md` has the line "- struct `stall::Sales`: a table, without loops over a value: a native module cannot give an object as one of several results"
     And `out/native.md` has the line "- struct `stall::Store`: a table, without loops over a value: a native module cannot give `stall::back::Crate`: the crate has no public name for the type"
-    And `out/native.md` has the line "- struct `stall::Row`: not available: a native module has no function in it, but scripts can hold its values. Without loops over a value: a native module cannot give several results for each entry"
+    And `out/native.md` has the line "- struct `stall::Row`: not available: a native module has no function in it, but scripts can hold its values. Without loops over a value: a native module can only give single values for each entry, not a pair of them"
     And the package builds with `out/native.rs` as its library
 
   Scenario: The report says which values a native module cannot hold
@@ -573,12 +585,12 @@ Feature: Make a native module from a crate
     And `out/native.md` has the line "- function `stall::pick`: offered as `() -> Option<Basket>`"
     And `out/native.md` has the line "- associated function `stall::Bag::new`: offered as `() -> Bag`"
     And `out/native.md` has the line "- function `stall::large_bag`: not available: it gives `Bag<u16>`"
-    And `out/native.md` has the line "- method `stall::Stock::size`: not available: a native module cannot take `&Stock<T>`: what is in it has a type of `luau-vm`, which no library has"
+    And `out/native.md` has the line "- method `stall::Stock::size`: offered as `(&Stock<T>) -> usize`"
     And `out/native.md` has the line "- function `stall::unpacked`: not available: a native module cannot return `stall::back::Crate`: the crate has no public name for the type"
     And `out/native.md` has the line "- function `stall::empty`: not available: a native module cannot take `Basket` for itself beside `Option<u32>`: a wrong value there would destroy the object"
     And `out/native.md` has the line "- function `stall::mark`: not available: a native module cannot have several signatures with objects"
     And `out/native.md` has the line "- function `stall::keep`: not available: a native module cannot take `Basket` for itself beside `&str`: a wrong value there would destroy the object"
-    And `out/native.md` has the line "| not in it, for what it cannot do with objects | 6 |"
+    And `out/native.md` has the line "| not in it, for what it cannot do with objects | 5 |"
     And the package builds with `out/native.rs` as its library
 
   Scenario: Objects and their methods can differ between systems
@@ -642,6 +654,62 @@ Feature: Make a native module from a crate
     When I run `module-bindgen --native out --target x86_64-unknown-linux-gnu --target x86_64-pc-windows-msvc depot` in this folder
     Then `out/native.rs` has the line "        #[cfg(target_os = "linux")] let methods = methods.iterable(|result| result);"
     And `out/native.rs` has the line "        #[cfg(target_os = "windows")] let methods = methods.iterable(::std::borrow::ToOwned::to_owned);"
+    And the package builds with `out/native.rs` as its library
+
+  Scenario: A container of a crate is in a native module
+    Given a Rust crate `stall` containing:
+      """
+      use std::collections::{BTreeMap, btree_map};
+      pub struct Prices<K, V>(BTreeMap<K, V>);
+      impl<K: Ord, V: Clone> Prices<K, V> {
+          pub fn new() -> Self { Prices(BTreeMap::new()) }
+          pub fn set(&mut self, item: K, price: V) -> Option<V> { self.0.insert(item, price) }
+          pub fn cheapest(&self) -> Option<(&K, &V)> { self.0.first_key_value() }
+          pub fn keep(&mut self, item: K, price: Option<V>) {}
+      }
+      impl<'a, K, V> IntoIterator for &'a Prices<K, V> {
+          type Item = (&'a K, &'a V);
+          type IntoIter = btree_map::Iter<'a, K, V>;
+          fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+      }
+      """
+    And a package that uses `stall`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out stall` in this folder
+    Then `out/native.md` has the line "- struct `stall::Prices`: a table, and a loop over a value gives `(&K, &V)`"
+    And `out/native.md` has the line "- method `stall::Prices::cheapest`: offered as `(&Prices<K, V>) -> Option<(&K, &V)>`"
+    And `out/native.md` has the line "- method `stall::Prices::keep`: not available: a native module cannot take `Option<V>`"
+    When the package runs `main.luau` with `out/native.rs` as its native module:
+      """
+      local stall = require("./module/native")
+      local prices = stall.Prices.new()
+      prices:set("plums", 3)
+      prices:set("pears", 2)
+      print(prices:cheapest())
+      for item, price in prices do
+          print(item, price)
+      end
+      print(pcall(prices.set, prices, 0 / 0, 1))
+      """
+    Then it prints:
+      """
+      pears	2
+      pears	2
+      plums	3
+      false	invalid argument #2 to 'set' (NaN cannot be compared)
+      """
+
+  Scenario: What a script chooses does not take a signature from a function
+    Given a Rust crate `stall` containing:
+      """
+      pub use std::vec::Vec;
+      pub fn is_among<T: PartialEq>(one: T, all: Vec<T>) -> bool { all.contains(&one) }
+      """
+    And a package that uses `stall`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out stall` in this folder
+    Then `out/native.md` has the line "- function `stall::is_among`: offered as `(&str, Vec<&str>) -> bool`"
+    And `out/native.md` has the line "  - not `(T, Vec<T>) -> bool`: a native module cannot have what a script chooses beside the other signatures of this function"
     And the package builds with `out/native.rs` as its library
 
   Scenario: The library of a crate with the name of its wrapper compiles
