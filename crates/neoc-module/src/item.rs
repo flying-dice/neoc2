@@ -9,6 +9,7 @@ use std::{
 
 use crate::{
     interface::{self, List, Payload, Returned, kind},
+    room::{has_room, raise_no_memory},
     typed::{Argument, Sealed, Single, Value, owned},
 };
 
@@ -60,6 +61,16 @@ pub struct Item(Held);
 /// A text is in an `Arc`, because a function on another thread has its result freed wherever `neoc` likes, while the library can still
 /// have a clone.
 type Held = Scalar<Integer, Arc<[u8]>>;
+
+/// A library can keep any number of these, and `Arc` ends the program without memory. So this asks for room first, and a script gets an
+/// error, as with an item in a program.
+fn shared(text: &[u8]) -> Arc<[u8]> {
+    // The counts are in front of the text.
+    if !has_room(text.len() + 2 * size_of::<usize>()) {
+        raise_no_memory();
+    }
+    text.into()
+}
 
 /// Which type it was, so that the script gets it back.
 #[derive(Clone, Copy)]
@@ -198,7 +209,7 @@ impl Item {
                 kind::F64 => Held::Number(payload.number),
                 kind::U64 => Held::Integer(Integer::U64(payload.unsigned)),
                 kind::I64 => Held::Integer(Integer::I64(payload.signed)),
-                kind::TEXT | kind::BYTES => Held::Text(payload.text.items().into()),
+                kind::TEXT | kind::BYTES => Held::Text(shared(payload.text.items())),
                 _ => unreachable!("`neoc` passes no other item"),
             }
         })

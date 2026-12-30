@@ -7,10 +7,10 @@ use neoc_module::{Scalar, Whole};
 use crate::{
     integer::Integer,
     object::{self, Object, Taker},
-    room::has_room,
     state::{NO_MEMORY, Returned, State},
     typed::{Argument, Value, copied},
 };
+use neoc_module::has_room;
 
 /// A boolean, a number, a text or a 64-bit integer from a script. A module is compiled before anybody has written a
 /// script, so this stands for whichever of these the script chooses, as in `BTreeMap<Item, Item>`. It cannot be a table,

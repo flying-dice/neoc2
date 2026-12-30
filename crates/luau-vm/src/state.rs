@@ -719,7 +719,7 @@ pub(crate) unsafe fn text_of_coded_error(l: *mut lua_State, index: c_int) -> Opt
 }
 
 /// What takes the place of an error that there is no memory for. Luau's words.
-pub(crate) const NO_MEMORY: &str = "not enough memory";
+pub(crate) use neoc_module::NO_MEMORY;
 
 /// What the message shows, or [`NO_MEMORY`] if there is no memory for it.
 pub(crate) fn text_if_room(message: impl Display) -> Cow<'static, str> {

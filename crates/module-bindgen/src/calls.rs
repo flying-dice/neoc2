@@ -158,6 +158,14 @@ impl<'tcx> Calls<'tcx> {
             let id = found.ok_or_else(|| format!("the crate `luau_vm` has no struct `{name}`"))?;
             Ok::<_, String>(tcx.adt_def(id))
         };
+        let find_child = |name: &str| {
+            let mut all = tcx.module_children(luau_vm.as_def_id()).iter();
+            let found = all.find_map(|child| match child.res {
+                Res::Def(DefKind::Trait, id) if child.ident.as_str() == name => Some(id),
+                _ => None,
+            });
+            found.ok_or_else(|| format!("the crate `luau_vm` has no trait `{name}`"))
+        };
         let item = Ty::new_adt(tcx, find_struct("Item")?, ty::List::empty());
         let of_item = tcx.mk_args(&[item.into()]);
         let error = tcx.get_diagnostic_item(Symbol::intern("Error"));
@@ -167,7 +175,8 @@ impl<'tcx> Calls<'tcx> {
             value: find("Value")?,
             function: find("Function")?,
             error: error.ok_or("this Rust has no trait `Error`")?,
-            container: find("Container")?,
+            // `luau-vm` has it from `neoc-module`.
+            container: find_child("Container")?,
             item,
             anything: find_struct("Anything")?,
             without_order: Ty::new_adt(tcx, find_struct("Object")?, of_item),

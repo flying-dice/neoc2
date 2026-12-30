@@ -29,6 +29,7 @@ mod item;
 mod module;
 mod neoc_function;
 mod object;
+mod room;
 mod typed;
 
 #[cfg(feature = "async")]
@@ -47,6 +48,11 @@ pub use neoc_function::NeocFunction;
 #[doc(hidden)]
 pub use object::TypeOf;
 pub use object::{Methods, Object, ScriptObject};
+pub use room::{
+    Container, room_for_one, room_for_parts, room_to_append, room_to_shrink, room_to_split,
+};
+#[doc(hidden)]
+pub use room::{NO_MEMORY, has_room, has_room_for_parts, raise_no_memory};
 pub use typed::{
     Argument, Either, ErrorCode, Exact, Function, FunctionThatCanAsk, Outcome, Refusal, Value,
     Waiting,

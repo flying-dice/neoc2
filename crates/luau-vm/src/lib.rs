@@ -29,7 +29,6 @@ mod permissions;
 mod place;
 mod requests;
 mod require;
-mod room;
 mod schedule;
 mod state;
 mod stop;
@@ -54,13 +53,13 @@ pub use memory::CountingAllocator;
 pub use native::{NativeModule, NativeOffer, SharedThreads};
 /// [`Coded`] gives a code to an error of another crate.
 pub use neoc_module::ErrorCode;
+pub use neoc_module::{
+    Container, room_for_one, room_for_parts, room_to_append, room_to_shrink, room_to_split,
+};
 pub use object::{Object, ObjectType};
 pub use permissions::{Everything, Permissions};
 pub use requests::request_functions;
 pub use require::{Files, Module, NativeLibrary, Refused};
-pub use room::{
-    Container, room_for_one, room_for_parts, room_to_append, room_to_shrink, room_to_split,
-};
 pub use state::{Returned, State, flush_output};
 pub use stop::StopHandle;
 pub use tasks::task_functions;
