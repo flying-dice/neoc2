@@ -555,6 +555,56 @@ fn the_kind_of_several_results_says_them_all() {
     assert!(!kind::is_several(kind::OPTIONAL_I64));
 }
 
+/// The kinds that stand behind the `count` parameters.
+///
+/// # Safety
+/// The list must have as many there as `values`, in an array that is there forever.
+unsafe fn behind<T: Copy>(list: List<T>, values: usize) -> Vec<T> {
+    // SAFETY: as above.
+    unsafe { std::slice::from_raw_parts(list.first.add(list.count), values).to_vec() }
+}
+
+#[test]
+fn the_kinds_of_more_than_three_results_are_behind_the_parameters() {
+    let four = [kind::U32, kind::TEXT, kind::TEXT, kind::OPTIONAL_U64];
+    let declared = kind::several(&four, true);
+    assert_eq!(declared, kind::LISTED | kind::ALL_CAN_BE_MISSING | 4);
+    assert_eq!(kind::listed_count(declared), 4);
+    assert_eq!(kind::listed_count(kind::several(&four[..3], true)), 0);
+    assert!(kind::is_several(declared) && !kind::can_be_entry(declared));
+
+    let libraries = Module::new()
+        .function("f", |one: u32, name: &str| {
+            Some((one, name.to_owned(), name.to_owned(), None::<u64>))
+        })
+        .function("none", || (1_u8, 2_u8, 3_u8, 4_u8, 5_u8, 6_u8, 7_u8, true))
+        .into_libraries();
+    // SAFETY: the libraries are there forever, with the kinds behind the parameters.
+    unsafe {
+        let [f, none] = libraries.v1.functions.items() else {
+            panic!("two functions");
+        };
+        assert_eq!(f.result, declared);
+        assert_eq!(f.parameters.items(), [kind::U32, kind::TEXT]);
+        assert_eq!(behind(f.parameters, 4), four);
+        assert_eq!((none.parameters.count, none.result), (0, kind::LISTED | 8));
+        let mut eight = [kind::U8; 8];
+        eight[7] = kind::BOOL;
+        assert_eq!(behind(none.parameters, 8), eight);
+
+        let [f, none] = libraries.v2.module.functions.items() else {
+            panic!("two functions");
+        };
+        assert_eq!((f.result.kind, f.result.object), (declared, 0));
+        assert_eq!(f.parameters.items().len(), 2);
+        let values = behind(f.parameters, 4);
+        assert!(values.iter().all(|value| value.object == 0));
+        assert!(values.iter().map(|value| value.kind).eq(four));
+        let values = behind(none.parameters, 8);
+        assert!(values.iter().map(|value| value.kind).eq(eight));
+    }
+}
+
 #[test]
 fn an_optional_integer_is_the_bits_and_a_word() {
     fn kind_and_optional(returned: &Returned) -> (u32, u64, u64) {

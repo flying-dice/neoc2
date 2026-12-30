@@ -30,6 +30,8 @@ pub(crate) struct Described {
     pub(crate) types: &'static [Option<TypeOf>],
     pub(crate) result: u32,
     pub(crate) result_type: Option<TypeOf>,
+    /// The kinds of the values of a listed result.
+    pub(crate) listed: &'static [u32],
     pub(crate) flags: u32,
     pub(crate) call: Call,
 }
@@ -52,7 +54,7 @@ impl Module {
     /// It takes up to 8 arguments: `f64`, `bool`, `&str`, `&[u8]`, whole numbers of up to 64 bits, [`Data`](crate::Data) for
     /// any table, and a `Vec` of `&str` or `&[u8]` for a list of texts. A script can leave out an `Option` of one of these but
     /// `Data`. An [`Exact`](crate::Exact) argument does not convert between numbers and texts. It returns nothing, one of these but the lists, `String`, `Vec<u8>`, a `Vec` of `String` or `Vec<u8>`, or an
-    /// `Option` of one of these. It can also return several results: a tuple of 2 or 3 of these, or an `Option` of such a
+    /// `Option` of one of these. It can also return several results: a tuple of 2 to 8 of these, or an `Option` of such a
     /// tuple, which is one `nil` if it is `None`. Or it returns a `Result` of one of all these with an error that implements
     /// [`ErrorCode`](crate::ErrorCode). A `&str` or `&[u8]` that it returns must be borrowed from an argument. A
     /// script that passes something else gets an error, as it does for an `Err`, and for a panic. For a name with several
@@ -193,6 +195,7 @@ impl Module {
             types: &[],
             result: kind::NOTHING,
             result_type: None,
+            listed: &[],
             flags: flag::FROM_NEOC,
             call: of_neoc,
         });
@@ -323,6 +326,7 @@ impl Described {
             types: <F as Function<'static, Arguments, R>>::TYPES,
             result: <F as Function<'static, Arguments, R>>::RESULT,
             result_type: <F as Function<'static, Arguments, R>>::RESULT_TYPE,
+            listed: <F as Function<'static, Arguments, R>>::RESULT_LISTED,
             flags,
             call: <F as Function<'static, Arguments, R>>::call,
         }
@@ -341,6 +345,7 @@ impl Described {
             types: <F as FunctionThatCanAsk<'static, Arguments, R>>::TYPES,
             result: <F as FunctionThatCanAsk<'static, Arguments, R>>::RESULT,
             result_type: <F as FunctionThatCanAsk<'static, Arguments, R>>::RESULT_TYPE,
+            listed: <F as FunctionThatCanAsk<'static, Arguments, R>>::RESULT_LISTED,
             flags: flag::ON_THREAD | flag::CAN_ASK,
             // SAFETY: both are function pointers. `flag::CAN_ASK` says which one this is, so whoever calls it casts it back.
             call: unsafe { mem::transmute::<CallThatCanAsk, Call>(call) },
@@ -350,7 +355,11 @@ impl Described {
     fn v1(&self) -> interface::Function {
         interface::Function {
             name: text(self.name),
-            parameters: List::new(self.parameters),
+            parameters: if self.listed.is_empty() {
+                List::new(self.parameters)
+            } else {
+                followed_by(self.parameters.iter().copied(), self.listed.iter().copied())
+            },
             result: self.result,
             flags: self.flags,
             call: self.call,
@@ -374,9 +383,10 @@ impl Described {
             }
         };
         let parameters = self.parameters.iter().zip(self.types);
+        let listed = self.listed.iter().map(|kind| value(*kind, None));
         v2::Function {
             name: text(self.name),
-            parameters: leak_list(parameters.map(|(kind, used)| value(*kind, *used))),
+            parameters: followed_by(parameters.map(|(kind, used)| value(*kind, *used)), listed),
             result: value(self.result, self.result_type),
             flags: self.flags,
             call: self.call,
@@ -422,6 +432,18 @@ pub(crate) const fn has_object(parameters: &[Option<TypeOf>], result: Option<Typ
 
 fn leak_list<T>(items: impl Iterator<Item = T>) -> List<T> {
     List::new(items.collect::<Vec<_>>().leak())
+}
+
+/// The list of the parameters, with what a listed result has behind them in the same array.
+fn followed_by<T>(parameters: impl Iterator<Item = T>, listed: impl Iterator<Item = T>) -> List<T> {
+    let mut all: Vec<T> = parameters.collect();
+    let count = all.len();
+    all.extend(listed);
+    // Of the whole array, so that the pointer may read all of it.
+    List {
+        first: all.leak().as_ptr(),
+        count,
+    }
 }
 
 fn text(text: &'static str) -> Text {

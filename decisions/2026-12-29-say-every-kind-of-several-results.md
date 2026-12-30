@@ -4,7 +4,7 @@ Date: 2026-12-29
 
 ## Status
 
-Proposed.
+Proposed. [Listing the kinds of more results](2026-12-30-list-the-kinds-of-more-results.md) extends it to 8 values and to pairs in each other.
 
 ## Context
 

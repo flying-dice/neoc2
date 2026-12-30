@@ -290,6 +290,17 @@ impl Returns {
         }
     }
 
+    /// Whether a pair ends with an `Option` of a pair inside, whose `None` is one `nil` in place of two results. The interface of
+    /// native modules cannot say that.
+    pub fn ends_with_optional_pair(&self) -> bool {
+        match self {
+            // The first part never can be shorter: `Call::given` refuses such a pair.
+            Self::Pair(both) => both[1].can_be_shorter(),
+            Self::Optional(inside) | Self::Borrowed(inside) => inside.ends_with_optional_pair(),
+            _ => false,
+        }
+    }
+
     fn has_pair(&self) -> bool {
         match self {
             Self::Pair(_) => true,
@@ -381,6 +392,54 @@ impl Returns {
             Self::Borrowed(inside) => inside.converted(&format!("{CLONE}({value})"), host),
             Self::Never | Self::Text | Self::AsItIs(_) => {
                 format!("{}({value})", self.converter(host))
+            }
+        }
+    }
+
+    /// What makes the value of an expression the result of a closure. A native module gives the values of pairs in each other as one
+    /// tuple.
+    fn result(&self, value: &str, host: Host) -> String {
+        let converted = self.converted(value, host);
+        if self.is_flattened(host) {
+            self.flattened(&converted)
+        } else {
+            converted
+        }
+    }
+
+    /// Whether a closure for this host takes apart what the function gives.
+    fn is_flattened(&self, host: Host) -> bool {
+        matches!(host, Host::Native { .. }) && self.is_nested_pair()
+    }
+
+    /// One tuple of the values of the pairs in what the expression gives, which is this once it is converted.
+    fn flattened(&self, value: &str) -> String {
+        match self {
+            Self::Borrowed(inside) => inside.flattened(value),
+            Self::Optional(inside) => {
+                let inside = inside.flattened("result");
+                format!("::std::option::Option::map({value}, |result| {inside})")
+            }
+            _ => {
+                let mut names = Vec::new();
+                let pattern = self.pattern(&mut names);
+                format!("{{ let {pattern} = {value}; ({}) }}", names.join(", "))
+            }
+        }
+    }
+
+    /// Takes the pairs apart, with a name for each value, which it adds to `names`.
+    fn pattern(&self, names: &mut Vec<String>) -> String {
+        match self {
+            Self::Borrowed(inside) => inside.pattern(names),
+            Self::Pair(both) => {
+                let [one, other] = &**both;
+                format!("({}, {})", one.pattern(names), other.pattern(names))
+            }
+            _ => {
+                let name = format!("r{}", names.len());
+                names.push(name.clone());
+                name
             }
         }
     }
@@ -481,12 +540,12 @@ impl Fitting<'_> {
     fn plain_closure(&self, closure: &Closure, host: Host) -> String {
         let Closure { parameters, call } = closure;
         let returns = &self.result_in_source;
-        if let Some(result) = returns.as_it_is() {
+        if let Some(result) = returns.as_it_is().filter(|_| !returns.is_flattened(host)) {
             format!("{parameters} -> {result} {{ {call} }}")
         } else if let Returns::Never = returns {
             format!("{parameters} -> () {{ {call} }}")
         } else {
-            format!("{parameters} {}", returns.converted(call, host))
+            format!("{parameters} {}", returns.result(call, host))
         }
     }
 
@@ -517,7 +576,10 @@ impl Fitting<'_> {
     fn fallible_closures(&self, closure: &Closure, code: &str, host: Host) -> [String; 2] {
         let Closure { parameters, call } = closure;
         let returns = &self.result_in_source;
-        let call = if returns.is_as_it_is() {
+        let call = if returns.is_flattened(host) {
+            let result = returns.result("result", host);
+            format!("::std::result::Result::map({call}, |result| {result})")
+        } else if returns.is_as_it_is() {
             call.to_owned()
         } else {
             format!(

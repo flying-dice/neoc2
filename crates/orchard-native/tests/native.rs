@@ -187,14 +187,27 @@ fn many_large_texts_go_through() {
 /// Paths of functions, with what there is for each.
 type Functions<T> = BTreeMap<String, T>;
 
-/// The kinds of the parameters and of the result.
-type Kinds = (Vec<u32>, u32);
+/// The kinds of the parameters and of the result, and of the values that are behind the parameters.
+type Kinds = (Vec<u32>, u32, Vec<u32>);
 
 /// The values of the parameters and of the result, as the second interface has them.
 type InValues = (Vec<InLibrary>, InLibrary);
 
 /// The types of the parameters and of the result, for each signature.
 type Signatures = Vec<(Vec<String>, String)>;
+
+/// What is behind the parameters for a result of this kind.
+///
+/// # Safety
+/// The list must be that of the parameters of a function with this result, from [`entry`].
+unsafe fn behind<T: Copy>(parameters: &neoc_module::interface::List<T>, result: u32) -> Vec<T> {
+    let count = kind::listed_count(result);
+    if count == 0 {
+        return Vec::new();
+    }
+    // SAFETY: as above, the values follow in the same array.
+    unsafe { std::slice::from_raw_parts(parameters.first.add(parameters.count), count).to_vec() }
+}
 
 /// # Safety
 /// The module must come from [`entry`].
@@ -206,7 +219,9 @@ unsafe fn functions_of(module: &Module, path: &str, all: &mut Functions<Kinds>) 
         };
         for function in module.functions.items() {
             let parameters = function.parameters.items().to_vec();
-            all.insert(name(&function.name), (parameters, function.result));
+            let listed = behind(&function.parameters, function.result);
+            let kinds = (parameters, function.result, listed);
+            all.insert(name(&function.name), kinds);
         }
         for inner in module.modules.items() {
             functions_of(inner, &format!("{}.", name(&inner.name)), all);
@@ -219,6 +234,8 @@ unsafe fn functions_of(module: &Module, path: &str, all: &mut Functions<Kinds>) 
 struct InLibrary {
     kind: u32,
     object: Option<String>,
+    /// The kinds of the values of a listed result.
+    listed: Vec<u32>,
 }
 
 /// # Safety
@@ -236,6 +253,7 @@ unsafe fn in_library(value: &v2::Value, types: &[v2::ObjectType]) -> InLibrary {
     InLibrary {
         kind: value.kind,
         object,
+        listed: Vec::new(),
     }
 }
 
@@ -255,7 +273,10 @@ unsafe fn described(
             let parameters = function.parameters.items().iter();
             let parameters = parameters.map(|one| in_library(one, types)).collect();
             let name = format!("{path}{}", text(&function.name));
-            all.insert(name, (parameters, in_library(&function.result, types)));
+            let mut result = in_library(&function.result, types);
+            let listed = behind(&function.parameters, result.kind);
+            result.listed = listed.iter().map(|value| value.kind).collect();
+            all.insert(name, (parameters, result));
         }
     }
 }
@@ -395,7 +416,7 @@ fn says(luau: &str, of: &InLibrary) -> bool {
     if let Some(values) = luau.strip_prefix('(').and_then(|of| of.strip_suffix(')'))
         && values.contains(", ")
     {
-        return says_several(values, of.kind);
+        return says_several(values, of);
     }
     let kinds: &[u32] = match luau {
         "()" => &[kind::NOTHING],
@@ -427,17 +448,27 @@ fn says(luau: &str, of: &InLibrary) -> bool {
 }
 
 /// Whether Luau's types say this for several results. Of a pair that can be missing, each has a `?`.
-fn says_several(values: &str, several: u32) -> bool {
+fn says_several(values: &str, of: &InLibrary) -> bool {
+    let several = of.kind;
     let values: Vec<_> = values.split(", ").collect();
     let are_missing = values.iter().all(|value| value.ends_with('?'));
-    let items = kind::items_of(several);
-    let items = items.into_iter().take_while(|&item| item != kind::NOTHING);
-    let items: Vec<_> = items.collect();
+    let items = if of.listed.is_empty() {
+        let items = kind::items_of(several).into_iter();
+        items.take_while(|&item| item != kind::NOTHING).collect()
+    } else {
+        of.listed.clone()
+    };
     are_missing == (several & kind::ALL_CAN_BE_MISSING != 0)
         && values.len() == items.len()
         && values.iter().zip(items).all(|(value, kind)| {
+            let one = InLibrary {
+                kind,
+                object: None,
+                listed: Vec::new(),
+            };
             let without = value.strip_suffix('?').filter(|_| are_missing);
-            says(without.unwrap_or(value), &InLibrary { kind, object: None })
+            // A value that can be missing by itself has the `?` anyway.
+            says(without.unwrap_or(value), &one) || are_missing && says(value, &one)
         })
 }
 
@@ -583,7 +614,7 @@ fn the_library_has_the_functions_that_native_luau_declares() {
     // The first interface, which has no place for the types of objects, has the same kinds.
     let kinds = functions.into_iter().map(|(name, (parameters, result))| {
         let parameters = parameters.iter().map(|value| value.kind).collect();
-        (name, (parameters, result.kind))
+        (name, (parameters, result.kind, result.listed))
     });
     assert_eq!(in_first_interface, kinds.collect());
 }

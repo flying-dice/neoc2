@@ -158,6 +158,31 @@ fn what_completes_after_nobody_waits_never_reaches_the_script() {
     );
 }
 
+#[test]
+fn a_call_with_pairs_in_its_result_gives_each_value_or_drops_its_future() {
+    let orchard = Orchard::new();
+    orchard
+        .run(
+            &mut orchard.vm(limits()),
+            "local results
+            task.spawn(function()
+                results = table.pack(ripening.counted_until_bell(1))
+            end)
+            until_true(function() return ripening.started() == 1 end)
+            ripening.ring()
+            until_true(function() return results ~= nil end)
+            assert(results.n == 4)
+            local word, rings, is_rung, bells = table.unpack(results)
+            assert(word == 'rung' and rings == 1 and is_rung == true and bells == 1)",
+        )
+        .unwrap();
+    stopped_request(
+        "counted_until_bell",
+        "until_true(function() return ripening.dropped() == 1 end)
+        assert(ripening.finished() == 0)",
+    );
+}
+
 /// Waits until the one future of this copy is gone, without having finished.
 const DROPPED: &str = "until_true(function() return ripening.dropped() == 1 end)
     task.wait(0.2)

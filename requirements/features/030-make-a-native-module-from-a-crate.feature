@@ -48,6 +48,7 @@ Feature: Make a native module from a crate
       pub fn cut(line: &str) -> Option<(&str, &str)> { line.split_once('=') }
       pub fn doubled(number: Option<u64>) -> Option<u64> { number.map(|number| number * 2) }
       pub fn corners() -> ((u32, u32), u32) { ((1, 2), 3) }
+      pub fn edges() -> (u32, Option<(u32, u32)>) { (1, None) }
       pub fn filled() -> (Basket, u32) { (Basket, 1) }
       pub fn larger<T: Ord>(one: T, other: T) -> T { one.max(other) }
       pub fn greeting(name: &str) -> String { format!("Hello, {name}!") }
@@ -124,7 +125,7 @@ Feature: Make a native module from a crate
     And the package has a folder `out`
     When I run `module-bindgen --native out shop` in this folder
     Then it writes `native.luau`, `native.md` and `native.rs` into `out`
-    And it says on stderr "functions of `shop` in the native module: 32, not in it: 16."
+    And it says on stderr "functions of `shop` in the native module: 33, not in it: 16."
     And `out/native.rs` has the line "::neoc_module::export!(|| ::neoc_module::Module::new()"
 
   Scenario: The report says why a native module does not have an item
@@ -135,7 +136,8 @@ Feature: Make a native module from a crate
     And `out/native.md` has the line "- struct `shop::Basket`: a table"
     And `out/native.md` has the line "- associated function `shop::Basket::new`: offered as `() -> Basket`"
     And `out/native.md` has the line "- method `shop::Basket::count`: offered as `(&Basket) -> usize`"
-    And `out/native.md` has the line "- function `shop::corners`: not available: a native module cannot return `((u32, u32), u32)`: several results can only be single values, not a pair of them"
+    And `out/native.md` has the line "- function `shop::corners`: offered as `() -> ((u32, u32), u32)`"
+    And `out/native.md` has the line "- function `shop::edges`: not available: a native module cannot return `(u32, Option<(u32, u32)>)`: an `Option` of a pair inside another pair gives one `nil` in place of two results, which a native module cannot say"
     And `out/native.md` has the line "- function `shop::filled`: not available: a native module cannot return `(Basket, u32)`: an object cannot be one of several results"
     And `out/native.md` has the line "- function `shop::ripen`: offered as `(u32) -> u32`"
 
@@ -322,7 +324,53 @@ Feature: Make a native module from a crate
     And the package has a folder `out`
     When I run `module-bindgen --native out shop` in this folder
     Then `out/native.md` has the line "- function `shop::measure`: offered as `(f64) -> u32`"
-    And `out/native.md` has the line "  - not `(&str) -> ((u32, u32), u32)`: a native module cannot return `((u32, u32), u32)`: several results can only be single values, not a pair of them"
+    And `out/native.md` has the line "  - not `(&str) -> ((u32, u32), u32)`: a native module cannot have several results beside the other signatures of this function"
+
+  # Alone, as the one below.
+  @serial
+  Scenario: The values of pairs in each other are each a result, as with bindings
+    Given a Rust crate `shop` containing:
+      """
+      pub fn corners(name: &str) -> ((&str, u64), (bool, Vec<String>)) { ((name, u64::MAX), (true, Vec::new())) }
+      pub fn found(name: &str) -> Option<((u32, &str), (Option<u32>, f64))> {
+          (!name.is_empty()).then(|| ((1, name), (None, 2.5)))
+      }
+      pub fn counted(text: &str) -> Result<((u32, u32), u32), std::num::ParseIntError> { text.parse().map(|one| ((one, 2), 3)) }
+      """
+    And a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    And the package runs `main.luau` with `out/native.rs` as its native module:
+      """
+      local shop = require("./module/native")
+      local name, most, is_there, rest = shop.corners("plum")
+      print(name, most, is_there, #rest, select("#", shop.corners("plum")))
+      print(shop.found("pear"))
+      print(select("#", shop.found("")), shop.found(""))
+      print(shop.counted("1"))
+      """
+    Then it prints:
+      """
+      plum	18446744073709551615	true	0	4
+      1	pear	nil	2.5
+      1	nil
+      1	2	3
+      """
+
+  # Their kind only says how many values there are.
+  Scenario: Signatures with as many results of other kinds cannot both be in a native module
+    Given a Rust crate `shop` containing:
+      """
+      pub trait Count { type Values; fn count(self) -> Self::Values; }
+      impl Count for f64 { type Values = ((u32, u32), (u32, u32)); fn count(self) -> Self::Values { ((1, 2), (3, 4)) } }
+      impl Count for &str { type Values = ((u32, u32), (u32, bool)); fn count(self) -> Self::Values { ((1, 2), (3, true)) } }
+      pub fn count<T: Count>(value: T) -> T::Values { value.count() }
+      """
+    And a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has a line that begins with "- function `shop::count`: not available: rustc refuses it: "
+    And the package builds with `out/native.rs` as its library
 
   Scenario: A new kind of result does not take a signature from a function
     Given a package that uses `shop`, `luau-vm` and `neoc-module`
@@ -760,7 +808,7 @@ Feature: Make a native module from a crate
       And `out/native.md` has the line "| of the native module | 3 |"
       And `out/native.md` has the line "| not in it, for several results | 1 |"
       And `out/native.md` has the line "| not in it, for what it cannot do with objects | 1 |"
-      And `out/native.md` has the line "- `shop::measure` `(&str) -> ((u32, u32), u32)`: a native module cannot return `((u32, u32), u32)`: several results can only be single values, not a pair of them (only on linux)"
+      And `out/native.md` has the line "- `shop::measure` `(&str) -> ((u32, u32), u32)`: a native module cannot have several results beside the other signatures of this function (only on linux)"
       And `out/native.md` has the line "- `shop::measure` `(&str) -> Option<Stamp>`: a native module cannot have an object in an `Option` beside the other signatures of this function (only on windows)"
 
     Scenario: A system without its std is an error

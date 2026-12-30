@@ -274,6 +274,8 @@ return (nil :: any) :: {
     halves_later: (text: string) -> (string, string),
     head: (bytes: string, count: number) -> string,
     inked: (text: string) -> string?,
+    --- As many results as a script can get.
+    inventory: (crates: number) -> (number, string, number, boolean, string, {string}, u64?, i64),
     is_ripe: (days: number) -> boolean,
     joined: (words: {string}) -> string,
     --- Two texts that can both be missing, parts of the argument.
@@ -286,6 +288,10 @@ return (nil :: any) :: {
     lines: (bytes: string) -> {string}?,
     lower: (number: number?) -> number?,
     measure: (value: number) -> number,
+    --- Fails with an error, or gives the values of both pairs.
+    ---
+    --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
+    measured: (one: string, other: string) -> (number, number, number, number),
     --- More than a number of a script can say exactly.
     most_seeds: () -> u64,
     next_i16: (number: number) -> number,
@@ -326,6 +332,8 @@ return (nil :: any) :: {
     --- runtime can run those that wait.
     ripening: {
         bells: () -> number,
+        --- As [`until_bell`], with four results.
+        counted_until_bell: (rings: number) -> (string, number, boolean, number),
         --- As [`until_bell`], but blocks its thread, so nothing can stop it.
         deaf_until_bell: (rings: number) -> string,
         dropped: () -> number,
@@ -341,6 +349,8 @@ return (nil :: any) :: {
     --- The script chooses the type, and gets one back.
     same: ((value: number) -> number) & ((value: string) -> string),
     season: (month: number) -> Season,
+    --- A pair that the function only lends, in another one.
+    season_limits: () -> (number, boolean, string),
     --- A 64-bit integer that can be missing, which plain data cannot carry.
     seconds: (days: number) -> u64?,
     shed: {
@@ -352,6 +362,10 @@ return (nil :: any) :: {
     --- Borrows its arguments, and gives a result of its own.
     soaked: (fruit: string, juice: string) -> string,
     sorted_by: (weight: number?, descending: boolean?, name: string?, mark: string?) -> string,
+    --- Four results from a pair of pairs: parts of the argument, and values of their own.
+    sorted_fruit: (fruit: string) -> (string, string, boolean, {string}),
+    --- Pairs in a pair, later.
+    sorted_fruit_later: (fruit: string) -> (string, string, boolean, {string}),
     spoil: (fruit: string) -> number,
     stamp: () -> Stamp,
     stem: (name: string) -> string?,
@@ -360,6 +374,8 @@ return (nil :: any) :: {
     --- `(jars: number) -> number` is only there on linux and macos.
     --- `(shelf: string) -> string` is only there on windows.
     store: ((jars: number) -> number) & ((shelf: string) -> string),
+    --- Pairs in a pair that can be missing together, with a value that can be missing by itself.
+    surveyed: (row: string) -> (string?, u64?, i64?, string?),
     tail: (bytes: string) -> string?,
     variety: (name: string) -> string?,
     --- Fails with an error without a kind.

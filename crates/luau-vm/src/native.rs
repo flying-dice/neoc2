@@ -55,7 +55,8 @@ use crate::{
 ///
 /// - `DATA` is in `data.rs`.
 /// - An optional 64-bit integer has its `OPTIONAL_` kind in each function of this macro.
-/// - Several results are in `is_result`, and in `needs_integer_types` and `give` of this macro, which give each as one.
+/// - Several results are in `is_result` and `gives_integer_types`, and in `needs_integer_types` and `give` of this macro, which give
+///   each as one.
 /// - What only a result can be is in `is_result` and `give` of this macro: `NOTHING`, `LIST_OF_TEXT` and `LIST_OF_BYTES`.
 /// - `ERROR` and `PANIC` are in `give_or_raise`.
 macro_rules! kinds {
@@ -115,8 +116,9 @@ macro_rules! kinds {
         /// `Check`.
         // Or else `give_or_raise`, which there are several of, calls it, and each call of a script costs more.
         #[inline(always)]
-        unsafe fn give<'call>(
+        unsafe fn give<'call, F: Callee>(
             state: State<'call>,
+            function: &'static F,
             kind: u32,
             payload: &Payload,
         ) -> state::Returned<'call> {
@@ -134,7 +136,7 @@ macro_rules! kinds {
                         give_optional::<i64>(state, payload.optional, u64::cast_signed)
                     }
                     // What is left that `Check` passes.
-                    _ => give_several(state, kind, payload.several),
+                    _ => give_several(state, function, kind, payload.several),
                 }
             }
         }
@@ -183,24 +185,35 @@ fn give_optional<'call, T: Value>(
 /// Gives each of several results as it would be given alone.
 ///
 /// # Safety
-/// `kind` must be of several results that have passed `Check`, and `values` null or what the module has returned for it,
+/// `kind` must be the several results that `function` has, which has passed `Check`, and `values` null or what it has returned,
 /// which must stay there during the call.
 // `give` calls this for its own values, so it cannot be inlined there.
 #[inline(never)]
-unsafe fn give_several<'call>(
+unsafe fn give_several<'call, F: Callee>(
     state: State<'call>,
+    function: &'static F,
     kind: u32,
     values: *const Payload,
 ) -> state::Returned<'call> {
     if values.is_null() {
         refuse_result(&state)
     }
-    let items = kind::items_of(kind).into_iter();
-    let items = items.take_while(|item| *item != kind::NOTHING).enumerate();
-    state.return_each(items, |state, (place, item)| {
-        // SAFETY: as above, there is a value for each item. There are at most `MOST_RESULTS`, so the stack has room for them.
-        unsafe { give(state, item, &*values.add(place)) }
-    })
+    let each = |state: State<'call>, (place, item): (usize, u32)| {
+        // SAFETY: as above, there is a value for each item.
+        unsafe { give(state, function, item, &*values.add(place)) }
+    };
+    if kind::listed_count(kind) == 0 {
+        let items = kind::items_of(kind).into_iter();
+        let items = items.take_while(|item| *item != kind::NOTHING);
+        // There are few, so the stack has room for them.
+        state.return_each(items.enumerate(), each)
+    } else {
+        // SAFETY: the call is running.
+        unsafe { luaL_checkstack(state.as_raw(), LUA_MINSTACK, c"results".as_ptr()) };
+        // SAFETY: as above.
+        let items = unsafe { function.listed() }.map(|value| value.kind);
+        state.return_each(items.enumerate(), each)
+    }
 }
 
 /// Two or three kinds of one value each, without a gap, and no bit that has no meaning here.
@@ -217,8 +230,36 @@ fn are_known_results(kind: u32) -> bool {
         && kind::several(&items[..count], can_be_missing) == kind
 }
 
-fn is_result(kind: u32) -> bool {
-    is_single_result(kind) || are_known_results(kind)
+/// As [`are_known_results`], for a function whose values are listed behind its parameters.
+fn are_known_listed_results<F: Callee>(function: &'static F) -> bool {
+    let kind = function.result().kind;
+    let count = kind::listed_count(kind);
+    kind & !(kind::ALL_CAN_BE_MISSING | 0xFF) == kind::LISTED
+        && (kind::MOST_IN_ONE_KIND + 1..=kind::MOST_RESULTS).contains(&count)
+        // SAFETY: the library has as many as this, which is checked above, behind the parameters.
+        && unsafe { function.listed() }.all(|value| {
+            value.object == 0 && value.kind != kind::NOTHING && is_single_result(value.kind)
+        })
+}
+
+fn is_result<F: Callee>(function: &'static F) -> bool {
+    let kind = function.result().kind;
+    if kind & kind::LISTED == 0 {
+        is_single_result(kind) || are_known_results(kind)
+    } else {
+        are_known_listed_results(function)
+    }
+}
+
+/// Whether the VM must know the types of integers for the results of this function, which has passed `Check`.
+fn gives_integer_types<F: Callee>(function: &'static F) -> bool {
+    let kind = function.result().kind;
+    if kind::listed_count(kind) == 0 {
+        needs_integer_types(kind)
+    } else {
+        // SAFETY: `Check` has passed it.
+        unsafe { function.listed() }.any(|value| needs_integer_types(value.kind))
+    }
 }
 
 /// A table in scripts, of either interface.
@@ -240,6 +281,11 @@ trait Callee: Sync + 'static {
     fn name(&self) -> &Text;
     fn parameters(&'static self) -> impl ExactSizeIterator<Item = Signature>;
     fn result(&self) -> Signature;
+    /// The values of a result of the kind [`LISTED`](kind::LISTED), which are behind the parameters.
+    ///
+    /// # Safety
+    /// The library must have as many there as [`kind::listed_count`] says for the result.
+    unsafe fn listed(&'static self) -> impl Iterator<Item = Signature>;
     fn flags(&self) -> u32;
     fn call(&self) -> interface::Call;
     /// The types of objects of the library of the function that is running.
@@ -278,6 +324,18 @@ impl Table for v2::Module {
     }
 }
 
+/// What follows the items of a list in the same array.
+///
+/// # Safety
+/// There must be `count` items there, in a library that is never unloaded.
+unsafe fn behind<T>(list: &List<T>, count: usize) -> &'static [T] {
+    if count == 0 {
+        return &[];
+    }
+    // SAFETY: as above.
+    unsafe { std::slice::from_raw_parts(list.first.add(list.count), count) }
+}
+
 /// Without a type of its own, what a value is says only its kind.
 fn plain(kind: u32) -> Signature {
     Signature { kind, object: 0 }
@@ -299,6 +357,12 @@ impl Callee for Function {
 
     fn result(&self) -> Signature {
         plain(self.result)
+    }
+
+    unsafe fn listed(&'static self) -> impl Iterator<Item = Signature> {
+        // SAFETY: as above, and the pointer is that of the whole array.
+        let kinds = unsafe { behind(&self.parameters, kind::listed_count(self.result)) };
+        kinds.iter().map(|kind| plain(*kind))
     }
 
     fn flags(&self) -> u32 {
@@ -329,6 +393,13 @@ impl Callee for v2::Function {
 
     fn result(&self) -> Signature {
         self.result
+    }
+
+    unsafe fn listed(&'static self) -> impl Iterator<Item = Signature> {
+        // SAFETY: as above, and the pointer is that of the whole array.
+        unsafe { behind(&self.parameters, kind::listed_count(self.result.kind)) }
+            .iter()
+            .copied()
     }
 
     fn flags(&self) -> u32 {
@@ -515,7 +586,7 @@ impl Check {
         let flags = function.flags();
         let is_known = function.parameters().all(|parameter| {
             is_argument(parameter.kind) || F::CAN_HAVE_OBJECTS && is_object_argument(parameter.kind)
-        }) && (is_result(result.kind)
+        }) && (is_result(function)
             || F::CAN_HAVE_OBJECTS && is_object_result(result.kind))
             // For other kinds, a newer interface could give the number a meaning.
             && values.all(|value| value.object == 0 || has_type(value.kind))
@@ -707,10 +778,7 @@ unsafe fn set_functions<F: Callee>(
 ) {
     // SAFETY: as above. Luau copies the names.
     unsafe {
-        if functions
-            .iter()
-            .any(|function| needs_integer_types(function.result().kind))
-        {
+        if functions.iter().any(gives_integer_types) {
             add_types(l);
         }
         for function in functions {
@@ -1108,7 +1176,7 @@ impl<A> Drop for Answer<A> {
 /// `returned` must be what this function has returned, and must stay there during the call.
 unsafe fn give_or_raise<'call, F: Callee, O: Objects<'call>>(
     state: State<'call>,
-    function: &F,
+    function: &'static F,
     returned: &Returned,
     types: impl FnOnce(&State<'call>) -> &'static [ObjectType],
 ) -> state::Returned<'call> {
@@ -1140,7 +1208,7 @@ unsafe fn give_or_raise<'call, F: Callee, O: Objects<'call>>(
                 let of = &types(&state)[function.result().object as usize];
                 objects::give(state, of, payload.object)
             }
-            kind => give(state, kind, payload),
+            kind => give(state, function, kind, payload),
         }
     }
 }

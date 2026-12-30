@@ -72,7 +72,7 @@ pub struct Module {
 #[repr(C)]
 pub struct Function {
     pub name: Text,
-    /// The [kinds](kind) of its arguments.
+    /// The [kinds](kind) of its arguments. For 4 or more [several results](kind::several), theirs follow in the same array.
     pub parameters: List<u32>,
     /// The [kind] of what it returns, if it neither fails nor panics.
     pub result: u32,
@@ -265,16 +265,34 @@ pub mod kind {
     const _: () = assert!(OPTIONAL_OBJECT < 1 << 8);
 
     /// How many values a result can have.
-    pub const MOST_RESULTS: usize = 3;
+    pub const MOST_RESULTS: usize = 8;
+
+    /// How many of them the kind of [several] results says itself. The kinds of more are listed behind the parameters.
+    pub const MOST_IN_ONE_KIND: usize = 3;
 
     /// In the kind of several results: all of them can be missing together.
     pub const ALL_CAN_BE_MISSING: u32 = 1 << 24;
 
-    /// The kind of a result that is 2 or 3 values, which a script gets one after the other. Only a result can be one.
+    /// In the kind of several results: the kinds of the values are listed behind the parameters, as for 4 or more [several] results.
+    pub const LISTED: u32 = 1 << 25;
+
+    /// The kind of a result that is 2 to 8 values, which a script gets one after the other. Only a result can be one.
     ///
-    /// The kind of the first value is in the lowest byte, that of the second in the next one, and that of the third, or 0, in the third
-    /// one. The highest byte is 0, or 1 if all of them can be missing together. In C, for a `TEXT` and a `U64` that can be missing:
-    /// `5 | 10 << 8 | 1 << 24`.
+    /// For 2 or 3 values, the kind of the first one is in the lowest byte, that of the second in the next one, and that of the third,
+    /// or 0, in the third one. The highest byte is 0, or 1 if all of them can be missing together. In C, for a `TEXT` and a `U64`
+    /// that can be missing: `5 | 10 << 8 | 1 << 24`.
+    ///
+    /// For 4 to 8 values, the kind is [`LISTED`], with their number in the lowest byte, and [`ALL_CAN_BE_MISSING`] if so. All other
+    /// bits are 0. Their kinds are in memory directly behind the last parameter of the function, in the array that `parameters.first`
+    /// points to, one for each value in their order. `parameters.count` still counts only the parameters, so with `count` parameters
+    /// and `n` values the array has `count + n` elements. Without parameters, `first` must point to the kinds of the values too. In
+    /// the first interface an element is a `u32`, and in [`v2`](super::v2) a [`Value`](super::v2::Value) whose `object` is 0. In C,
+    /// for a function of the first interface that takes a `U32` and returns four values:
+    ///
+    /// ```c
+    /// static const uint32_t kinds[] = { 9, /* the values: */ 5, 5, 10, 4 };
+    /// /* parameters = { kinds, 1 }, result = 1u << 25 | 4 */
+    /// ```
     ///
     /// A value can have each kind that a result of one value can have, but [`NOTHING`], [`ERROR`], [`PANIC`] and those of objects.
     ///
@@ -282,33 +300,48 @@ pub mod kind {
     /// all missing, the kind is [`NOTHING`] instead, and a script gets one `nil`.
     ///
     /// # Panics
-    /// If there are not 2 or 3 items, or one is no kind of a single value.
+    /// If there are not 2 to 8 items, or one is no kind of a single value.
     pub const fn several(items: &[u32], all_can_be_missing: bool) -> u32 {
         assert!(
             items.len() >= 2 && items.len() <= MOST_RESULTS,
-            "several results are 2 or 3"
+            "several results are 2 to 8"
         );
         let mut kind = if all_can_be_missing {
             ALL_CAN_BE_MISSING
         } else {
             0
         };
+        let is_listed = items.len() > MOST_IN_ONE_KIND;
+        if is_listed {
+            kind |= LISTED | items.len() as u32;
+        }
         let mut place = 0;
         while place < items.len() {
             assert!(
                 items[place] != NOTHING && !is_several(items[place]),
                 "one of several results is one value"
             );
-            kind |= items[place] << (8 * place);
+            if !is_listed {
+                kind |= items[place] << (8 * place);
+            }
             place += 1;
         }
         kind
     }
 
-    /// The kinds of the values of [`several`] results, and [`NOTHING`] after the last one.
-    pub const fn items_of(several: u32) -> [u32; MOST_RESULTS] {
+    /// The kinds of the values of 2 or 3 [`several`] results, and [`NOTHING`] after the last one. Not for [`LISTED`] ones.
+    pub const fn items_of(several: u32) -> [u32; MOST_IN_ONE_KIND] {
         let [first, second, third, _] = several.to_le_bytes();
         [first as u32, second as u32, third as u32]
+    }
+
+    /// How many kinds of values are behind the parameters of a function with this result: none without [`LISTED`].
+    pub const fn listed_count(kind: u32) -> usize {
+        if kind & LISTED == 0 {
+            0
+        } else {
+            kind.to_le_bytes()[0] as usize
+        }
     }
 
     /// Whether this is more than a kind of a single value.
@@ -392,6 +425,7 @@ pub mod v2 {
     #[repr(C)]
     pub struct Function {
         pub name: Text,
+        /// As [`super::Function::parameters`].
         pub parameters: List<Value>,
         /// What it returns, if it neither fails nor panics.
         pub result: Value,
