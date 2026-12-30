@@ -10,7 +10,7 @@ use std::{
 };
 
 use neoc_module::{
-    Data, ErrorCode, Libraries, Methods, Module, Object, ScriptObject,
+    Anything, Data, ErrorCode, Libraries, Methods, Module, Object, ScriptObject,
     interface::{
         self, List, NamedData, Payload, Returned, flag,
         kind::{self, ALL_CAN_BE_MISSING, LISTED, several},
@@ -118,8 +118,7 @@ fn count(number: u32) -> Object<Count> {
     })
 }
 
-/// The library of these tests. Its counts are for all of them, so each test has a library and counts of its own, through
-/// [`ends`].
+/// What the library of these tests has. They get it from [`ends`].
 fn module() -> Module {
     Module::new()
         .function("pipe", || (end("reader"), end("writer")))
@@ -162,11 +161,12 @@ fn module() -> Module {
             (end("reader"), count(1), end("writer"))
         })
         .function("refuse_no_more", || ALLOCATIONS_LEFT.set(None))
+        .function("take", |_: Anything| {})
         .function("freed", || FREED.load(Ordering::Relaxed))
 }
 
-/// One library, whose tests look at how many of the objects that it has made are freed. Its counts are shared, so the
-/// tests that use it run one after the other.
+/// The one library of these tests, with its counts from zero. All tests share both, and the counts say how many of the
+/// objects that it made are freed, so the guard lets one test at a time use it.
 fn ends() -> (Libraries, std::sync::MutexGuard<'static, ()>) {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     static LIBRARIES: OnceLock<Libraries> = OnceLock::new();
@@ -206,6 +206,24 @@ fn objects_among_several_results_come_in_their_order_with_their_types() {
     )
     .unwrap();
     all_freed(2 * 2 + 2 * 2 + 2 * 3);
+}
+
+#[test]
+fn an_object_among_results_can_be_taken_as_any_value() {
+    let (libraries, _guard) = ends();
+    run(
+        libraries,
+        r#"
+        local reader, writer = native.pipe()
+        native.take(reader)
+        assert(native.freed() == 1)
+        local ok, problem = pcall(reader.name, reader)
+        assert(not ok and string.find(problem, "the End is gone, 'take' took it", 1, true), problem)
+        assert(writer:name() == "writer" and native.freed() == 1)
+        "#,
+    )
+    .unwrap();
+    all_freed(2);
 }
 
 #[test]
