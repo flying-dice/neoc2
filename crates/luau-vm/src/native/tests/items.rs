@@ -3,6 +3,7 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet, btree_map},
     ffi::c_void,
+    fmt::{self, Display},
     ptr,
     sync::{
         OnceLock,
@@ -11,7 +12,7 @@ use std::{
 };
 
 use neoc_module::{
-    Item, Key, Libraries, Methods, Object, ScriptObject,
+    ErrorCode, Item, Key, Libraries, Methods, Object, ScriptObject,
     interface::{self, List, NamedData, Payload, Returned, kind},
 };
 
@@ -62,6 +63,24 @@ macro_rules! map_functions {
         fn key(key: $Key) -> $Item {
             key.0
         }
+
+        fn first(map: &Stock) -> Option<($Item, $Item)> {
+            let (key, value) = map.0.first_key_value()?;
+            Some((key.clone(), value.clone()))
+        }
+
+        fn pop_first(map: &mut Stock) -> Option<($Item, $Item)> {
+            map.0.pop_first()
+        }
+
+        fn swapped(one: $Item, other: $Item) -> ($Item, $Item) {
+            (other, one)
+        }
+
+        fn found(map: &Stock, key: $Key) -> ($Item, Option<$Item>) {
+            let value = map.0.get(&key.0).cloned();
+            (key.0, value)
+        }
     };
 }
 
@@ -87,6 +106,10 @@ mod in_a_library {
                 .function("same", same)
                 .function("echo", echo)
                 .function("key", key)
+                .function("first", first)
+                .function("pop_first", pop_first)
+                .function("swapped", swapped)
+                .function("found", found)
                 .function("u64", |number: u64| number)
                 .function("i64", |number: i64| number)
                 .into_libraries()
@@ -110,6 +133,10 @@ mod built_in {
         vm.offer(c"same", same).unwrap();
         vm.offer(c"echo", echo).unwrap();
         vm.offer(c"key", key).unwrap();
+        vm.offer(c"first", first).unwrap();
+        vm.offer(c"pop_first", pop_first).unwrap();
+        vm.offer(c"swapped", swapped).unwrap();
+        vm.offer(c"found", found).unwrap();
         vm.offer(c"u64", |number: u64| number).unwrap();
         vm.offer(c"i64", |number: i64| number).unwrap();
     }
@@ -159,6 +186,21 @@ const CASES: &str = r##"
     assert(native.insert(map, "nan", 0 / 0) == nil)
     assert(native.get(map, "nan") ~= native.get(map, "nan"))
 
+    local one, other = native.swapped("\xff", u64(5))
+    assert(rawequal(one, u64(5)) and other == "\xff")
+    local found, missing = native.found(map, "none")
+    assert(found == "none" and missing == nil and select("#", native.found(map, "none")) == 2)
+    local pairs_of = native.map()
+    assert(select("#", native.first(pairs_of)) == 1 and native.first(pairs_of) == nil and native.pop_first(pairs_of) == nil)
+    for n = 3, 1, -1 do native.insert(pairs_of, "key " .. n, string.rep(tostring(n), 1000)) end
+    for n = 1, 3 do
+        local key, value = native.first(pairs_of)
+        assert(key == "key " .. n and value == string.rep(tostring(n), 1000))
+        local popped, its_value = native.pop_first(pairs_of)
+        assert(popped == key and its_value == value)
+    end
+    assert(native.first(pairs_of) == nil)
+
     local function refused(...)
         local works, problem = pcall(...)
         assert(not works)
@@ -193,7 +235,8 @@ fn items_of_a_library_behave_as_those_that_are_built_in() {
         NOTES.with_borrow_mut(|notes| notes.push(text.to_owned()));
     })
     .unwrap();
-    let names = "map insert get key_at hashed distinct same echo key u64 i64";
+    let names =
+        "map insert get key_at hashed distinct same echo key first pop_first swapped found u64 i64";
     let fields: Vec<_> = names
         .split(' ')
         .map(|name| format!("{name} = {name}"))
@@ -559,6 +602,128 @@ fn a_container_of_a_library_is_looped_over_and_freed_once() {
     )
     .unwrap();
     assert_eq!(FREED.load(Ordering::Relaxed), 3);
+}
+
+/// A map that a script loops over with its keys and values.
+struct Shelf {
+    map: BTreeMap<Item, Item>,
+    /// A step at this value fails.
+    rotten: Item,
+    /// The loop gives no value for this one.
+    hidden: Item,
+}
+
+/// Each entry says too what to do with its value.
+struct Jars<'a> {
+    shelf: &'a Shelf,
+    rest: btree_map::Iter<'a, Item, Item>,
+}
+
+impl<'a> Iterator for Jars<'a> {
+    type Item = (&'a Shelf, &'a Item, &'a Item);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let (key, value) = self.rest.next()?;
+        Some((self.shelf, key, value))
+    }
+}
+
+impl<'a> IntoIterator for &'a Shelf {
+    type Item = (&'a Shelf, &'a Item, &'a Item);
+    type IntoIter = Jars<'a>;
+
+    fn into_iter(self) -> Jars<'a> {
+        Jars {
+            shelf: self,
+            rest: self.map.iter(),
+        }
+    }
+}
+
+struct Rotten;
+
+impl Display for Rotten {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("it is rotten")
+    }
+}
+
+impl ErrorCode for Rotten {
+    fn code(&self) -> &str {
+        "rotten"
+    }
+}
+
+impl ScriptObject for Shelf {
+    const NAME: &'static str = "Shelf";
+
+    fn methods(methods: Methods<Self>) -> Methods<Self> {
+        methods
+            .add("insert", |shelf: &mut Shelf, key: Key, value: Item| {
+                shelf.map.insert(key.0, value)
+            })
+            .add("len", |shelf: &Shelf| shelf.map.len() as u32)
+            .iterable(|(shelf, key, value): (&Shelf, &Item, &Item)| {
+                if *value == shelf.rotten {
+                    return Err(Rotten);
+                }
+                let value = (*value != shelf.hidden).then(|| value.clone());
+                Ok((key.clone(), value))
+            })
+    }
+}
+
+#[test]
+fn a_loop_gives_a_key_and_a_value() {
+    static LIBRARIES: OnceLock<Libraries> = OnceLock::new();
+    let libraries = *LIBRARIES.get_or_init(|| {
+        let open = |rotten: Item, hidden: Item| {
+            Object::new(Shelf {
+                map: BTreeMap::new(),
+                rotten,
+                hidden,
+            })
+        };
+        neoc_module::Module::new()
+            .function("open", open)
+            .function("u64", |number: u64| number)
+            .into_libraries()
+    });
+    run(
+        libraries,
+        r#"
+        local u64 = native.u64
+        local shelf = native.open("rotten", "hidden")
+        for _ in shelf do error("it is empty") end
+        shelf:insert("pears", 3)
+        shelf:insert(u64(2), "ÿ")
+        shelf:insert("plums", "hidden")
+        shelf:insert("quinces", string.rep("x", 1000))
+        local found = {}
+        for key, value in shelf do
+            assert(shelf:len() == 4)
+            table.insert(found, table.pack(key, value))
+        end
+        assert(#found == 4 and found[1].n == 2 and typeof(found[1][1]) == "u64" and found[1][2] == "ÿ")
+        assert(found[2][1] == "pears" and found[2][2] == 3 and found[3][1] == "plums" and found[3][2] == nil)
+        assert(found[4][1] == "quinces" and found[4][2] == string.rep("x", 1000))
+
+        for key, value in shelf do break end
+        local ok, problem = pcall(function()
+            for key, value in shelf do shelf:insert("apples", 1) end
+        end)
+        assert(not ok and string.find(problem, "'insert' ended this loop", 1, true), problem)
+
+        shelf:insert("raspberries", "rotten")
+        local seen = 0
+        local ok, problem = pcall(function()
+            for key, value in shelf do seen += 1 end
+        end)
+        assert(not ok and problem.code == "rotten" and seen == 5, seen)
+        assert(shelf:len() == 6)
+        "#,
+    )
+    .unwrap();
 }
 
 #[test]

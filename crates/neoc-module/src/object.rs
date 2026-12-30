@@ -233,8 +233,37 @@ impl<T: ScriptObject> Methods<T> {
     /// What it returns cannot borrow from the entry, so a text is a `String`, as above. It can also return a `Result`: a script gets an
     /// `Err` as an error at the `for`, as from a function.
     ///
-    /// Luau ends a loop at `nil`, so no entry can be one. An entry is also one value. A function that returns an `Option`,
-    /// [`Data`](crate::Data), `()` or a tuple does not compile. An [`Item`](crate::Item) is never `nil`, but an `Option` of one can be:
+    /// An entry can be a tuple of 2 or 3 values, as in `for name, size in shelf do`:
+    ///
+    /// ```
+    /// use neoc_module::{Item, Methods, Module, Object, ScriptObject};
+    ///
+    /// struct Basket(std::collections::BTreeMap<Item, Item>);
+    ///
+    /// impl<'a> IntoIterator for &'a Basket {
+    ///     type Item = (&'a Item, &'a Item);
+    ///     type IntoIter = std::collections::btree_map::Iter<'a, Item, Item>;
+    ///
+    ///     fn into_iter(self) -> Self::IntoIter {
+    ///         self.0.iter()
+    ///     }
+    /// }
+    ///
+    /// impl ScriptObject for Basket {
+    ///     const NAME: &'static str = "Basket";
+    ///
+    ///     fn methods(methods: Methods<Self>) -> Methods<Self> {
+    ///         methods.iterable(|(name, size): (&Item, &Item)| (name.clone(), size.clone()))
+    ///     }
+    /// }
+    ///
+    /// neoc_module::export!(|| Module::new().function("open", || Object::new(Basket(Default::default()))));
+    /// # assert!(!neoc_module_v2().is_null());
+    /// ```
+    ///
+    /// Luau ends a loop at `nil`, so the first or only value of an entry cannot be one. A function that returns an `Option`,
+    /// [`Data`](crate::Data) or `()` does not compile, nor one with such a first value in a tuple, nor an `Option` of a tuple. The later
+    /// values of a tuple can be `nil`. An [`Item`](crate::Item) is never `nil`, but an `Option` of one can be:
     ///
     /// ```compile_fail
     /// # use neoc_module::{Item, Methods, ScriptObject};
@@ -320,7 +349,25 @@ impl<T: ScriptObject> Methods<T> {
     ///     const NAME: &'static str = "Basket";
     ///
     ///     fn methods(methods: Methods<Self>) -> Methods<Self> {
-    ///         methods.iterable(|name: &String| (name.clone(), 1.0))
+    ///         methods.iterable(|name: &String| (name.strip_prefix('a').map(str::to_owned), 1.0))
+    ///     }
+    /// }
+    /// # neoc_module::Module::new().function("open", || neoc_module::Object::new(Basket(Vec::new()))).into_libraries();
+    /// ```
+    ///
+    /// ```compile_fail
+    /// # use neoc_module::{Methods, ScriptObject};
+    /// # struct Basket(Vec<String>);
+    /// # impl<'a> IntoIterator for &'a Basket {
+    /// #     type Item = &'a String;
+    /// #     type IntoIter = std::slice::Iter<'a, String>;
+    /// #     fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+    /// # }
+    /// impl ScriptObject for Basket {
+    ///     const NAME: &'static str = "Basket";
+    ///
+    ///     fn methods(methods: Methods<Self>) -> Methods<Self> {
+    ///         methods.iterable(|name: &String| Some((name.clone(), 1.0)))
     ///     }
     /// }
     /// # neoc_module::Module::new().function("open", || neoc_module::Object::new(Basket(Vec::new()))).into_libraries();
@@ -337,7 +384,7 @@ impl<T: ScriptObject> Methods<T> {
         const {
             assert!(
                 kind::can_be_entry(R::KIND),
-                "an entry of a loop is one value that cannot be `nil`, where Luau would end it: not an `Option`, `Data`, `()` or a tuple"
+                "the first value of an entry of a loop cannot be `nil`, where Luau would end it: not an `Option`, `Data` or `()`, and no `Option` of a tuple"
             );
         }
         forget_function(give);

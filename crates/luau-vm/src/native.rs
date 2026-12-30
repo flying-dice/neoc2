@@ -628,7 +628,7 @@ impl Check {
                         }
                         // Luau ends a loop at `nil`.
                         flag::NEXT if !kind::can_be_entry(method.result.kind) => {
-                            "gives the next entry of a loop, so its result must be one value that cannot be `nil`"
+                            "gives the next entry of a loop, so the first value of its result cannot be `nil`"
                         }
                         _ => continue,
                     };

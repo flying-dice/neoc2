@@ -839,18 +839,25 @@ fn an_iterator_has_one_method_which_changes_it_and_gives_what_is_there() {
         value(kind::OPTIONAL_ITEM, 0),
         value(kind::OPTIONAL_U64, 0),
         value(kind::OPTIONAL_I64, 0),
-        value(kind::several(&[kind::F64, kind::BOOL], false), 0),
+        value(kind::several(&[kind::OPTIONAL_ITEM, kind::ITEM], false), 0),
+        value(kind::several(&[kind::OPTIONAL_U64, kind::F64], false), 0),
+        value(kind::several(&[kind::DATA, kind::F64], false), 0),
         value(kind::several(&[kind::F64, kind::BOOL], true), 0),
     ] {
         refuses(
             vec![method(&[iterator], result, flag::NEXT)],
-            "gives the next entry of a loop, so its result must be one value that cannot be `nil`",
+            "gives the next entry of a loop, so the first value of its result cannot be `nil`",
         );
     }
     for result in [
         value(kind::F64, 0),
         value(kind::OBJECT, SHELF),
         value(kind::ITEM, 0),
+        value(kind::several(&[kind::ITEM, kind::OPTIONAL_ITEM], false), 0),
+        value(
+            kind::several(&[kind::F64, kind::OPTIONAL_U64, kind::DATA], false),
+            0,
+        ),
     ] {
         let next = method(&[iterator], result, flag::NEXT);
         assert_loads(library(Vec::new(), Vec::new(), vec![next]));

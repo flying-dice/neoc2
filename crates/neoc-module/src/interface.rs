@@ -332,13 +332,21 @@ pub mod kind {
         kind >= 1 << 8
     }
 
-    /// Whether a function can give this for each step of a loop: one value that cannot be `nil`, where Luau would end the loop.
+    /// Whether a function can give this for each step of a loop. Luau ends a loop where the first value is `nil`, so that one cannot be.
+    /// Of [`several`] results, the others can be, but not all of them together.
     pub const fn can_be_entry(kind: u32) -> bool {
-        !is_several(kind)
-            && !matches!(
-                kind,
-                NOTHING | DATA | OPTIONAL_U64 | OPTIONAL_I64 | OPTIONAL_OBJECT | OPTIONAL_ITEM
-            )
+        let first = if is_several(kind) {
+            if kind & ALL_CAN_BE_MISSING != 0 {
+                return false;
+            }
+            items_of(kind)[0]
+        } else {
+            kind
+        };
+        !matches!(
+            first,
+            NOTHING | DATA | OPTIONAL_U64 | OPTIONAL_I64 | OPTIONAL_OBJECT | OPTIONAL_ITEM
+        )
     }
 }
 
@@ -362,7 +370,8 @@ pub mod kind {
 ///   A type has one such method at most.
 /// - An iterator type has exactly one method, which has [`flag::NEXT`] and takes exactly its object, as an [`OBJECT_TO_CHANGE`](kind::OBJECT_TO_CHANGE).
 ///   It returns the next entry: [`Returned::kind`] is the kind that the method declares, or [`NOTHING`](kind::NOTHING) at the end. An
-///   [`ERROR`](kind::ERROR) or [`PANIC`](kind::PANIC) is an error in the script, as from any function. It can only declare what [`kind::can_be_entry`] says: one value, and none that can be `nil`, where Luau ends a loop.
+///   [`ERROR`](kind::ERROR) or [`PANIC`](kind::PANIC) is an error in the script, as from any function. It can only declare what [`kind::can_be_entry`] says: a result whose
+///   first or only value cannot be `nil`, where Luau ends a loop. Of several results, the later ones can be `nil`, but not all together.
 /// - An iterator type is used nowhere else: not by another function, as an argument or a result, and not as an entry.
 /// - Neither flag goes with the other one, or with any other flag.
 /// - The iterator can point into the object that it was started from. `neoc` frees it before that object is changed, taken or freed, so the library
