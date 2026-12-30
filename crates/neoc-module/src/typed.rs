@@ -36,7 +36,8 @@ pub trait ErrorCode: Display {
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, whole numbers of \
             up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of one of these but `()`, a tuple of \
             2 or 3 of all these, or an `Option` of such a tuple, a `neoc_module::Object<T>` of a `neoc_module::ScriptObject` or an \
-            `Option` of one, a `neoc_module::Item`, or a `Result` of one of these and an error with a `neoc_module::ErrorCode`",
+            `Option` of one, a `neoc_module::Item` or an `Option` of one, also in a tuple, or a `Result` of one of these and an error \
+            with a `neoc_module::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
 pub trait Function<'call, Arguments, R>: Sized {

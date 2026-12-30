@@ -9,7 +9,7 @@ use std::{
 
 use crate::{
     interface::{self, List, Payload, Returned, kind},
-    typed::{Argument, Sealed, Value, owned},
+    typed::{Argument, Sealed, Single, Value, owned},
 };
 
 /// A boolean, a number, a text or a 64-bit integer from a script. A library is compiled before anybody has written a script, so this
@@ -233,6 +233,7 @@ impl Item {
 
 impl Sealed for Item {}
 impl Sealed for Key {}
+impl Single for Item {}
 
 /// Plain data is no way to an item, and an [`Either`](crate::Either) that would take one like that does not compile.
 macro_rules! never_in_data {
@@ -360,6 +361,34 @@ mod tests {
         let mut hasher = DefaultHasher::new();
         item.hash(&mut hasher);
         hasher.finish()
+    }
+
+    #[test]
+    fn items_can_be_among_several_results_and_each_is_freed() {
+        type Pair = (Item, Option<Item>);
+        assert_eq!(
+            <(Item, Item) as Value>::KIND,
+            kind::several(&[kind::ITEM, kind::ITEM], false)
+        );
+        assert_eq!(
+            <Option<Pair> as Value>::KIND,
+            kind::several(&[kind::ITEM, kind::OPTIONAL_ITEM], true)
+        );
+        let shared: Arc<[u8]> = b"pears"[..].into();
+        let item = || Item(Held::Text(shared.clone()));
+        let returned = <Option<Pair> as Value>::give(Some((item(), Some(item()))));
+        assert_eq!(Arc::strong_count(&shared), 3);
+        // SAFETY: the kind says which field it is, and both stay until `free`.
+        unsafe {
+            for place in 0..2 {
+                let data = &*(*returned.payload.several.add(place)).data;
+                assert_eq!(data.kind, kind::TEXT);
+                assert_eq!(data.payload.text.items(), b"pears");
+            }
+            returned.free.expect("it owns the items")(returned.owner);
+        }
+        assert_eq!(Arc::strong_count(&shared), 1);
+        assert_eq!(<Option<Pair> as Value>::give(None).kind, kind::NOTHING);
     }
 
     #[test]
