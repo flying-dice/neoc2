@@ -193,7 +193,7 @@ fn release_nursery(github: &GitHub) -> Vec<u8> {
             include_str!("../../neoc-module/examples/nursery-native.luau"),
         ),
     ];
-    let needs = r#"needs = { "can_ask", "compile", "create_vm", "defer", "delay", "load", "objects", "resolve_module", "spawn", "type_of_module", "wait" }"#;
+    let needs = r#"needs = { "can_ask", "compile", "create_span", "create_vm", "defer", "defer_self", "delay", "load", "objects", "parse", "parse_expr", "resolve_module", "resume", "spawn", "type_of_module", "wait" }"#;
     let library = example_library("nursery");
     release_library(
         github,
@@ -600,7 +600,7 @@ fn write_other(project: &Path, name: &str, library: &[u8]) {
 
 #[test]
 fn a_package_that_needs_more_than_the_host_offers_is_refused_before_its_download() {
-    const REFUSAL: &str = "it needs what is not offered by this program: `compile`, `create_vm`, `load`, `resolve_module`, `type_of_module`";
+    const REFUSAL: &str = "it needs what is not offered by this program: `compile`, `create_span`, `create_vm`, `defer_self`, `load`, `parse`, `parse_expr`, `resolve_module`, `resume`, `type_of_module`";
     let published = Published::new();
     release_nursery(&published.github);
     let names = ["orchard", "hive", "pears"];

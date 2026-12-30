@@ -111,14 +111,13 @@ impl Tasks {
 ///
 /// An error that nothing in a task catches ends that task, and the others go on: see [`Vm::run`](crate::Vm::run).
 pub fn task_functions() -> Vec<Offer> {
-    let function = |call| NativeFunction { call, resume: None };
     // SAFETY: any script may call these.
     unsafe {
         vec![
             Offer::without_integers(c"spawn", SPAWN),
             Offer::without_integers(c"defer", DEFER),
-            Offer::without_integers(c"resume", function(resume)),
-            Offer::without_integers(c"deferSelf", function(defer_self)),
+            Offer::without_integers(c"resume", RESUME),
+            Offer::without_integers(c"deferSelf", DEFER_SELF),
             Offer::without_integers(c"delay", DELAY),
             Offer::without_integers(c"wait", WAIT),
         ]
@@ -140,6 +139,14 @@ pub(crate) const DELAY: NativeFunction = NativeFunction {
 };
 pub(crate) const WAIT: NativeFunction = NativeFunction {
     call: wait,
+    resume: None,
+};
+pub(crate) const RESUME: NativeFunction = NativeFunction {
+    call: resume,
+    resume: None,
+};
+pub(crate) const DEFER_SELF: NativeFunction = NativeFunction {
+    call: defer_self,
     resume: None,
 };
 

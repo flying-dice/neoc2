@@ -324,7 +324,7 @@ script's thread, as [this example](../crates/neoc-module/examples/hive.rs) and [
 
 ### Use functions of neoc
 
-Some things only `neoc` can do: give a function a turn of its own, create a VM, compile Luau, or say what the script's arguments are. A library names the functions that it needs, and `neoc` puts its own there:
+Some things only `neoc` can do: give a function a turn of its own, create a VM, parse and compile Luau, or say what the script's arguments are. A library names the functions that it needs, and `neoc` puts its own there:
 
 ```rust
 use neoc_module::{Module, NeocFunction};
@@ -337,13 +337,14 @@ neoc_module::export!(|| Module::new()
 The Luau files of the package then have `native.spawn` and `native.wait`. The library cannot call them. [`NeocFunction`](../crates/neoc-module/src/neoc_function.rs) has all of them, and what each does.
 [This example](../crates/neoc-module/examples/nursery.rs) and [its Luau file](../crates/neoc-module/examples/nursery.luau) use them.
 
-- **Build the rest in Luau.** A callback is a call, and Lute's `task.deferSelf` is `native.defer(coroutine.running())` and a `coroutine.yield()`.
+- **Build the rest in Luau.** A callback is a call.
 - **Wait in a coroutine of the package's own,** as the example does. The script's coroutine only yields until a local variable says that it is over. The package's own sets that in one turn and resumes it in the next, with two calls of `defer`. Otherwise a script that resumes its coroutine early gives it
   a wrong result, and one that was closed still gets the error of the call that it waits for. Check `coroutine.isyieldable()` before you start anything.
 - **Cancel when the script's coroutine is closed:** the package's own sees by `coroutine.status` that it is dead. `coroutine.finally` is quicker, but an error of a script that has called it no longer
   decides the exit status. Once a host stops a request, no Luau runs at all. So keep a time limit for each operation, and [let a function that waits ask](#stop-when-nobody-waits).
 - **Let an object own what runs,** so that it ends with the VM too: no Luau runs then.
 - **`script_arguments` returns the script's name and what is behind it,** as whoever runs the script gave them: `neoc run.luau pears` gives `run.luau` and `pears`, and no flags of `neoc`. They are bytes, which need not be UTF-8, in a new list on each call. Another VM has those of the script, and a program that hosts scripts may give none.
+- **`resume` and `defer_self` are Lute's `task.resume` and `task.deferSelf`,** and `parse`, `parse_expr` and `create_span` its `luau.parse`, `luau.parseExpr` and `luau.span.create`. An error about an argument can name the function as your table does, such as `parse_expr`.
 - **`load` gives a source the script's globals,** not those of the package. Pass a table as the third argument to keep them apart.
 - **`create_vm` finds a path from the file that calls it,** as `require` does. Offer it as it is, `create = native.create_vm`, and your users' paths start at their files. In a function of your own, they start at yours, and `pcall(create, path)` has no file to start from.
 - Whoever allows your module allows this too, and `neoc` does not ask again, also to see the script's arguments. Another VM has the permissions of the script.

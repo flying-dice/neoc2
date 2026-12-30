@@ -11,7 +11,8 @@ local function check_can_wait()
 	end
 end
 
--- As `task.deferSelf` of Lute: lets those run whose turn it is already.
+-- As `neoc.defer_self`, which lets those run whose turn it is already. As in Lute, that one queues the turn even where the coroutine cannot wait, and
+-- the turn then disturbs what the coroutine waits for next. This checks first, so nothing is left.
 local function yield()
 	check_can_wait()
 	neoc.defer(coroutine.running())
@@ -71,11 +72,16 @@ return table.freeze({
 	defer = neoc.defer,
 	delay = neoc.delay,
 	wait = neoc.wait,
+	resume = neoc.resume,
+	defer_self = neoc.defer_self,
 	yield = yield,
 	grow = grow,
 	grow_each = grow_each,
 	tend = native.tend,
 	run_source = run_source,
+	parse = neoc.parse,
+	parse_expr = neoc.parse_expr,
+	create_span = neoc.create_span,
 	-- As it is, so that a relative path starts at the file of the script. A function around it would make it start here.
 	create_vm = neoc.create_vm,
 	resolve_module = neoc.resolve_module,
