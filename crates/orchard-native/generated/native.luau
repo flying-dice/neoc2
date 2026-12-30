@@ -194,6 +194,15 @@ export type Stock<T> = typeof(setmetatable({} :: {}, {} :: {
     },
 }))
 
+type StoneFunctions = {
+    --- How many stones this thread has dropped.
+    dropped: () -> number,
+    new: () -> Stone,
+}
+export type Stone = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "orchard::Stone in the native module of orchard",
+}))
+
 type TagsFunctions = {
     add: (self: Tags, tag: string) -> (),
     new: () -> Tags,
@@ -267,6 +276,8 @@ return (nil :: any) :: {
         empty: () -> Stock<any>,
         size: (self: any) -> number,
     },
+    --- Counts when it is dropped, so that a script sees whether a function that takes any value has dropped or leaked it.
+    Stone: StoneFunctions,
     Tags: TagsFunctions,
     Tree: TreeFunctions,
     --- Only an `Option` gives it.
@@ -277,6 +288,8 @@ return (nil :: any) :: {
     --- Can be missing.
     blossom: (tree: string) -> string?,
     bruise: (fruit: string) -> number,
+    --- Any value beside another argument. Gives the depth below the one that it was buried at.
+    bury: (value: any, depth: number) -> number,
     cellar: {
         jars: () -> number,
         shelf: {
@@ -375,6 +388,8 @@ return (nil :: any) :: {
     pond: {
         frogs: () -> number,
     },
+    --- Takes any value of a script too, and never drops it.
+    preserve: (value: any) -> (),
     --- Two signatures that also take what can be left out.
     priced: ((price: number, unit: string?) -> string) & ((price: string, unit: string?) -> string),
     prune: (branches: number) -> (),
@@ -431,6 +446,8 @@ return (nil :: any) :: {
     surveyed: (row: string) -> (string?, u64?, i64?, string?),
     tail: (bytes: string) -> string?,
     variety: (name: string) -> string?,
+    --- Takes any value of a script, and drops it.
+    weed: (any) -> (),
     --- Fails with an error without a kind.
     ---
     --- If it fails, the `code` of the error is `rotten`.

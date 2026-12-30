@@ -154,6 +154,9 @@ pub union Payload {
     pub map: List<NamedData>,
     /// Only [`v2`] has it.
     pub object: *mut c_void,
+    /// Of an [`ANYTHING`](kind::ANYTHING), so only [`v2`] has it: null if the script passed something that is no object. Else it
+    /// points to a 0 that is there until `call` returns, and the library writes 1 there if it has dropped the value.
+    pub is_dropped: *mut u32,
     pub optional: OptionalInteger,
     /// The first of as many payloads as [`kind::several`] says there are values, in their order. They stay as long as what they point to.
     pub several: *const Payload,
@@ -291,9 +294,13 @@ pub mod kind {
     pub const OPTIONAL_ITEM: u32 = 29;
     /// Only an argument: `data`, as for [`ITEM`], that the module compares with others. `neoc` refuses NaN, which has no order.
     pub const KEY: u32 = 30;
+    /// Only an argument, and in [`v2`](super::v2) only: `is_dropped`, any value of a script, for a function that does nothing with
+    /// it but take it, such as Rust's `drop`. An object is the function's from now on, as far as the script can see. Of any other
+    /// value, the library gets nothing. Its [`Value::object`](super::v2::Value::object) is 0.
+    pub const ANYTHING: u32 = 31;
 
     // A kind of a single value must fit into one byte of those of several results.
-    const _: () = assert!(KEY < 1 << 8);
+    const _: () = assert!(ANYTHING < 1 << 8);
 
     /// How many values a result can have.
     pub const MOST_RESULTS: usize = 8;
@@ -414,9 +421,15 @@ pub mod kind {
 /// - `neoc` calls the [`free`](ObjectType::free) of the type exactly once for each object that it still has, always on the thread of its VM.
 /// - An argument of the kind [`OBJECT_TO_TAKE`](kind::OBJECT_TO_TAKE) is the function's from the start of the call: it frees it, also if it fails
 ///   or panics, and `neoc` does not. Any other stays `neoc`'s, and is there until `neoc` has read the result and called its `free`.
+/// - An argument of the kind [`ANYTHING`](kind::ANYTHING) can be an object of any type, also one of `neoc` or of another library, which
+///   this one cannot free. So `neoc` keeps it: it takes the object away from the script from the start of the call, and the library gets
+///   no pointer to it. It gets [`Payload::is_dropped`], and writes 1 there if it drops the value. Once the function has returned,
+///   `neoc` frees the object if there is a 1, and never if there is still a 0, as after `std::mem::forget`. So the library still
+///   calls nothing of `neoc`, and can keep nothing of the VM. An object that is in such an argument is in no other one.
 /// - An object that a function only reads can be in several arguments of one call. One that it changes or takes is in one only.
 /// - A null object is a bug of the library.
-/// - Only a function without [`flag::ON_THREAD`] can have one, so objects need not be safe on several threads.
+/// - Only a function without [`flag::ON_THREAD`] can have one, or an [`ANYTHING`](kind::ANYTHING), so objects need not be safe on
+///   several threads.
 ///
 /// # Loops
 ///

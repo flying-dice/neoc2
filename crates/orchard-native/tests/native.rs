@@ -428,6 +428,8 @@ fn says(luau: &str, of: &InLibrary) -> bool {
         "i64?" | "(number | i64)?" => &[kind::OPTIONAL_I64],
         // What can be left out, and can be `nil`.
         "number?" | "boolean?" | "string?" | "{string}?" => &[kind::DATA],
+        // Any value, which a function only takes, or what a script chooses, where nothing names it.
+        "any" => &[kind::ANYTHING, kind::ITEM, kind::KEY],
         // An argument that the library compares is a `KEY`.
         chosen if CHOSEN.contains(&chosen) => &[kind::ITEM, kind::KEY],
         chosen

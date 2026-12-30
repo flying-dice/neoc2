@@ -34,6 +34,12 @@ pub struct Uses {
 }
 
 impl Uses {
+    /// Whether only a `neoc` with the second interface can load it: it has types of objects, or a function that takes any value,
+    /// which can be an object.
+    pub fn needs_v2(&self) -> bool {
+        self.has_objects || self.kinds.contains(&kind::ANYTHING)
+    }
+
     /// The names of all of it.
     pub fn needs(&self) -> Result<BTreeSet<String>, String> {
         let unnamed = |what| format!("this native-release has no name for its {what}");

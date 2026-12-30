@@ -192,6 +192,8 @@ pub enum Passed {
     Copied(InSource),
     /// The function has the value of this type for itself.
     Taken(InSource),
+    /// Any value of a script, which the function only takes, as the `Anything` of the host.
+    Anything,
     /// What the script chooses, as an `Item`, or an `Option` of that. If the function orders or hashes it, it comes as a `Key`, which
     /// has an `Item` that is no NaN. To ask whether two are equal, no `Key` is needed: NaN is equal to itself there.
     Chosen {
@@ -206,6 +208,7 @@ impl Passed {
     fn parameter_type(&self, host: Host) -> String {
         match self {
             Self::AsItIs(of) => of.clone(),
+            Self::Anything => format!("{}::Anything", host.crate_name()),
             Self::Borrowed { of, is_mutable } => {
                 let reference = if *is_mutable { "&mut " } else { "&" };
                 format!("{reference}{}", host.held(&of.under(host)))
@@ -241,7 +244,7 @@ impl Passed {
     /// What it passes on, if the parameter has this name.
     fn argument(&self, name: &str, host: Host) -> String {
         match self {
-            Self::AsItIs(_) => name.to_owned(),
+            Self::AsItIs(_) | Self::Anything => name.to_owned(),
             Self::Borrowed { is_mutable, .. } => match (host, is_mutable) {
                 (Host::Embedded, _) => name.to_owned(),
                 (Host::Native { .. }, false) => format!("&{}", host.unwrapped(name)),
@@ -568,7 +571,12 @@ impl Fitting<'_> {
         let mut passed = self.parameters.iter().map(|(_, passed)| passed);
         let needs_closure = self.is_generic
             || self.result_in_source.has_object()
-            || passed.any(|passed| !matches!(passed, Passed::AsItIs(_) | Passed::Borrowed { .. }));
+            || passed.any(|passed| {
+                !matches!(
+                    passed,
+                    Passed::AsItIs(_) | Passed::Anything | Passed::Borrowed { .. }
+                )
+            });
         let closure = self.binding(None, closure, native.clone());
         if needs_closure {
             return self.alternatives(closure, None);

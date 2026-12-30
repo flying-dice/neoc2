@@ -576,7 +576,7 @@ Feature: Use a native module
 
   Rule: A module can keep what a script chooses
 
-    A module can have a map, a list or another container whose keys and values the script chooses. Each is a boolean, a number, a text, a `u64` or an `i64`, and comes back as it went in. Tables, functions and objects cannot be in one.
+    A module can have a map, a list or another container whose keys and values the script chooses. Each is a boolean, a number, a text, a `u64` or an `i64`, and comes back as it went in. Tables, functions and objects cannot be in one. A function that only takes a value, as Rust's `drop` does, takes any: an object is gone for the script then, and freed if the function drops it.
 
     Background:
       Given the folder `stock` has the example `stock`, with this type and these functions:
