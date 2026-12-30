@@ -2,8 +2,10 @@
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet, btree_map},
+    env,
     ffi::c_void,
     fmt::{self, Display},
+    process::Command,
     ptr,
     sync::{
         OnceLock,
@@ -831,4 +833,51 @@ fn a_text_without_memory_for_its_copy_is_an_error_and_the_result_is_freed() {
     .unwrap();
     assert_eq!(MADE.load(Ordering::Relaxed), 2000);
     assert_eq!(FREED.load(Ordering::Relaxed), 2000);
+}
+
+/// Why a native module has no function such as `Vec::with_capacity`: a library cannot turn a lack of memory into an error after the
+/// fact. Where it asks first, as the source of `module-bindgen` does before a container grows, the script gets an error.
+#[test]
+fn a_library_without_memory_ends_the_process_unless_it_asks_first() {
+    /// Set for the process that is to end.
+    const ENDS: &str = "NEOC_TEST_ENDS_THE_PROCESS";
+    static LIBRARIES: OnceLock<Libraries> = OnceLock::new();
+    let libraries = *LIBRARIES.get_or_init(|| {
+        neoc_module::Module::new()
+            .function("with_capacity", |count: u64| {
+                Vec::<u8>::with_capacity(count as usize).capacity() as u64
+            })
+            // What the functions that ask for a container do.
+            .function("asked_first", |count: u64| {
+                if !neoc_module::has_room(count as usize) {
+                    neoc_module::raise_no_memory();
+                }
+                Vec::<u8>::with_capacity(count as usize).capacity() as u64
+            })
+            .into_libraries()
+    });
+    if env::var_os(ENDS).is_some() {
+        let ended = run(libraries, "native.with_capacity(1e15)");
+        unreachable!("{ended:?}");
+    }
+    run(
+        libraries,
+        r#"
+        local ok, problem = pcall(native.asked_first, 1e15)
+        assert(not ok and problem == "asked_first: not enough memory", problem)
+        "#,
+    )
+    .unwrap();
+
+    let name =
+        "native::tests::items::a_library_without_memory_ends_the_process_unless_it_asks_first";
+    let mut tests = Command::new(env::current_exe().unwrap());
+    tests.args([name, "--exact", "--nocapture"]).env(ENDS, "1");
+    let output = tests.output().unwrap();
+    let printed = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{printed}");
+    assert!(
+        printed.contains("memory allocation of 1000000000000000 bytes failed"),
+        "{printed}"
+    );
 }
