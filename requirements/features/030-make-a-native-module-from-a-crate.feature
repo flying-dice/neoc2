@@ -15,8 +15,8 @@ Feature: Make a native module from a crate
 
   A native module cannot combine every signature of a function with several results, or a 64-bit integer that can be missing, with
   the others of that name. It then has the signatures without these, and the report names the rest. It cannot combine several
-  signatures with objects. It keeps one of them if only one is left without these, or else if only one is left without those that
-  give an object that can be missing. Otherwise it has none.
+  signatures if one has an object. It then leaves out those with such results, and if that is not enough, those that give an
+  object that can be missing. It keeps what is left if that is one signature, or several without objects. Otherwise it has none.
 
   A native module converts no number to a text, and no text to a number, where Rust's caller could pass either. A function can
   demand only an order of a type, which texts and whole numbers have, and scripts only get the signature for texts. `max(10, 9)`
@@ -342,7 +342,7 @@ Feature: Make a native module from a crate
     And `out/native.md` has the line "  - not `(&Basket, &str) -> (u32, u32)`: a native module cannot have several results beside the other signatures of this function"
     And the package builds with `out/native.rs` as its library
 
-  Scenario: A new kind of result does not take a signature that gives an object that can be missing
+  Scenario: A new kind of result does not take a signature beside one with an object
     Given a Rust crate `shop` containing:
       """
       pub struct Stamp;
@@ -354,6 +354,10 @@ Feature: Make a native module from a crate
       impl Seek for f64 { type Found = Option<u64>; fn seek(self) -> Option<u64> { Some(1) } }
       impl Seek for &str { type Found = Option<Stamp>; fn seek(self) -> Option<Stamp> { Some(Stamp) } }
       pub fn seek<T: Seek>(value: T) -> T::Found { value.seek() }
+      pub trait Render { type Style: ?Sized; type Output; fn render(self, style: &Self::Style) -> Self::Output; }
+      impl Render for f64 { type Style = str; type Output = u32; fn render(self, _: &str) -> u32 { 1 } }
+      impl Render for &str { type Style = Stamp; type Output = (u32, u32); fn render(self, _: &Stamp) -> (u32, u32) { (1, 2) } }
+      pub fn render<T: Render, U: ToString>(value: T, style: &T::Style, label: U) -> T::Output { value.render(style) }
       """
     And a package that uses `shop`, `luau-vm` and `neoc-module`
     And the package has a folder `out`
@@ -361,6 +365,7 @@ Feature: Make a native module from a crate
     Then `out/native.md` has the line "- function `shop::find`: offered as `(f64) -> Option<Stamp>`"
     And `out/native.md` has the line "  - not `(&str) -> (u32, u32)`: a native module cannot have several results beside the other signatures of this function"
     And `out/native.md` has the line "- function `shop::seek`: offered as `(&str) -> Option<Stamp>`"
+    And `out/native.md` has the line "- function `shop::render`: offered as `(f64, &str, f64) -> u32` or `(f64, &str, &str) -> u32`"
     And `out/native.md` has the line "  - not `(f64) -> Option<u64>`: a native module cannot have a 64-bit integer in an `Option` beside the other signatures of this function"
     And the package builds with `out/native.rs` as its library
 

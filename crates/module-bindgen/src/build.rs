@@ -58,7 +58,8 @@ pub fn native_bindings(bindings: &[Binding]) -> Vec<Binding> {
 /// [several results, or an optional 64-bit integer](against_newer), so that these take no signature from a function. Where it
 /// refuses that too, no signature of the function can be in the native module.
 ///
-/// `neoc-module` has no `Either` with objects, so of several such signatures a function [keeps at most one](refuse_beside_objects).
+/// `neoc-module` has no `Either` with objects, so where a signature has one, the function first
+/// [gives up some](refuse_beside_objects).
 pub fn build_native_functions(
     rustc: &Rustc<'_>,
     crates: &str,
@@ -112,21 +113,20 @@ fn bindings_of(item: &mut Item) -> Option<&mut Vec<Binding>> {
     }
 }
 
-/// What rustc is to build for each function with several signatures. Those with objects are already decided here.
+/// What rustc is to build for each function with several signatures. What cannot be beside an object goes here already.
 fn combine_signatures(items: &mut [Item]) -> Vec<(Combined, Attempt)> {
     let mut all = Vec::new();
     for (place, item) in items.iter_mut().enumerate() {
         let Some(bindings) = bindings_of(item) else {
             continue;
         };
-        let native = native_bindings(bindings);
+        let mut native = native_bindings(bindings);
+        if native.len() > 1 && native.iter().any(has_object) {
+            native = refuse_beside_objects(bindings, &native);
+        }
         let [_, _, ..] = &native[..] else {
             continue;
         };
-        if native.iter().any(has_object) {
-            refuse_beside_objects(bindings, &native);
-            continue;
-        }
         let older = left_without(&native, against_newer);
         let can_leave_out = !older.is_empty() && older.len() < native.len();
         let attempt = Ok(Alternatives {
@@ -160,23 +160,25 @@ fn together(of: &[Binding]) -> Binding {
     }
 }
 
-/// For several signatures of which one has an object. rustc would say less clearly that they cannot be together. The newer ones go
-/// first, so that they never take the only other one, also if that gives an object that can be missing. If several are left, those
-/// that give one go too.
-fn refuse_beside_objects(bindings: &mut [Binding], native: &[Binding]) {
-    let against_optional =
-        |one: &Binding| against_newer(one).or_else(|| against_optional_object(one));
-    if left_without(native, against_newer).len() == 1 {
-        refuse_native(bindings, against_newer);
-        return;
-    }
-    if left_without(native, against_optional).len() == 1 {
-        refuse_native(bindings, against_optional);
-        return;
+/// For several signatures of which one has an object. rustc would say less clearly that they cannot be together. Gives those that are
+/// left, which are one, or several without objects.
+///
+/// The newer ones go first, and what is left is then judged as if they had never been there, so that they take no other signature.
+/// Those that give an object that can be missing only go if that is not enough.
+fn refuse_beside_objects(bindings: &mut [Binding], native: &[Binding]) -> Vec<Binding> {
+    let against_optional: fn(&_) -> _ =
+        |one| against_newer(one).or_else(|| against_optional_object(one));
+    for against in [against_newer, against_optional] {
+        let left = left_without(native, against);
+        if left.len() == 1 || (!left.is_empty() && !left.iter().any(has_object)) {
+            refuse_native(bindings, against);
+            return left;
+        }
     }
     let reason = "a native module cannot have several signatures with objects";
     let against = NotNative::needing(Needs::Objects, reason);
     refuse_native(bindings, |_| Some(against.clone()));
+    Vec::new()
 }
 
 fn has_object(binding: &Binding) -> bool {
