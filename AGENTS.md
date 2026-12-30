@@ -32,6 +32,7 @@ A full build can occupy more than 6 GB.
 | Binding generator reports | `cargo test -p module-bindgen --test reports` |
 | Generated bindings | `cargo test -p module-bindgen --test committed` |
 | Installation of a generated native package | `cargo test -p neoc-install --test generated_package` |
+| One neutral host with each set of packages | `cargo test -p neoc-install --test composition` |
 | Scenario name filter | `cargo test -p CRATE --test features -- --name 'PART OF THE NAME'` |
 
 The `features` target exists in `app-databases`, `module-bindgen`, `neoc-cli`, `neoc-install`, `neocloud` and `sqlx-module`.

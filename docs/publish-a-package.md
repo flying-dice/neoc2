@@ -350,6 +350,19 @@ The Luau files of the package then have `native.spawn` and `native.wait`. The li
 - A `neoc` that does not know a function refuses the whole module: "'spawn' needs a newer version of neoc".
 - `neoc` has all of them. Another program that runs scripts with `luau-vm` chooses what it offers, and refuses the whole module if one is missing: "'type_of_module' is not offered by this program".
 
+### Act on the program
+
+A library runs inside the program of the script, so it can do some things that the program does not offer. [This example](../crates/neoc-module/examples/bell.rs) and [its Luau file](../crates/neoc-module/examples/bell.luau) do them:
+
+- **Write behind what `print` has printed.** `print` queues its text in the C library. Call `fflush` with a null pointer first, then write to Rust's stdout and flush it.
+- **End the program.** Call `fflush` in the same way, then `_exit` with the status. No VM is closed, and nothing that waits goes on.
+- **Get the script's arguments.** A library only sees those of the whole program. [`script_arguments`](#use-functions-of-neoc) gives the script's. For a program that does not offer it, let the script pass its own, such as with `bell.open(...)`.
+
+This has limits:
+
+- It works only if the library and the program share the C library.
+- A library cannot see what another installed library still has queued. That text is lost or comes late.
+
 ### Say what the types are
 
 At the top of the repository, next to `Cargo.toml`, goes `native.luau`, which says what its functions take and return, also [to an editor](use-an-editor.md). Nothing checks yet that this is true:

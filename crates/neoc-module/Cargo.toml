@@ -57,6 +57,16 @@ crate-type = ["cdylib"]
 name = "satchel"
 crate-type = ["cdylib"]
 
+# What a package can do about the program that runs it.
+[[example]]
+name = "bell"
+crate-type = ["cdylib"]
+
+# As a library that was built before there was a second interface.
+[[example]]
+name = "old_pears"
+crate-type = ["cdylib"]
+
 [features]
 # For `block_on`, which what `module-bindgen --native` writes uses for each `async fn`.
 async = ["dep:tokio"]
