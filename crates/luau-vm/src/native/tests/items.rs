@@ -319,7 +319,7 @@ fn results() -> &'static [interface::Data] {
         ] {
             results.push(number_data(wrong, 0));
         }
-        keep_all(results).as_ptr().addr()
+        keep_all(results).as_ptr().expose_provenance()
     });
     // SAFETY: as many as were made, which are kept and never change.
     unsafe {
@@ -341,7 +341,6 @@ unsafe extern "C" fn gives<const KIND: u32>(arguments: *const Payload, result: *
 
 #[test]
 fn what_an_item_of_a_library_points_to_is_checked() {
-    results().as_ptr().expose_provenance();
     let script = |nothing_is_nil: bool| {
         let count = results().len();
         format!(

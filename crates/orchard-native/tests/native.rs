@@ -607,7 +607,7 @@ fn the_library_has_the_functions_that_native_luau_declares() {
         {
             Some(values) => {
                 let without = values.replacen("?,", ",", 1);
-                without != values && says_several(&without, entry.kind)
+                without != values && says_several(&without, entry)
             }
             None => declared
                 .strip_suffix('?')

@@ -467,7 +467,9 @@ that there are two global allocators.
 Scripts hold values of the crate's types as [objects](#objects), if the crate has a public name for the type. A type parameter without a default is
 what the script chooses, as in [a container](#containers): a map of the crate, or one of Rust that the crate passes on with `pub use`, takes booleans,
 numbers, texts, `u64` and `i64`. A function cannot take an `Option` of such a value, or one that can be anything, as Rust's `drop` does. Before a
-call that makes a container grow, the module asks for memory, and a script gets the error `not enough memory` if there is none.
+call that makes one of Rust's own containers grow, the module asks for the memory, and a script gets the error `not enough memory` if there is none.
+It cannot know how much a container of the crate itself needs, and only asks for a few kilobytes. So let its methods call `try_reserve` before they grow, and
+return the error: without memory, Rust ends the program.
 
 The methods of an object are the functions in the table of its type that take such a value first, so `shop.Basket.count(basket)` and
 `basket:count()` are the same. A function can return an `Option` of one, which `native.luau` types as `Basket?`.
