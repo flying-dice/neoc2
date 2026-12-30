@@ -548,8 +548,45 @@ impl fmt::Display for Claimed {
 
 impl Error for Claimed {}
 
-/// Takes any value of a script, which a native module cannot.
+/// Takes any value of a script, and drops it.
 pub fn weed<T>(_: T) {}
+
+/// Takes any value of a script too, and never drops it.
+pub fn preserve<T>(value: T) {
+    std::mem::forget(value);
+}
+
+/// Any value beside another argument. Gives the depth below the one that it was buried at.
+pub fn bury<T>(value: T, depth: u32) -> u32 {
+    drop(value);
+    depth.saturating_add(1)
+}
+
+thread_local! {
+    /// How many stones this thread has dropped.
+    static STONES_DROPPED: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Counts when it is dropped, so that a script sees whether a function that takes any value has dropped or leaked it.
+#[derive(Default)]
+pub struct Stone;
+
+impl Stone {
+    pub fn new() -> Self {
+        Self
+    }
+
+    /// How many stones this thread has dropped.
+    pub fn dropped() -> u32 {
+        STONES_DROPPED.get()
+    }
+}
+
+impl Drop for Stone {
+    fn drop(&mut self) {
+        STONES_DROPPED.set(STONES_DROPPED.get().saturating_add(1));
+    }
+}
 
 mod soil {
     pub struct Worm;

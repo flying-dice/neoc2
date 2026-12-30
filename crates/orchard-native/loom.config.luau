@@ -11,6 +11,7 @@ return {
 			"x86_64-unknown-linux-gnu",
 		},
 		needs = {
+			"anything",
 			"can_ask",
 			"items",
 			"listed_results",

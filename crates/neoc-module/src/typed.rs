@@ -13,7 +13,7 @@ use std::{
 use crate::{
     data::{Data, KeptData, text_as_data, too_deep},
     interface::{self, List, MAX_PARAMETERS, NamedData, Payload, Returned, Text, kind},
-    module::has_object,
+    module::{has_anything, has_object},
     object::TypeOf,
 };
 
@@ -32,7 +32,8 @@ pub trait ErrorCode: Display {
             but `Data` and the 64-bit integers. An object is \
             a `&T` to read it, a `&mut T` to change it, or a `neoc_module::Object<T>` to take it, with a `T` that implements \
             `neoc_module::ScriptObject`. A value of a type that the script chooses is a `neoc_module::Item`, or a `neoc_module::Key` \
-            to compare it",
+            to compare it. A value of any kind, which the function only takes, is a `neoc_module::Anything`, not on another thread or \
+            in an `Either`",
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, whole numbers of \
             up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of one of these but `()`, a tuple of \
             2 to 8 of all these, or an `Option` of such a tuple, a `neoc_module::Object<T>` of a `neoc_module::ScriptObject` or an \
@@ -378,9 +379,9 @@ macro_rules! function {
             const TYPES: &'static [Option<TypeOf>] = {
                 // Here, as this is evaluated for every function that scripts get.
                 assert!(
-                    !($($Argument::KIND == kind::OBJECT_TO_TAKE)||*) || !($($Argument::CAN_BE_REFUSED)||*),
-                    "a function that takes an `Object` cannot have an `Option`, but of a 64-bit integer, a `Vec` of texts or an \
-                     `Exact`: `neoc` has given the object away when the library checks these, so a wrong value would destroy it"
+                    !($(is_taken($Argument::KIND))||*) || !($($Argument::CAN_BE_REFUSED)||*),
+                    "a function that takes an `Object` or an `Anything` cannot have an `Option`, but of a 64-bit integer, a `Vec` of \
+                     texts or an `Exact`: `neoc` has given the object away when the library checks these, so a wrong value would destroy it"
                 );
                 &[$($Argument::TYPE),*]
             };
@@ -397,7 +398,7 @@ macro_rules! function {
                 // SAFETY: as above.
                 unsafe {
                     // First what it takes for itself, which is the library's by now: so it is dropped if there is no memory for another argument.
-                    $(let $Argument = if $Argument::KIND == kind::OBJECT_TO_TAKE {
+                    $(let $Argument = if is_taken($Argument::KIND) {
                         Some(argument!($Argument, kinds[$index], arguments, $index))
                     } else {
                         None
@@ -440,6 +441,11 @@ macro_rules! function {
             }
         }
     };
+}
+
+/// Whether an argument of this kind takes an object for the function.
+const fn is_taken(kind: u32) -> bool {
+    matches!(kind, kind::OBJECT_TO_TAKE | kind::ANYTHING)
 }
 
 /// # Safety
@@ -642,6 +648,10 @@ where
             !has_object(A::TYPES, A::RESULT_TYPE, A::RESULT_LISTED_TYPES)
                 && !has_object(B::TYPES, B::RESULT_TYPE, B::RESULT_LISTED_TYPES),
             "the functions of an `Either` cannot have objects"
+        );
+        assert!(
+            !has_anything(A::PARAMETERS) && !has_anything(B::PARAMETERS),
+            "the functions of an `Either` cannot have an `Anything`"
         );
         const { &[None; MAX_PARAMETERS] }
             .split_at(Self::PARAMETERS.len())

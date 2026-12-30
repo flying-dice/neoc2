@@ -375,6 +375,52 @@ local calls = {
             harvest:add(4)
         end
     end,
+    -- Any value of a script, which a function only takes.
+    function(m) return m.weed(1), m.weed("\xff"), m.weed(true), m.weed(nil), m.weed({}), m.weed(print), m.weed(m.most_seeds()) end,
+    function(m) return m.preserve({ "pear" }), m.bury("pear", 1), m.bury(nil, 4294967295) end,
+    function(m) return m.weed() end,
+    function(m) return m.preserve() end,
+    function(m) return m.bury() end,
+    -- An object is gone then, and is dropped, unless the function never drops it.
+    function(m)
+        local before = m.Stone.dropped()
+        local stone = m.Stone.new()
+        m.weed(stone)
+        local dropped = m.Stone.dropped() - before
+        local _, again = pcall(m.weed, stone)
+        return dropped, string.gsub(again, "^.-:%d+: ", "")
+    end,
+    function(m)
+        local before = m.Stone.dropped()
+        local stone = m.Stone.new()
+        m.preserve(stone)
+        local dropped = m.Stone.dropped() - before
+        local _, again = pcall(m.bury, stone, 1)
+        return dropped, string.gsub(again, "^.-:%d+: ", "")
+    end,
+    function(m)
+        local before = m.Stone.dropped()
+        local depth = m.bury(m.Stone.new(), 2)
+        return depth, m.Stone.dropped() - before
+    end,
+    -- A wrong argument beside it leaves the object to the script.
+    function(m)
+        local before = m.Stone.dropped()
+        local stone = m.Stone.new()
+        local refused = pcall(m.bury, stone, -1)
+        local kept = m.Stone.dropped() - before
+        m.weed(stone)
+        return refused, kept, m.Stone.dropped() - before
+    end,
+    -- It ends a loop over the object, as a function that takes it does.
+    function(m)
+        local basket = m.Basket.new()
+        basket:put("pear")
+        basket:put("fig")
+        for _ in basket do
+            m.weed(basket)
+        end
+    end,
 }
 
 local function show(value)
@@ -574,6 +620,21 @@ for _, call in { { native.Basket.count, ours }, { bound.Basket.count, theirs } }
     assert(not ok and string.find(error, refused, 1, true), error)
 end
 
+-- A function that takes any value takes an object of the other module too, and its own library frees it.
+for _, case in { { native.weed, bound, 1 }, { bound.weed, native, 1 }, { native.preserve, bound, 0 }, { bound.preserve, native, 0 } } do
+    local take, of, expected = case[1], case[2], case[3]
+    local before_bound, before_native = bound.Stone.dropped(), native.Stone.dropped()
+    local stone = of.Stone.new()
+    take(stone)
+    local of_bound, of_native = bound.Stone.dropped() - before_bound, native.Stone.dropped() - before_native
+    local own, other = of_bound, of_native
+    if of == native then
+        own, other = of_native, of_bound
+    end
+    assert(own == expected and other == 0, `{own} and {other} stones were dropped`)
+    assert(not pcall(take, stone))
+end
+
 -- An object of the library has its methods only.
 assert(ours.new ~= nil and theirs.new == nil)
 
@@ -680,7 +741,7 @@ said(29, "string u64")
 said(30, "'insert' ended this loop, because it can change the Pantry")
 
 -- What a native module cannot carry is not there, and the bindings have it.
-for _, name in { "gather", "pruned", "worm", "weed" } do
+for _, name in { "gather", "pruned", "worm" } do
     assert(bound[name] ~= nil, name)
     assert(native[name] == nil, name)
 end

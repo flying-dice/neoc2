@@ -2,7 +2,8 @@
 //! [objects](crate::Object) of this program, so that `neoc` checks each use and frees each value once. The library cannot see the handle.
 
 use std::{
-    any::TypeId,
+    alloc::{Layout, dealloc},
+    any::{Any, TypeId},
     borrow::Cow,
     cell::{Cell, Ref, RefCell, RefMut},
     ffi::{c_int, c_void},
@@ -26,7 +27,7 @@ use crate::{
     object::{self, Content, Slot, Taker, about_taken, about_used, end_loops_of},
     state::{self, State, c_function},
     tags,
-    typed::catch_or_raise,
+    typed::{catch_or_raise, drop_quietly},
 };
 
 /// What [`State::data`](State) has for a function of a library with objects, after the function: the library.
@@ -43,6 +44,12 @@ pub(super) fn is_object_argument(kind: u32) -> bool {
 /// The kinds that a result with an object can have.
 pub(super) fn is_object_result(kind: u32) -> bool {
     matches!(kind, kind::OBJECT | kind::OPTIONAL_OBJECT)
+}
+
+/// The kinds of parameters that the call keeps something for. An `ANYTHING` can be an object, but names no type, so it is not among
+/// [those with one](is_object_argument).
+pub(super) fn is_held(kind: u32) -> bool {
+    is_object_argument(kind) || kind == kind::ANYTHING
 }
 
 /// Whether a value of this kind names a type.
@@ -435,6 +442,49 @@ enum Use<'call> {
         _borrow: RefMut<'call, Content<NativeValue>>,
     },
     Take(RefMut<'call, Content<NativeValue>>),
+    /// An object of any sort that an `ANYTHING` is about to take, with what the library writes into. That has its own place, because
+    /// this moves once it is read.
+    TakeAnything {
+        taker: Box<dyn Taker + 'call>,
+        is_dropped: Rc<Cell<u32>>,
+    },
+    /// It was taken.
+    Anything {
+        _value: Taken,
+    },
+}
+
+/// A value that an `ANYTHING` has taken. Dropping this, once the function has returned, frees it if the library has dropped it, and
+/// leaks it otherwise, as `std::mem::forget` in the library means it.
+struct Taken {
+    /// Always `Some` until this is dropped.
+    value: Option<Box<dyn Any>>,
+    is_dropped: Rc<Cell<u32>>,
+}
+
+impl Drop for Taken {
+    fn drop(&mut self) {
+        let Some(value) = self.value.take() else {
+            return;
+        };
+        if self.is_dropped.get() == 1 {
+            // A panic of the value cannot reach the script any more.
+            drop_quietly(value);
+        } else {
+            forget_boxed(value);
+        }
+    }
+}
+
+/// As `std::mem::forget` of the value itself: the box that `take_boxed` has put around it is freed, and only what the value owns is
+/// leaked.
+fn forget_boxed(value: Box<dyn Any>) {
+    let layout = Layout::for_value(&*value);
+    let value = Box::into_raw(value).cast::<u8>();
+    if layout.size() != 0 {
+        // SAFETY: a `Box` has this memory from the global allocator with this layout. Nothing uses the value in it any more.
+        unsafe { dealloc(value, layout) };
+    }
 }
 
 #[derive(Default)]
@@ -454,6 +504,9 @@ impl<'call> Objects<'call> for Held<'call> {
         value: Value,
         types: &'static [ObjectType],
     ) -> Payload {
+        if value.kind == kind::ANYTHING {
+            return self.read_anything(state, argument);
+        }
         let of = &types[value.object as usize];
         let object = object_of_type(state, argument, of);
         let refuse_used = || state.refuse(argument, about_used(|| type_name(of)));
@@ -495,12 +548,51 @@ impl<'call> Objects<'call> for Held<'call> {
             .each_ref()
             .map(|used| matches!(used, Some(Use::Take(_))).then(|| state.copy_of_function_name()));
         for (used, name) in self.uses.iter_mut().zip(names) {
-            let (Some(Use::Take(content)), Some(name)) = (used, name) else {
-                continue;
-            };
-            if let Content::Here(value) = mem::replace(&mut **content, Content::TakenBy(name)) {
-                value.give_away();
+            match (used.take(), name) {
+                (Some(Use::Take(mut content)), Some(name)) => {
+                    if let Content::Here(value) =
+                        mem::replace(&mut *content, Content::TakenBy(name))
+                    {
+                        value.give_away();
+                    }
+                    *used = Some(Use::Take(content));
+                }
+                // It has its copy of the name already.
+                (
+                    Some(Use::TakeAnything {
+                        mut taker,
+                        is_dropped,
+                    }),
+                    _,
+                ) => {
+                    let _value = Taken {
+                        value: Some(taker.take_boxed()),
+                        is_dropped,
+                    };
+                    *used = Some(Use::Anything { _value });
+                }
+                (other, _) => *used = other,
             }
         }
+    }
+}
+
+impl<'call> Held<'call> {
+    /// Null if the argument is no object. Raises an error in the script if it is missing, or an object that is gone or in use.
+    fn read_anything(&mut self, state: &State<'call>, argument: c_int) -> Payload {
+        state.check_any(argument);
+        let Some(taker) = object::hold_any(state, argument) else {
+            return Payload {
+                is_dropped: ptr::null_mut(),
+            };
+        };
+        self.takes_any = true;
+        let is_dropped = Rc::new(Cell::new(0));
+        let payload = Payload {
+            is_dropped: is_dropped.as_ptr(),
+        };
+        // Arguments count from 1.
+        self.uses[argument as usize - 1] = Some(Use::TakeAnything { taker, is_dropped });
+        payload
     }
 }

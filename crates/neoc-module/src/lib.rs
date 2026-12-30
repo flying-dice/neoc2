@@ -41,7 +41,7 @@ pub use coded::Coded;
 pub use data::Data;
 #[doc(hidden)]
 pub use data::{KeptData, too_deep};
-pub use item::{Item, Key};
+pub use item::{Anything, Item, Key};
 #[doc(hidden)]
 pub use item::{Scalar, Whole, whole};
 #[doc(hidden)]

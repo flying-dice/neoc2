@@ -9,6 +9,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Offer::new(c"back", ::orchard::back),
         ::luau_vm::Offer::new_async(c"blossom", ::orchard::blossom),
         ::luau_vm::Offer::new(c"bruise", ::orchard::bruise),
+        ::luau_vm::Offer::new(c"bury", |a0: ::luau_vm::Anything, a1: u32| -> u32 { ::orchard::bury(a0, a1) }),
         ::luau_vm::Offer::new_async(c"compost", ::orchard::compost),
         ::luau_vm::Offer::new_async(c"count_later", async |a0: &str| ::std::result::Result::map_err(::orchard::count_later(a0).await, |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error"))),
         ::luau_vm::Offer::new(c"count_trees", |a0: &str| ::std::result::Result::map_err(::orchard::count_trees(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error"))),
@@ -60,6 +61,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
         ::luau_vm::Offer::new(c"pick", |a0: &str| ::std::option::Option::map(::orchard::pick(a0), ::luau_vm::Object::<::orchard::Basket>::new)),
         ::luau_vm::Offer::new_async(c"pitted", async |a0: &str| ::luau_vm::copied(::orchard::pitted(a0).await)),
         ::luau_vm::Offer::new(c"plant", ::luau_vm::Either(|a0: f64| ::std::result::Result::map_err(::orchard::plant(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error")), |a0: &str| ::std::result::Result::map_err(::orchard::plant(a0), |mut error| ::luau_vm::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error")))),
+        ::luau_vm::Offer::new(c"preserve", |a0: ::luau_vm::Anything| -> () { ::orchard::preserve(a0) }),
         ::luau_vm::Offer::new(c"priced", ::luau_vm::Either(|a0: f64, a1: ::std::option::Option<&str>| -> ::std::string::String { ::orchard::priced(a0, a1) }, |a0: &str, a1: ::std::option::Option<&str>| -> ::std::string::String { ::orchard::priced(a0, a1) })),
         ::luau_vm::Offer::new(c"prune", ::orchard::prune),
         ::luau_vm::Offer::new_async(c"pruned", ::orchard::pruned),
@@ -218,6 +220,18 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 ::luau_vm::Offer::new(c"size", |a0: &::orchard::Stock<::luau_vm::Item>| -> usize { ::orchard::Stock::size(a0) }),
             ],
             methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::orchard::Stock<::luau_vm::Item>>()),
+            modules: || ::std::vec![
+            ],
+            refused: || ::std::vec![
+            ],
+        },
+        ::luau_vm::Module {
+            name: c"Stone",
+            functions: || ::std::vec![
+                ::luau_vm::Offer::new(c"dropped", ::orchard::Stone::dropped),
+                ::luau_vm::Offer::new(c"new", || ::luau_vm::Object::<::orchard::Stone>::new(::orchard::Stone::new())),
+            ],
+            methods_of: ::std::option::Option::Some(::luau_vm::ObjectType::of::<::orchard::Stone>()),
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![

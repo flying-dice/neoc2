@@ -397,6 +397,17 @@ A library for Linux works with the C library it was built with, and with newer o
 `neoc install` takes the library for the exact name of the system that it was built for, so one for `-gnu` and one for `-musl` are apart, and
 a package with only one of them is refused on the other.
 
+#### Any value
+
+For a function that does nothing with a value but take it, as Rust's `drop` and `std::mem::forget` do, take a
+[`neoc_module::Anything`](../crates/neoc-module/src/item.rs). A script can pass any value, also `nil`, a table or a function, and the library
+gets nothing of it.
+
+- An [object](#objects) is gone for the script, whether it is one of this library, of another one or of `neoc`. `neoc` frees it once your function has returned, if the `Anything` was dropped.
+  If you forget the `Anything`, the object is never freed. A panic in the destructor of an object does not reach the script.
+- It runs on the thread of the script, so not with `function_on_thread`, and it cannot be in an `Either`.
+- As a function that takes an `Object<T>`, it cannot also have an argument that the library checks, such as an `Option<u32>` or a list of texts.
+
 #### Say what the library needs
 
 A library that uses more than the first native modules could needs a `neoc` that knows it. Name that in `loom.config.luau`, so that nobody installs a package that does not work for them:
@@ -419,6 +430,7 @@ native = {
 | `objects_in_results` | a function that returns an [object](#objects), or an `Option` of one, as one of 2 to 8 values. Name `objects` too, and `listed_results` for 4 or more |
 | `several_in_loops` | a type whose [loop](#loops) gives a tuple for each entry. Name `loops` and `several_results` too |
 | `items` | a [`neoc_module::Item` or `Key`](#containers) as an argument, a result or an entry |
+| `anything` | a [`neoc_module::Anything`](#any-value) as an argument |
 | `can_ask` | a function that [asks whether anybody waits](#stop-when-nobody-waits), also each `async fn` of a generated module |
 | `spawn`, `wait`, `create_vm` and so on | this [function of neoc](#use-functions-of-neoc), by the name that it has in scripts |
 
@@ -469,7 +481,8 @@ that there are two global allocators.
 
 Scripts hold values of the crate's types as [objects](#objects), if the crate has a public name for the type. A type parameter without a default is
 what the script chooses, as in [a container](#containers): a map of the crate, or one of Rust that the crate passes on with `pub use`, takes booleans,
-numbers, texts, `u64` and `i64`. A function cannot take an `Option` of such a value, or one that can be anything, as Rust's `drop` does. Before a
+numbers, texts, `u64` and `i64`. A function cannot take an `Option` of such a value. A function that only takes a value, as Rust's `drop` does, takes
+[any value](#any-value). Before a
 call that makes one of Rust's own containers grow, the module asks for the memory, and a script gets the error `not enough memory` if there is none.
 It cannot know how much a container of the crate itself needs, and only asks for a few kilobytes. So let its methods call `try_reserve` before they grow, and
 return the error: without memory, Rust ends the program.

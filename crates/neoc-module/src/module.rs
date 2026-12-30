@@ -65,6 +65,9 @@ impl Module {
     /// For a value of a type that the script chooses, as in a map, it takes and returns an [`Item`](crate::Item), or takes a [`Key`](crate::Key)
     /// to compare it. It can return an `Option<Item>` too, but cannot take one.
     ///
+    /// For a value of any kind, which it only takes, such as Rust's `drop` does, it takes an [`Anything`](crate::Anything). Then it
+    /// runs on the thread of the script only, and has the limits on its other arguments, as for an `Object<T>` that it takes.
+    ///
     /// It can also take and return [objects](crate::Object), of types that implement [`ScriptObject`](crate::ScriptObject): it reads one as a
     /// `&T`, changes it as a `&mut T`, and takes it as an `Object<T>`. Then it runs on the thread of the script only. A text that it returns can
     /// be borrowed from an object that it reads or changes. It returns an `Option<Object<T>>` for one that need not be there, but cannot take
@@ -166,6 +169,10 @@ impl Module {
                 ),
                 "a function on another thread cannot have objects: they stay on the thread of the script"
             );
+            assert!(
+                !has_anything(<F as Function<'static, Arguments, R>>::PARAMETERS),
+                "a function on another thread cannot have an `Anything`, which can be an object"
+            );
         }
         self.function_with_flags(name, function, flag::ON_THREAD)
     }
@@ -203,6 +210,10 @@ impl Module {
                     <F as FunctionThatCanAsk<'static, Arguments, R>>::RESULT_LISTED_TYPES,
                 ),
                 "a function on another thread cannot have objects: they stay on the thread of the script"
+            );
+            assert!(
+                !has_anything(<F as FunctionThatCanAsk<'static, Arguments, R>>::PARAMETERS),
+                "a function on another thread cannot have an `Anything`, which can be an object"
             );
         }
         self.functions.push(Described::that_can_ask(name, function));
@@ -451,6 +462,18 @@ fn add_types(types: &mut Vec<DescribedType>, functions: &[Described]) {
             types.push((used.describe)());
         }
     }
+}
+
+/// Whether one of them is an `Anything`, which names no type, but can be an object.
+pub(crate) const fn has_anything(parameters: &[u32]) -> bool {
+    let mut place = 0;
+    while place < parameters.len() {
+        if parameters[place] == kind::ANYTHING {
+            return true;
+        }
+        place += 1;
+    }
+    false
 }
 
 pub(crate) const fn has_object(
