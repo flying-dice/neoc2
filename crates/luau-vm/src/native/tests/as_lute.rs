@@ -69,7 +69,7 @@ fn each_is_refused_unless_the_host_offers_it() {
     for offer in OFFERS {
         let name = offer.function.name();
         let others = OFFERS.iter().filter(|it| it.function != offer.function);
-        let others: &'static [_] = Vec::leak(others.copied().collect());
+        let others = super::keep_all(others.copied().collect());
         for library in [Shape::of_neoc(name).v1(), Shape::of_neoc(name).v2(0)] {
             for offers in [&[], NativeOffer::TASKS, others] {
                 let mut vm = vm_without_offers(vec![("native", library)]);
