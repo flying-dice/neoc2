@@ -2,7 +2,7 @@
 // tokens and the spaces between them in `syntax_tokens.h`. The differences below are those of all three files.
 //
 // This is `lute/luau/src/luau.cpp` of https://github.com/luau-lang/lute at version 1.0.0, under the MIT license, see
-// `vendor/lute/LICENSE`. Lute has it for Luau 0.716, and it does not compile with ours. So this copy differs where
+// `LICENSE-LUTE` in this crate. Lute has it for Luau 0.716, and it does not compile with ours. So this copy differs where
 // that is so, and in these points:
 //
 // - What Lute 1.0.0 crashes on is an error, see `refuse`.

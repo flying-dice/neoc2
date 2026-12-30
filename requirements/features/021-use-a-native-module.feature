@@ -258,14 +258,15 @@ Feature: Use a native module
     And stderr contains "main.luau:1: permission denied for module `plums`"
 
   Scenario: Several VMs share a library
-    Given a file `main.luau` containing:
+    Given the folder `nursery` has the example `nursery` as a package
+    And a file `main.luau` containing:
       """
       local pears = require("./pears/native")
-      local others = require("@lute/vm").create("./pears/native")
+      local others = require("./nursery").create_vm("./pears/native")
       pears.visit()
       print(others.visit())
       """
-    When I run `neoc --allow pears main.luau`
+    When I run `neoc --allow pears,nursery main.luau`
     Then stdout is "2"
 
   Rule: A function that takes long does not hold up the script
@@ -278,7 +279,7 @@ Feature: Use a native module
     more. The end of `neoc` ends all of them wherever they are.
 
     A script can call one only where it can wait. That is not in a metamethod such as `__index`, or in a function for `table.sort` or `string.gsub`, where it does not run.
-    If a module calls one while it loads, `require` fails, as for all that waits. As in Lute, the call and the rest of the module still run.
+    If a module calls one while it loads, `require` fails, as for all that waits. The call and the rest of the module still run.
 
     Background:
       Given these functions of the module can take long:
@@ -290,9 +291,10 @@ Feature: Use a native module
         """
 
     Scenario: Others have their turn meanwhile
-      Given a file `main.luau` containing:
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `main.luau` containing:
         """
-        local task = require("@lute/task")
+        local task = require("./nursery")
         local pears = require("./pears/native")
         local is_ripe = false
         task.spawn(function()
@@ -306,19 +308,20 @@ Feature: Use a native module
         end
         print(is_ripe and turns > 5)
         """
-      When I run `neoc --allow pears main.luau`
+      When I run `neoc --allow pears,nursery main.luau`
       Then stdout is "true"
 
     Scenario: Several run at the same time
-      Given a file `main.luau` containing:
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `main.luau` containing:
         """
-        local task = require("@lute/task")
+        local task = require("./nursery")
         local pears = require("./pears/native")
         for _, name in { "Conference", "Williams" } do
           task.spawn(function() print(pears.meet(name)) end)
         end
         """
-      When I run `neoc --allow pears main.luau`
+      When I run `neoc --allow pears,nursery main.luau`
       Then it prints a line containing "Conference"
       And it prints a line containing "Williams"
 
@@ -352,15 +355,16 @@ Feature: Use a native module
       And it exits with status 0
 
     Scenario: The end of neoc ends a function wherever it is
-      Given a file `main.luau` containing:
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `main.luau` containing:
         """
-        local task = require("@lute/task")
+        local task = require("./nursery")
         local pears = require("./pears/native")
         task.spawn(pears.ripen, 60000)
         task.wait(0.05)
         require("@rust/std").process.exit(0)
         """
-      When I run `neoc --allow pears,@rust/std/process main.luau`
+      When I run `neoc --allow pears,@rust/std/process,nursery main.luau`
       Then it exits with status 0
       And it finishes within 5000 ms
 
@@ -786,9 +790,10 @@ Feature: Use a native module
         """
 
     Scenario: One oven bakes one loaf after the other, while others have their turn
-      Given a file `main.luau` containing:
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `main.luau` containing:
         """
-        local task = require("@lute/task")
+        local task = require("./nursery")
         local oven = require("./oven").open()
         task.spawn(function()
           print(oven:bake("pear", 20))
@@ -796,7 +801,7 @@ Feature: Use a native module
         end)
         print("meanwhile")
         """
-      When I run `neoc --allow oven main.luau`
+      When I run `neoc --allow oven,nursery main.luau`
       Then stdout is:
         """
         meanwhile
@@ -850,9 +855,10 @@ Feature: Use a native module
         """
 
     Scenario: To close an oven ends the wait for its operation
-      Given a file `main.luau` containing:
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `main.luau` containing:
         """
-        local task = require("@lute/task")
+        local task = require("./nursery")
         local ovens = require("./oven")
         local native = require("./oven/native")
         local oven = ovens.open()
@@ -868,15 +874,16 @@ Feature: Use a native module
         end
         print(native.closed(), native.baked())
         """
-      When I run `neoc --allow oven main.luau`
+      When I run `neoc --allow oven,nursery main.luau`
       Then it prints a line containing "gone"
       And it prints a line containing "1	0"
       And it exits with status 0
 
     Scenario: The collector closes an oven that the script has forgotten
-      Given a file `main.luau` containing:
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `main.luau` containing:
         """
-        local task = require("@lute/task")
+        local task = require("./nursery")
         local ovens = require("./oven")
         local native = require("./oven/native")
         do ovens.open():bake("pear", 1) end
@@ -888,11 +895,12 @@ Feature: Use a native module
         for _ = 1, 1000 do table.create(1000) end
         print(native.closed())
         """
-      When I run `neoc --allow oven main.luau`
+      When I run `neoc --allow oven,nursery main.luau`
       Then stdout is "1"
 
     Scenario: The end of a VM closes its ovens
-      Given a file `kitchen.luau` containing:
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `kitchen.luau` containing:
         """
         local native = require("./oven/native")
         local oven = native.open()
@@ -901,10 +909,9 @@ Feature: Use a native module
         """
       And a file `main.luau` containing:
         """
-        local task = require("@lute/task")
-        local vm = require("@lute/vm")
+        local task = require("./nursery")
         local native = require("./oven/native")
-        do vm.create("./kitchen").use() end
+        do task.create_vm("./kitchen").use() end
         for _ = 1, 1000 do
           if native.closed() > 0 then break end
           for _ = 1, 1000 do table.create(100) end
@@ -914,14 +921,15 @@ Feature: Use a native module
         local oven = native.open()
         oven:start("plum", 100000, 100000)
         """
-      When I run `neoc --allow oven main.luau`
+      When I run `neoc --allow oven,nursery main.luau`
       Then stdout is "1	0"
       And it finishes within 5000 ms
 
     Scenario: A callback of the script runs in Luau between two loaves
-      Given a file `main.luau` containing:
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `main.luau` containing:
         """
-        local task = require("@lute/task")
+        local task = require("./nursery")
         local oven = require("./oven").open()
         local names = {}
         for place = 1, 20 do names[place] = "pear" end
@@ -936,7 +944,7 @@ Feature: Use a native module
         end)
         oven:bake_all({ "pear" }, 1, function() error("burnt") end)
         """
-      When I run `neoc --allow oven main.luau`
+      When I run `neoc --allow oven,nursery main.luau`
       Then stdout is:
         """
         pear loaf 20
@@ -946,7 +954,8 @@ Feature: Use a native module
       And it exits with status 1
 
     Scenario: Each VM opens its own oven
-      Given a file `kitchen.luau` containing:
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `kitchen.luau` containing:
         """
         local oven = require("./oven").open()
         return {
@@ -956,14 +965,14 @@ Feature: Use a native module
         """
       And a file `main.luau` containing:
         """
-        local kitchen = require("@lute/vm").create("./kitchen")
+        local kitchen = require("./nursery").create_vm("./kitchen")
         local oven = require("./oven").open()
         print(oven:bake("pear", 1))
         print(kitchen.bake("plum"))
         print((pcall(kitchen.take, oven)), (pcall(kitchen.take, oven.native)))
         print(oven:bake("pear", 1))
         """
-      When I run `neoc --allow oven main.luau`
+      When I run `neoc --allow oven,nursery main.luau`
       Then stdout is:
         """
         pear loaf 1
@@ -973,9 +982,10 @@ Feature: Use a native module
         """
 
     Scenario: A closed coroutine does not cancel its operation
-      Given a file `main.luau` containing:
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `main.luau` containing:
         """
-        local task = require("@lute/task")
+        local task = require("./nursery")
         local native = require("./oven/native")
         local oven = require("./oven").open()
         local baking = task.spawn(function()
@@ -990,7 +1000,7 @@ Feature: Use a native module
         print(native.baked())
         oven:close()
         """
-      When I run `neoc --allow oven main.luau`
+      When I run `neoc --allow oven,nursery main.luau`
       Then stdout is "1"
       And it exits with status 0
 
@@ -1027,9 +1037,10 @@ Feature: Use a native module
         """
 
     Scenario: A script opens a hive, gathers and closes it, while others have their turn
-      Given a file `main.luau` containing:
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `main.luau` containing:
         """
-        local task = require("@lute/task")
+        local task = require("./nursery")
         local hives = require("./hive")
         local native = require("./hive/native")
         task.spawn(function()
@@ -1042,7 +1053,7 @@ Feature: Use a native module
         end)
         print("meanwhile")
         """
-      When I run `neoc --allow hive main.luau`
+      When I run `neoc --allow hive,nursery main.luau`
       Then it prints a line containing "meanwhile"
       And it prints a line containing "clover load 1 in hive 1"
       And it prints a line containing "clover load 2 in hive 1"
@@ -1067,9 +1078,10 @@ Feature: Use a native module
         """
 
     Scenario: To close a coroutine cancels the call that it waits for, and the hive goes on
-      Given a file `main.luau` containing:
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `main.luau` containing:
         """
-        local task = require("@lute/task")
+        local task = require("./nursery")
         local hives = require("./hive")
         local native = require("./hive/native")
         local hive = hives.open("clover")
@@ -1082,7 +1094,7 @@ Feature: Use a native module
         print(hive:gather(1))
         print(native.closed(), native.unfinished())
         """
-      When I run `neoc --allow hive main.luau`
+      When I run `neoc --allow hive,nursery main.luau`
       Then stdout is:
         """
         clover load 1 in hive 1
@@ -1092,9 +1104,10 @@ Feature: Use a native module
       And it finishes within 5000 ms
 
     Scenario: Whoever resumes a coroutine early cannot give it or its next call a wrong result
-      Given a file `main.luau` containing:
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `main.luau` containing:
         """
-        local task = require("@lute/task")
+        local task = require("./nursery")
         local hives = require("./hive")
         local hive = hives.open("clover")
         local has_gathered, waited = false, 0
@@ -1110,7 +1123,7 @@ Feature: Use a native module
         while waited == 0 do task.wait(0.001) end
         print(waited >= 0.05)
         """
-      When I run `neoc --allow hive main.luau`
+      When I run `neoc --allow hive,nursery main.luau`
       Then stdout is:
         """
         clover load 1 in hive 1
@@ -1129,7 +1142,8 @@ Feature: Use a native module
       Then stdout is "false	attempt to yield	0	0"
 
     Scenario: Each VM has its own hive 1
-      Given a file `apiary.luau` containing:
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `apiary.luau` containing:
         """
         local hives = require("./hive")
         local hive
@@ -1142,7 +1156,7 @@ Feature: Use a native module
         """
       And a file `main.luau` containing:
         """
-        local apiary = require("@lute/vm").create("./apiary")
+        local apiary = require("./nursery").create_vm("./apiary")
         local hive = require("./hive").open("clover")
         apiary.open()
         print(hive:gather(1))
@@ -1151,7 +1165,7 @@ Feature: Use a native module
         apiary.close()
         print(hive:gather(1))
         """
-      When I run `neoc --allow hive main.luau`
+      When I run `neoc --allow hive,nursery main.luau`
       Then stdout is:
         """
         clover load 1 in hive 1
@@ -1161,7 +1175,8 @@ Feature: Use a native module
         """
 
     Scenario: The end of a VM closes its hive and drops its calls
-      Given a file `apiary.luau` containing:
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `apiary.luau` containing:
         """
         local hives = require("./hive")
         local hive, gathering
@@ -1175,10 +1190,9 @@ Feature: Use a native module
         """
       And a file `main.luau` containing:
         """
-        local task = require("@lute/task")
-        local vm = require("@lute/vm")
+        local task = require("./nursery")
         local native = require("./hive/native")
-        do vm.create("./apiary").use() end
+        do task.create_vm("./apiary").use() end
         for _ = 1, 1000 do
           if native.closed() > 0 then break end
           for _ = 1, 1000 do table.create(100) end
@@ -1188,7 +1202,7 @@ Feature: Use a native module
         local opening = native.open("clover")
         opening:poll()
         """
-      When I run `neoc --allow hive main.luau`
+      When I run `neoc --allow hive,nursery main.luau`
       Then stdout is "1	1"
       And it finishes within 5000 ms
 
@@ -1621,8 +1635,7 @@ Feature: Use a native module
   Rule: A module can get the arguments of the script
 
     `script_arguments` is a function of `neoc`'s own, which a package brings as any other: the script's name as I gave it to `neoc`, and what I
-    wrote behind it, byte for byte. Each call gives a new list, and a VM of `create_vm` gets the same texts. So a package can
-    offer them as Lute's `process.args` does.
+    wrote behind it, byte for byte. Each call gives a new list, and a VM of `create_vm` gets the same texts.
 
     Background:
       Given the folder `satchel` has the example `satchel`, with this function:
@@ -1763,7 +1776,8 @@ Feature: Use a native module
         """
 
     Scenario: What a package has open is closed before the script waits for other VMs
-      Given the folder `sluice` has the example `sluice` as a package, with this in it:
+      Given the folder `nursery` has the example `nursery` as a package
+      And the folder `sluice` has the example `sluice` as a package, with this in it:
         """
         -- as above
         """
@@ -1771,12 +1785,12 @@ Feature: Use a native module
         """
         KEPT = require("./sluice").open()  -- a global is not collected before the end
         KEPT:write("pears")
-        require("@lute/vm").create("./other").start(KEPT:number())
+        require("./nursery").create_vm("./other").start(KEPT:number())
         print("apples")
         """
       And a file `other.luau` containing:
         """
-        local task = require("@lute/task")
+        local task = require("./nursery")
         local sluice = require("./sluice")
         return {
           start = function(number: number)
@@ -1792,9 +1806,10 @@ Feature: Use a native module
         """
 
     Scenario: A package reads what comes in while the script goes on
-      Given a file `main.luau` containing:
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `main.luau` containing:
         """
-        local task = require("@lute/task")
+        local task = require("./nursery")
         local ledger = require("./ledger")
         task.spawn(function()
           while true do
@@ -1808,7 +1823,7 @@ Feature: Use a native module
         end)
         print("meanwhile")
         """
-      When I run `neoc --allow ledger main.luau` with this input:
+      When I run `neoc --allow ledger,nursery main.luau` with this input:
         """
         apples
         pears
@@ -1867,7 +1882,7 @@ Feature: Use a native module
       Examples:
         | folder                                                 | arguments                   | name       | origin                      | how to allow it                       |
         | pears                                                  | --no-native                 | pears      | pears/native.luau           | --allow pears                         |
-        | pears                                                  | --allow @lute/fs,@rust/std  | pears      | pears/native.luau           | --allow pears                         |
+        | pears                                                  | --allow @rust/std/fs,plums  | pears      | pears/native.luau           | --allow pears                         |
         | neoc_packages/github.com/example/pears@v1.2.0/pears    | --allow plums               | pears      | neoc_packages/github.com/example/pears@v1.2.0/pears/native.luau | --allow pears                         |
         | my pears                                               | --allow pears               | my pears   | my pears/native.luau        | rename its folder, or allow everything with -A |
         | -pears                                                 | --allow pears               | -pears     | -pears/native.luau          | --allow=-pears                        |
@@ -1891,16 +1906,16 @@ Feature: Use a native module
       Then stdout is "3"
 
     Scenario: A native module cannot have a name like those of neoc
-      Or else its permission could be taken for one that covers `@lute/fs` too.
+      Or else its permission could be taken for one that covers `@rust/std/fs` too.
 
-      Given the folder `@lute` has the native module
+      Given the folder `@rust` has the native module
       And a file `main.luau` containing:
         """
-        require("./@lute/native")
+        require("./@rust/native")
         """
-      When I run `neoc --allow @lute/fs main.luau`
+      When I run `neoc --allow @rust/std/fs main.luau`
       Then it exits with status 1
-      And stderr contains "main.luau:1: could not load the native module './@lute/native.luau': its folder is called `@lute`, and only neoc's own modules have names with an `@` in front"
+      And stderr contains "main.luau:1: could not load the native module './@rust/native.luau': its folder is called `@rust`, and only neoc's own modules have names with an `@` in front"
 
     Scenario: A folder beside a package is not a version of it
       Given the folder `neoc_packages/github.com/example/pears@v1.2.0/pears` has the native module
@@ -1982,13 +1997,14 @@ Feature: Use a native module
       And stderr contains "there is another native module `pears` already"
 
     Scenario: Another VM cannot bring in a second module by the same name
-      Given the folder `other/pears` has the native module
+      Given the folder `nursery` has the example `nursery` as a package
+      And the folder `other/pears` has the native module
       And a file `main.luau` containing:
         """
         require("./pears/native")
-        require("@lute/vm").create("./other/pears/native")
+        require("./nursery").create_vm("./other/pears/native")
         """
-      When I run `neoc --allow pears main.luau`
+      When I run `neoc --allow pears,nursery main.luau`
       Then it exits with status 1
       And stderr contains "there is another native module `pears` already, from pears/native.luau"
 

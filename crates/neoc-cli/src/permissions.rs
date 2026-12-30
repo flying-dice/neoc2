@@ -14,16 +14,13 @@ use std::{
 };
 
 use luau_vm::{Module, Permissions};
-use lute_library::names::{
-    REACH_NOTHING, is_covered, lute_module_for, name_to_allow, names_that_cover,
-};
 use neoc_disk::{NativeOrigins, StartDirectory};
 use neoc_packages::allow_list;
 
 use crate::{
     answers::{Answers, ToKeep},
     arguments::{Arguments, flag_to_allow, names_in},
-    packages::Packages,
+    packages,
     project::{self, Scope},
     question::{Answer, Question, visible},
     sources::Sources,
@@ -32,6 +29,20 @@ use crate::{
 
 /// The same names as for `--allow`. A program that a script starts gets it too, unlike the flag.
 const VARIABLE: &str = "NEOC_ALLOW";
+
+/// The modules that reach nothing outside of the script, and so need no permission. To add one, look at what each of its
+/// functions calls, and at the methods of the values that it returns: a script can call those without this module. A test
+/// shows the functions that a new Rust adds.
+const REACH_NOTHING: [&str; 8] = [
+    "@rust/std/any",
+    "@rust/std/cmp",
+    "@rust/std/convert",
+    "@rust/std/hint",
+    "@rust/std/mem",
+    "@rust/std/primitive",
+    "@rust/std/str",
+    "@rust/std/string",
+];
 
 /// What the scripts of one VM may load.
 pub struct Grants {
@@ -44,7 +55,7 @@ pub struct Grants {
     refused: RefCell<BTreeSet<String>>,
 }
 
-/// What is the same in the VM of the script and in those from `vm.create`.
+/// What is the same in the VM of the script and in those that it creates.
 #[derive(Clone)]
 pub struct SharedGrants(Arc<Shared>);
 
@@ -52,7 +63,7 @@ struct Shared {
     everything: bool,
     allowed: Mutex<Allowed>,
     native_origins: NativeOrigins,
-    /// Whether a script has used `vm.create`, also if all other VMs have ended.
+    /// Whether a script has created another VM, also if all other VMs have ended.
     has_created_vm: AtomicBool,
     /// What the project lists under `allow`, which counts only once it is accepted.
     listed: BTreeSet<String>,
@@ -163,16 +174,15 @@ pub fn allowed_in_environment() -> Vec<String> {
 }
 
 impl Grants {
-    /// `in_environment` is from [`allowed_in_environment`]. Fails for a name with an `@` that no module of these packages has, and for one that no native module can have. `script` is the absolute
+    /// `in_environment` is from [`allowed_in_environment`]. Fails for a name with an `@` that no linked module has, and for one that no native module can have. `script` is the absolute
     /// path of the script, if the system says it.
     pub fn new(
         arguments: &Arguments,
         in_environment: Vec<String>,
-        packages: Packages,
         directory: &StartDirectory,
         script: Option<&Path>,
     ) -> Result<Self, String> {
-        let known = LazyCell::new(|| builtin_names(packages));
+        let known = LazyCell::new(builtin_names);
         // The names of the modules are only made for a name with an `@`.
         let check = |name: &String| match name.strip_prefix('@') {
             Some(_) => check_builtin_name(name, &known),
@@ -196,7 +206,7 @@ impl Grants {
         let list_file = scope.as_ref().and_then(Scope::list_file);
         let listed = list_file
             .as_deref()
-            .map_or_else(BTreeSet::new, |file| read_list(directory, file, packages));
+            .map_or_else(BTreeSet::new, |file| read_list(directory, file));
         let answers = scope.and_then(|scope| {
             let answers = Answers::of(&scope)?;
             Some((scope, answers))
@@ -230,8 +240,8 @@ impl Grants {
 }
 
 /// What the project asks for. What neoc cannot use of it is a warning, and allows nothing.
-fn read_list(directory: &StartDirectory, file: &Path, packages: Packages) -> BTreeSet<String> {
-    let known = LazyCell::new(|| builtin_names(packages));
+fn read_list(directory: &StartDirectory, file: &Path) -> BTreeSet<String> {
+    let known = LazyCell::new(builtin_names);
     let shown = visible(&file.to_string_lossy());
     let text = directory.read(file).map_err(|error| error.to_string());
     let names = text.and_then(|text| {
@@ -278,13 +288,22 @@ fn refusal_for(module: &str, origin: Option<&str>) -> String {
 }
 
 /// All the names with an `@` that people can allow, in order.
-fn builtin_names(packages: Packages) -> Vec<String> {
-    let mut names = packages.library().modules_to_allow();
-    let of_rust = packages.modules().iter().flat_map(Module::names_to_allow);
-    names.extend(of_rust.filter(|name| lute_module_for(name).is_none()));
+fn builtin_names() -> Vec<String> {
+    let modules = packages::MODULES.iter();
+    let mut names: Vec<_> = modules.flat_map(Module::names_to_allow).collect();
     names.sort();
     names.dedup();
     names
+}
+
+fn is_covered(module: &str, names: &BTreeSet<String>) -> bool {
+    names_that_cover(module).any(|name| names.contains(name))
+}
+
+/// The module itself, and those that it is inside of: `@rust/std` brings `@rust/std/fs`, but not the other way around.
+fn names_that_cover(module: &str) -> impl Iterator<Item = &str> {
+    let around = module.match_indices('/').map(|(end, _)| &module[..end]);
+    around.chain([module])
 }
 
 /// Native modules are not looked for, but have names like those of repositories. Any other name is a mistake.
@@ -340,7 +359,6 @@ impl Grants {
 
 impl Permissions for Grants {
     fn is_allowed(&self, module: &str, origin: Option<&str>) -> bool {
-        let module = &*name_to_allow(module);
         self.of_all_vms.0.everything
             || REACH_NOTHING.contains(&module)
             || is_covered(module, &self.of_all_vms.allowed().names)
@@ -348,7 +366,6 @@ impl Permissions for Grants {
     }
 
     fn ask(&self, module: &str, origin: Option<&str>, place: &str) -> Result<(), String> {
-        let module = &*name_to_allow(module);
         if is_covered(module, &self.refused.borrow()) {
             return Err(self.refusal(module, origin));
         }
@@ -390,6 +407,17 @@ impl Permissions for Grants {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_covers_only_what_is_inside_it() {
+        let names = BTreeSet::from(["@rust/std".to_owned()]);
+        for module in ["@rust/std", "@rust/std/fs", "@rust/std/os/unix"] {
+            assert!(is_covered(module, &names), "{module}");
+        }
+        for module in ["@rust", "@rust/stdio", "pears"] {
+            assert!(!is_covered(module, &names), "{module}");
+        }
+    }
 
     #[test]
     fn a_native_module_is_named_like_a_repository() {

@@ -1,5 +1,5 @@
 // Lute's `typeofModule`, from `lute/luau/src` at version 1.0.0: `luau.cpp`, `tcmoduleresolver.cpp`, `configresolver.cpp` and `resolvemodule.cpp`. They are
-// under the MIT license, see `vendor/lute/LICENSE`. Lute's own `type.cpp` makes the tables from the types, see `serialize.cpp`. This differs from Lute in these points:
+// under the MIT license, see `LICENSE-LUTE` in this crate. `serialize.cpp` makes the tables from the types. This differs from Lute in these points:
 //
 // - What Luau's checker takes counts for the memory of the script, see `native_memory.h`.
 // - The time limit of a script also ends the checker.
@@ -8,6 +8,7 @@
 // - After 500,000 types and properties in a result, a type that is in it already is the same table again. Lute makes another copy of it, until the memory is full.
 // - A pipe and a file of over 1 GiB have no source. Lute waits for a program that writes to the pipe before it says so, and crashes with some such files.
 // - A folder has no source. In Lute that depends on the file system: on some it is an error, and on others an empty source.
+// - There is no library, so `std`, `lute` and `batteries` are names like any other. Lute takes a script whose path starts with one of them for a module of its library.
 
 #include <algorithm>
 #include <chrono>

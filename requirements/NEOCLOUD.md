@@ -6,7 +6,7 @@ The [contract of the command line](../docs/command-line.md) says which streams a
 ## Now
 
 `neocloud dev FOLDER` [answers requests with one app](features/024-open-an-app-at-a-url.feature) at `http://127.0.0.1:8080/apps/NAME/`. `--listen ADDRESS` or `NEOCLOUD_LISTEN` changes the address.
-An app is a Lute program that calls `serve` of `@lute/net/server`, so the same folder runs with `neoc`:
+An app is a Lute program that calls `serve` of `@lute/net/server`:
 
 ```lua
 require("@lute/net/server").serve(function(request)
@@ -14,7 +14,10 @@ require("@lute/net/server").serve(function(request)
 end)
 ```
 
-Of what is part of the program, apps get some of Lute's library, and `@sqlx`. NeoCloud itself selects that for all of them, and no app can change it.
+Apps get some of Lute's library as `@lute`, and `@sqlx`. These are part of NeoCloud, which selects them for all apps, and no app can change it.
+Some of Lute's `@std` is there too, but only if NeoCloud was [built with it](../crates/neocloud/BUNDLE.md). The alias `@std` belongs to NeoCloud either way, so an app
+that brings its own copy needs [another alias](features/024-open-an-app-at-a-url.feature) for it.
+`neoc` has no `@lute` itself. To run the same folder with it, the project needs [the packages with Lute's library](../docs/command-line.md#coming-from-a-neoc-with-lute-built-in).
 
 The server owns the cores, [as OpenResty does](../decisions/2026-12-28-serve-apps-as-openresty-does.md): an app has one VM for each core, and each request is a task in one of them.
 

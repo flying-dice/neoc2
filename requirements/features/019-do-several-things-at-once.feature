@@ -3,24 +3,27 @@ Feature: Do several things at once
   I want to wait for several things together
   So that my script finishes sooner, and still reads like ordinary code
 
-  A task is a Luau coroutine. The functions are those of Lute's `task`. Tasks of one script take turns: one goes on until it waits or ends, and
+  A task is a Luau coroutine. A package brings the functions that run tasks, as any other [functions of neoc](021-use-a-native-module.feature):
+  here the example `nursery`. Tasks of one script take turns: one goes on until it waits or ends, and
   nothing interrupts it, so no other task changes a value until it waits, or starts or resumes one itself.
 
-  A wait suspends the coroutine that waits, as in Lute. If a script makes a coroutine of its own and resumes that itself, it gets control back
+  A wait suspends the coroutine that waits. If a script makes a coroutine of its own and resumes that itself, it gets control back
   as soon as the coroutine waits. If something else resumes that then, the wait returns early with what it was given. When the time is up, the
   coroutine is resumed once more, wherever it waits by then. To cancel a coroutine does not end its wait: the script still goes on until the time is up.
 
-  While a script is busy, what it has asked of the system goes on. It then gets the results in the order of Lute: first of other VMs, then of files, of stdin and of programs. Times that have
-  run out meanwhile come last. Changes that `fs.watch` tells of come with the files. If the last thing before the script was busy was the result of a file, Linux gives Lute files before changes,
-  and neoc gives what was ready first.
+  While a script is busy, what it has asked of the system goes on. It then gets the results in an order that is always the same. Times that have
+  run out meanwhile come last.
 
-  The main part of a script is a task as any other. An error that nothing catches is told at once. neoc exits with status 1 only if nothing else was left to do then, as in Lute. A time
+  The main part of a script is a task as any other. An error that nothing catches is told at once. neoc exits with status 1 only if nothing else was left to do then. A time
   that has just run out counts as something left, so a script that fails right after `task.wait` exits with status 0.
+
+  Background:
+    Given the folder `nursery` has the example `nursery` as a package
 
   Scenario: Others go on while one waits
     Given a file `main.luau` containing:
       """
-      local task = require("@std/task")
+      local task = require("./nursery")
       local start = os.clock()
       for _, name in { "pears", "apples", "plums" } do
         task.spawn(function()
@@ -32,7 +35,7 @@ Feature: Do several things at once
       task.wait(0.3)
       print(os.clock() - start < 0.55)
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow nursery main.luau`
     Then stdout is:
       """
       open
@@ -45,11 +48,11 @@ Feature: Do several things at once
   Scenario: A script ends when nothing is left to do
     Given a file `main.luau` containing:
       """
-      local task = require("@std/task")
+      local task = require("./nursery")
       task.delay(0.05, print, "closed")
       print("open")
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow nursery main.luau`
     Then it exits with status 0
     And stdout is:
       """
@@ -60,71 +63,61 @@ Feature: Do several things at once
   Scenario: An error that nothing in a task catches is told, and the others go on
     Given a file `main.luau` containing:
       """
-      local task = require("@std/task")
+      local task = require("./nursery")
       task.delay(0.05, function()
         error("no pears")
       end)
       task.wait(0.1)
       print("closed")
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow nursery main.luau`
     Then it exits with status 0
     And stdout is "closed"
     And stderr contains "main.luau:3: no pears"
 
-  Scenario: A script can say how long to wait as a duration
+  Scenario: What is no time is an error
     Given a file `main.luau` containing:
       """
-      local task = require("@lute/task")
-      local duration = require("@lute/time").duration
-      task.delay(duration.milliseconds(30), print, "closed", "for today")
-      print(task.wait(duration.milliseconds(60)) >= 0.06)
+      local task = require("./nursery")
       print(select(2, pcall(task.delay, { seconds = 1 }, print)))
       """
-    When I run `neoc main.luau`
-    Then stdout is:
-      """
-      closed	for today
-      true
-      invalid type table passed into task.delay
-      """
+    When I run `neoc --allow nursery main.luau`
+    Then stdout is "invalid type table passed into task.delay"
 
-  Scenario: Others go on while one waits for a program or for input
-    Given a file `main.luau` containing:
+  Scenario: Others go on while one waits for a native function or for input
+    Given the folder `pears` has the native module
+    And the folder `ledger` has the example `ledger` as a package
+    And a file `main.luau` containing:
       """
-      local task = require("@lute/task")
-      local process = require("@lute/process")
+      local task = require("./nursery")
+      local ledger = require("./ledger")
+      local pears = require("./pears/native")
       task.spawn(function()
-        print(process.run({ process.execPath(), "child.luau" }).stdout)
+        pears.ripen(300)
+        print("closed")
       end)
       task.spawn(function()
-        pcall(require("@lute/io").read)
+        ledger.read_input()
         print("read")
       end)
       print("open")
       """
-    And a file `child.luau` containing:
-      """
-      require("@lute/task").wait(0.3)
-      print("closed")
-      """
-    When I run `neoc --allow @lute/io,@lute/process main.luau`
+    When I run `neoc --allow ledger,nursery,pears main.luau`
     Then stdout is:
       """
       open
       read
       closed
-
       """
 
   Scenario: Tasks go on also after an error of the script itself
     Given a file `main.luau` containing:
       """
-      local task = require("@std/task")
+      local task = require("./nursery")
       task.delay(0.05, print, "closed")
       error("no pears")
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow nursery main.luau`
     Then it exits with status 0
     And stdout is "closed"
     And stderr contains "main.luau:3: no pears"
@@ -132,10 +125,10 @@ Feature: Do several things at once
   Scenario Outline: The last thing to run decides the status
     Given a file `main.luau` containing:
       """
-      local task = require("@std/task")
+      local task = require("./nursery")
       <script>
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow nursery main.luau`
     Then it exits with status <status>
     And stderr contains "no pears"
 
@@ -148,14 +141,14 @@ Feature: Do several things at once
   Scenario: A coroutine that something else resumes goes on early
     Given a file `main.luau` containing:
       """
-      local task = require("@std/task")
+      local task = require("./nursery")
       local waiting = task.spawn(function()
         print(task.wait(0.05))
         print(coroutine.yield() >= 0.05)
       end)
       coroutine.resume(waiting, "early")
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow nursery main.luau`
     Then it exits with status 0
     And stdout is:
       """
@@ -166,16 +159,16 @@ Feature: Do several things at once
   Scenario: What is cancelled does not go on
     Given a file `main.luau` containing:
       """
-      local task = require("@std/task")
+      local task = require("./nursery")
       local waiting = task.spawn(function()
         coroutine.finally(coroutine.running(), function(how) print(how) end)
         task.wait(0.05)
         print("never")
       end)
-      task.cancel(waiting)
+      coroutine.close(waiting)
       print("closed")
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow nursery main.luau`
     Then stdout is:
       """
       cancelled
@@ -189,20 +182,20 @@ Feature: Do several things at once
       coroutine.yield()
       print("closed")
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow nursery main.luau`
     Then it exits with status 0
     And stdout is "open"
 
   Scenario: Waiting is refused where Luau cannot wait
     Given a file `main.luau` containing:
       """
-      local task = require("@std/task")
+      local task = require("./nursery")
       print(pcall(table.sort, { 2, 1 }, function(a, b)
         task.wait()
         return a < b
       end))
       """
-    When I run `neoc main.luau`
+    When I run `neoc --allow nursery main.luau`
     Then stdout is "false	attempt to yield across metamethod/C-call boundary"
 
   Rule: A Rust developer offers async functions as they are

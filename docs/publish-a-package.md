@@ -19,16 +19,16 @@ only the first. The second is for whoever works on the package itself.
 Name every package that you load in your `loom.config.luau`. A project may have one that you forgot, but your package does not find it there, and
 `neoc install` warns whoever installs yours.
 
-The `name` in `loom.config.luau` is the one that `require` gets in new projects, unless neoc has that alias itself or Luau cannot find something
+The `name` in `loom.config.luau` is the one that `require` gets in new projects, unless neoc reserves that alias or Luau cannot find something
 by it. Then, and without a `loom.config.luau`, it is the name of the repository. If that cannot be used either, `neoc install`
-fails, so a repository with the name `lute`, `neoc`, `rust`, `self` or `std` needs another `name`.
+fails, so a repository with the name `neoc`, `rust` or `self` needs another `name`.
 
 ## Say what users have to allow
 
 If your package loads modules that a script needs permission for, list them in a `neoc.json` at the top of the repository:
 
 ```json
-{ "allow": ["@lute/fs", "plums"] }
+{ "allow": ["@rust/std/fs", "plums"] }
 ```
 
 `neoc install` shows this to whoever installs your package. It allows nothing: they still decide for each of their scripts. When somebody runs a script of the

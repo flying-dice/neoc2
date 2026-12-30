@@ -295,8 +295,6 @@ Feature: Install packages
       And it prints a line containing "warning: `example/pears@v1.2.0` loads more names that it does not explain"
 
     Scenario: A package can be called batteries
-      Only Lute's own library gets those of neoc.
-
       Given `example/batteries` has released `v1.0.0` with the files:
         | init.luau | return 5 |
       And a file `main.luau` containing:
@@ -387,28 +385,35 @@ Feature: Install packages
       And stderr contains "Somebody changed the release after it was published"
       And my project is as it was
 
-    Scenario: A package that uses Lute as a package gets no alias for it
-      The other package has no `init.luau`, and `@lute` stays what neoc has itself.
+    Scenario: A package that uses Lute as a package gets an alias for it
+      The other package has no `init.luau`, and `lute` is a name like any other.
 
-      Given `luau-lang/lute` has released `v1.0.0` with only the file `batteries/base64.luau`
-      And `example/pears` has released `v1.0.0`, which uses `luau-lang/lute@v1.0.0`
+      Given `luau-lang/lute` has released `v1.0.0` with the files:
+        | batteries/base64.luau | return "base64" |
+      And `example/pears` has released `v1.0.0`, which uses `luau-lang/lute@v1.0.0`, with the files:
+        | init.luau | return require("@lute/batteries/base64") |
+      And a file `main.luau` containing:
+        """
+        print(require("@pears"))
+        """
       When I run `neoc install example/pears`
       Then my project has the packages:
         | example/pears@v1.0.0  |
         | luau-lang/lute@v1.0.0 |
-      And in `example/pears@v1.0.0` there is no `@lute`
+      When I run `neoc main.luau`
+      Then stdout is "base64"
 
-    Scenario: A project that names only Lute gets no aliases
+    Scenario: A project that names only Lute gets an alias for it
       Given `luau-lang/lute` has released `v1.0.0` with only the file `batteries/base64.luau`
       And my project uses `luau-lang/lute@v1.0.0` as `lute`
       When I run `neoc install`
       Then my project has the packages:
         | luau-lang/lute@v1.0.0 |
-      And there is no `.luaurc`
+      And `.luaurc` contains ""lute": "./neoc_packages/github.com/luau-lang/lute@v1.0.0/lute""
 
   Rule: A host reserves the aliases that it has itself
 
-    A host starts the installer and says which aliases it has, as `neoc` does with `lute`, `neoc`, `rust` and `std`. It
+    A host starts the installer and says which aliases it has, as `neoc` does with `neoc` and `rust`. It
     can have others, or none. Luau's `self` is always reserved. A package gets no alias by a reserved name, in upper or
     lower case.
 
@@ -429,9 +434,11 @@ Feature: Install packages
       And in `example/pears@v1.0.0`, `@std` has the entry "return "std""
 
     Scenario: A package gets a name that only `neoc` reserves
-      When a host that reserves "" runs `neoc install example/std`
-      Then `loom.config.luau` contains "std = {"
-      And `@std` has the entry "return "std""
+      Given `example/neoc` has released `v1.0.0` with the files:
+        | init.luau | return "neoc" |
+      When a host that reserves "" runs `neoc install example/neoc`
+      Then `loom.config.luau` contains "neoc = {"
+      And `@neoc` has the entry "return "neoc""
 
     Scenario: Luau's `self` is always reserved
       Given `example/self` has released `v1.0.0` with the files:
@@ -562,9 +569,11 @@ Feature: Install packages
 
     Scenario: The installer by itself has the aliases of `neoc`
       Given my project uses `example/std@v1.0.0` as `std`
+      And my project uses `example/lute@v1.0.0` as `neoc`
       When I run `neoc-install`
       Then it exits with status 0
-      And there is no `.luaurc`
+      And `@std` has the entry "return "std""
+      And `.luaurc` does not contain ""neoc""
 
   Rule: I see which modules a package asks me to allow
 
@@ -573,24 +582,24 @@ Feature: Install packages
 
     Scenario: A package asks for modules
       Given `example/pears` has released `v1.2.0` with the files:
-        | init.luau | return require("@lute/fs")            |
-        | neoc.json | { "allow": ["@lute/fs", "my-shop"] } |
+        | init.luau | return require("@rust/std").fs           |
+        | neoc.json | { "allow": ["@rust/std/fs", "my-shop"] } |
       And a file `main.luau` containing:
         """
         require("@pears")
         """
       When I run `neoc install example/pears`
-      Then it prints a line containing "example/pears@v1.2.0 asks you to allow @lute/fs, my-shop. Installing it has allowed nothing"
+      Then it prints a line containing "example/pears@v1.2.0 asks you to allow @rust/std/fs, my-shop. Installing it has allowed nothing"
       When I run `neoc main.luau`
-      Then stderr contains "--allow @lute/fs"
+      Then stderr contains "--allow @rust/std/fs"
 
     Scenario: So does a package that came with another one
       Given `example/plums` has released `v1.0.0` with the files:
-        | init.luau | return {}                    |
-        | neoc.json | { "allow": ["@lute/net"] } |
+        | init.luau | return {}                      |
+        | neoc.json | { "allow": ["@rust/std/net"] } |
       And `example/pears` has released `v1.2.0`, which uses `example/plums@v1.0.0`
       When I run `neoc install example/pears`
-      Then it prints a line containing "example/plums@v1.0.0 asks you to allow @lute/net"
+      Then it prints a line containing "example/plums@v1.0.0 asks you to allow @rust/std/net"
 
     Scenario Outline: A package that asks for nothing gets no such line
       Given `example/pears` has released `v1.2.0` with the files:

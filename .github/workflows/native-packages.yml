@@ -130,7 +130,7 @@ jobs:
         run: |
           echo "NATIVE_RELEASE=$GITHUB_WORKSPACE/release" >> "$GITHUB_ENV"
           echo "NATIVE_EVIDENCE=$GITHUB_WORKSPACE/evidence/$SYSTEM.json" >> "$GITHUB_ENV"
-      # In the default shell: the Perl of Git's bash cannot configure OpenSSL on Windows.
+      # In the default shell of each system.
       - run: cargo test --locked -p neoc-install --test generated_package -- --nocapture
       - run: cargo test --release --locked -p neoc-install --test composition -- --nocapture
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

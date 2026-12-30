@@ -1,7 +1,7 @@
 use std::{
     env::consts::{DLL_PREFIX, DLL_SUFFIX},
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Output},
     sync::{
         OnceLock,
@@ -21,6 +21,7 @@ const FEATURE: &str = concat!(
     "/../../requirements/features/025-query-postgresql.feature"
 );
 const LUAU: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/luau");
+const EXAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../neoc-module/examples");
 /// `target`, where cargo puts its `tmp`.
 const TARGET: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/..");
 
@@ -34,26 +35,35 @@ struct World {
     database: Option<PgConnectOptions>,
     /// In front of each script.
     start: String,
+    /// For `--allow`.
+    allowed: &'static str,
     output: Option<Output>,
 }
 
 impl World {
     fn new() -> Self {
-        let folder = TempDir::new().unwrap();
-        let module = folder.path().join("sqlx");
-        fs::create_dir(&module).unwrap();
-        for file in ["init.luau", "native.luau"] {
-            fs::copy(Path::new(LUAU).join(file), module.join(file)).unwrap();
-        }
-        let library = format!("debug/{DLL_PREFIX}sqlx_module{DLL_SUFFIX}");
-        let name = format!("native{DLL_SUFFIX}");
-        fs::copy(Path::new(TARGET).join(library), module.join(name)).unwrap();
-        Self {
-            folder,
+        let world = Self {
+            folder: TempDir::new().unwrap(),
             database: None,
             start: String::new(),
+            allowed: "sqlx",
             output: None,
-        }
+        };
+        let luau = ["init.luau", "native.luau"].map(|file| Path::new(LUAU).join(file));
+        world.add_package("sqlx", luau, "debug", "sqlx_module");
+        world
+    }
+
+    /// `luau` has its `init.luau` and its `native.luau`, and `profile` is the folder in [`TARGET`] with the library.
+    fn add_package(&self, name: &str, luau: [PathBuf; 2], profile: &str, library: &str) {
+        let package = self.folder.path().join(name);
+        fs::create_dir(&package).unwrap();
+        let [init, native] = luau;
+        fs::copy(init, package.join("init.luau")).unwrap();
+        fs::copy(native, package.join("native.luau")).unwrap();
+        let library = format!("{profile}/{DLL_PREFIX}{library}{DLL_SUFFIX}");
+        let to = package.join(format!("native{DLL_SUFFIX}"));
+        fs::copy(Path::new(TARGET).join(library), to).unwrap();
     }
 
     fn stdout(&self) -> String {
@@ -95,6 +105,14 @@ fn has_file(world: &mut World, step: &Step, name: String) {
     fs::write(world.folder.path().join(name), text_of(step)).unwrap();
 }
 
+/// For tasks, which `neoc` itself does not offer.
+#[given("the folder `nursery` has the example `nursery` as a package")]
+fn has_nursery(world: &mut World) {
+    let luau = ["nursery.luau", "nursery-native.luau"].map(|file| Path::new(EXAMPLES).join(file));
+    world.add_package("nursery", luau, "debug/examples", "nursery");
+    world.allowed = "sqlx,nursery";
+}
+
 #[when("I run a script with:")]
 fn runs_script(world: &mut World, step: &Step) {
     let script = format!("{}\n{}", world.start, text_of(step));
@@ -102,7 +120,7 @@ fn runs_script(world: &mut World, step: &Step) {
     let database = world.database.as_ref().unwrap();
     let mut neoc = Command::new(Path::new(TARGET).join("debug/neoc"));
     neoc.current_dir(&world.folder)
-        .args(["--allow", "sqlx", "main.luau"]);
+        .args(["--allow", world.allowed, "main.luau"]);
     neoc.env("PGHOST", database.get_socket().unwrap())
         .env("PGPORT", database.get_port().to_string())
         .env("PGUSER", database.get_username())
@@ -126,6 +144,7 @@ fn build_programs() {
     let status = Command::new(env!("CARGO"))
         .args(["build", "--package", "neoc-cli", "--bin", "neoc"])
         .args(["--package", "sqlx-module", "--lib"])
+        .args(["--package", "neoc-module", "--example", "nursery"])
         .args(["--target-dir", TARGET])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .status()

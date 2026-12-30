@@ -30,7 +30,9 @@ a particular editor.
 3. Set `luau-lsp.platform.type` to `standard`. In VS Code, that is `"luau-lsp.platform.type": "standard"` in `settings.json`.
 4. Start scripts with `--!strict`, or set `"languageMode": "strict"` in `.luaurc`, or `languagemode` as above. Without it, even a wrong name can pass.
 
-A project for Lute stays as it is: what `lute setup --with-luaurc` writes is enough for the modules of Lute.
+For the modules of Lute, what `lute setup --with-luaurc` writes is enough for the editor. It is not enough to run the script with `neoc`, which has no `@lute` itself and
+follows the same aliases: they lead to files that only have the types, and whose functions do nothing. To run it, the project needs [the packages with Lute's
+library](command-line.md#coming-from-a-neoc-with-lute-built-in). `neoc install` does not replace an alias `lute` that leads somewhere else, so take that out of `.luaurc` first.
 
 ## A mistake that only the editor finds
 

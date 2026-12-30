@@ -1,6 +1,9 @@
 # NeoC2 technical reference
 
-The `neoc` binary runs Luau scripts that call Rust functions. Luau and Lute are Git submodules.
+The `neoc` binary runs Luau scripts that call Rust functions. Luau is a Git submodule.
+Rust's standard library (`@rust/std`) is built in. Lute's library (`@lute/*`) is not: the separate
+[neoc-lute](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-lute) repository has it as packages.
+`neocloud` has the modules of Lute that it gives apps in `crates/neocloud/luau`.
 The build requires Rust and a C++17 compiler. Native code generation is enabled where supported.
 `neoc --no-native main.luau` runs without native compilation.
 

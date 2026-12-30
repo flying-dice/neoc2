@@ -2,6 +2,8 @@
 //!
 //! The programs are always release builds, because the spec has time limits.
 
+#[path = "example_library/luau_files.rs"]
+mod luau_files;
 #[cfg(unix)]
 mod pseudo_terminal;
 
@@ -20,6 +22,7 @@ use std::{
 };
 
 use cucumber::{World as _, cli, gherkin::Step, given, then, when, writer::Stats as _};
+use luau_files::luau_files;
 use tempfile::TempDir;
 
 const FEATURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../requirements/features");
@@ -175,31 +178,10 @@ fn an_example_module(world: &mut World, folder: String, example: String) {
 
 /// With the Luau files that are beside the example.
 #[given(
-    regex = "^the folder `(.+)` has the example `(oven|hive|nursery|ledger|sluice)` as a package, with this in it:$"
+    regex = "^the folder `(.+)` has the example `(oven|hive|nursery|ledger|sluice)` as a package(?:, with this in it:)?$"
 )]
 fn an_example_package(world: &mut World, folder: String, example: String) {
-    let [init, native] = match example.as_str() {
-        "oven" => [
-            include_str!("../../neoc-module/examples/oven.luau"),
-            include_str!("../../neoc-module/examples/oven-native.luau"),
-        ],
-        "hive" => [
-            include_str!("../../neoc-module/examples/hive.luau"),
-            include_str!("../../neoc-module/examples/hive-native.luau"),
-        ],
-        "ledger" => [
-            include_str!("../../neoc-module/examples/ledger.luau"),
-            include_str!("../../neoc-module/examples/ledger-native.luau"),
-        ],
-        "sluice" => [
-            include_str!("../../neoc-module/examples/sluice.luau"),
-            include_str!("../../neoc-module/examples/sluice-native.luau"),
-        ],
-        _ => [
-            include_str!("../../neoc-module/examples/nursery.luau"),
-            include_str!("../../neoc-module/examples/nursery-native.luau"),
-        ],
-    };
+    let [init, native] = luau_files(&example);
     world.write(&format!("{folder}/init.luau"), init);
     world.write(&format!("{folder}/native.luau"), native);
     world.copy_library(&example, &format!("{folder}/native"));
@@ -311,18 +293,14 @@ fn answered_always(world: &mut World, arguments: String) {
     );
 }
 
-#[when(
-    "I run `neoc --allow @lute/process main.luau` with an argument that is not UTF-8, and then `pears`"
-)]
+#[when("I run `neoc main.luau` with an argument that is not UTF-8, and then `pears`")]
 fn run_neoc_with_an_odd_argument(world: &mut World) {
     #[cfg(unix)]
     let odd: std::ffi::OsString = std::os::unix::ffi::OsStringExt::from_vec(vec![b'a', 0xff]);
     #[cfg(windows)]
     let odd: std::ffi::OsString = std::os::windows::ffi::OsStringExt::from_wide(&[0xd800]);
     let folder = world.dir.path().to_path_buf();
-    let [allow, module, script, pears] =
-        ["--allow", "@lute/process", "main.luau", "pears"].map(OsStr::new);
-    let arguments = [allow, module, script, &odd, pears];
+    let arguments = [OsStr::new("main.luau"), &odd, OsStr::new("pears")];
     world.run_in(&folder, "neoc", &arguments);
 }
 
@@ -426,28 +404,6 @@ fn was_ended_by(world: &mut World, signal: String) {
     let number = if signal == "SIGINT" { 2 } else { 15 };
     let ended_by = std::os::unix::process::ExitStatusExt::signal(&world.output().status);
     assert_eq!(ended_by, Some(number), "{world:?}");
-}
-
-/// The file registers its tests with `@std/test`, and `lute-test.luau` runs them.
-#[when(regex = "^I run Lute's test file `(.+)`$")]
-fn run_lutes_tests(world: &mut World, file: String) {
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2);
-    let lute = repository.unwrap().join("vendor/lute");
-    let mut tests = lute.join("tests").to_str().unwrap().to_owned();
-    if cfg!(windows) {
-        tests = tests.replace('\\', "/");
-    }
-    // Rust shows a text as Luau reads it. In a `.luaurc`, no path can have a `\` that stays one.
-    let configuration = format!("return {{ luau = {{ aliases = {{ tests = {tests:?} }} }} }}");
-    world.write(".config.luau", &configuration);
-    let module = file.strip_suffix(".luau").unwrap();
-    let runner = include_str!("lute-test.luau").replace("FILE", module);
-    world.write("lute-test.luau", &runner);
-    let runner = world.dir.path().join("lute-test.luau");
-    // The flag does not hold for the programs that a test starts.
-    let of_programs = "@lute/fs,@lute/io,@lute/process,@lute/system".to_owned();
-    world.variables.push(("NEOC_ALLOW".to_owned(), of_programs));
-    world.run_in(&lute, "neoc", &["-A", runner.to_str().unwrap()]);
 }
 
 #[when("I run the script")]

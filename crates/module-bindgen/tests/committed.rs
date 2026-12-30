@@ -27,25 +27,7 @@ use files::check_file;
 
 const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 /// The crates that the bindings and the native modules use, and those that are planned.
-const CRATES: [&str; 4] = ["luau-vm", "lute", "neoc-module", "orchard"];
-
-/// What the build script of `openssl-sys` says of the version in `Cargo.lock`. If it has changed, take these from its
-/// output, in cargo's folder.
-const OPENSSL: [(&str, &str); 4] = [
-    ("version_number", "'40100000'"),
-    ("include", "'/usr/include'"),
-    (
-        "conf",
-        "'OPENSSL_NO_IDEA,OPENSSL_NO_CAMELLIA,OPENSSL_NO_COMP,OPENSSL_NO_ENGINE,OPENSSL_NO_SEED'",
-    ),
-    (
-        "rustc-cfg",
-        r#"['osslconf="OPENSSL_NO_IDEA"', 'osslconf="OPENSSL_NO_CAMELLIA"', 'osslconf="OPENSSL_NO_COMP"',
-        'osslconf="OPENSSL_NO_ENGINE"', 'osslconf="OPENSSL_NO_SEED"', 'openssl', 'ossl101', 'ossl102', 'ossl102f',
-        'ossl102h', 'ossl110', 'ossl110f', 'ossl110g', 'ossl110h', 'ossl111', 'ossl111b', 'ossl111c', 'ossl111d',
-        'ossl300', 'ossl320', 'ossl330', 'ossl340', 'ossl350', 'ossl400', 'ossl410']"#,
-    ),
-];
+const CRATES: [&str; 3] = ["luau-vm", "neoc-module", "orchard"];
 
 /// The files that cargo has built for all systems. Their paths come from cargo's messages in JSON: nothing else
 /// says where it puts them.
@@ -65,20 +47,12 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
     build.arg("--features=neoc-module/async");
     for system in systems() {
         build.args(["--target", system]);
-        // These take the place of build scripts that need a C compiler for the system. Without the libraries, the crates
+        // This takes the place of a build script that needs a C++ compiler for the system. Without the library, the crates
         // only cannot be linked to a program.
-        for library in ["luau", "curl", "openssl", "z"] {
-            build.args([
-                "--config",
-                &format!("target.{system}.{library}.rustc-link-lib=[]"),
-            ]);
-        }
-        for (setting, value) in OPENSSL {
-            build.args([
-                "--config",
-                &format!("target.{system}.openssl.{setting}={value}"),
-            ]);
-        }
+        build.args([
+            "--config",
+            &format!("target.{system}.luau.rustc-link-lib=[]"),
+        ]);
     }
     let build = build.current_dir(REPOSITORY).stderr(Stdio::inherit());
     let output = build.output().unwrap();
@@ -187,15 +161,6 @@ fn systems() -> impl Iterator<Item = &'static str> {
     let (targets, _) = targets.split_once(']').unwrap();
     // Every second part is between quotation marks.
     targets.split('"').skip(1).step_by(2)
-}
-
-#[test]
-fn lute_is_up_to_date() {
-    let (plan, natives) = plan_for_all_systems("lute");
-    let native = NativePlan::merge(natives, &LeftOut::default()).unwrap();
-    let folder = Path::new(REPOSITORY).join("crates/lute-library");
-    check_file(&folder.join("src/lute.rs"), &plan.bindings());
-    check_file(&folder.join("native-gaps.md"), &native.gaps());
 }
 
 fn plan_for_all_systems(crate_name: &str) -> (Plan, Vec<SystemPlan>) {

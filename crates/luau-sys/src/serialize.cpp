@@ -1,24 +1,17 @@
-// Lute's `type.cpp`, but with a limit for what a short source can make it write.
+// The tables of `type_serialize.h`, but with a limit for what a short source can make it write.
 //
 // It writes a type once for each way that leads to it. Eight types that contain each other have millions of ways, and Lute 1.0.0 takes over 10 GB for them. This does as Lute up to `kMostCopies` types and tables in them. After that, a type that has been written already is the same table wherever it is.
 
-// All that `type.cpp` includes. So the `final` that goes away is only the one of its struct.
-#include "lute/common.h"
-#include "lute/type.h"
+#include "serialize.h"
 
-#include "Luau/ToString.h"
 #include "Luau/Type.h"
 #include "Luau/TypeFwd.h"
-#include "Luau/VisitType.h"
 
 #include "lua.h"
-#include "lualib.h"
 
-#define final
-#include "type.cpp"
-#undef final
+#include "type_serialize.h"
 
-#include "serialize.h"
+#include <cstddef>
 
 namespace
 {

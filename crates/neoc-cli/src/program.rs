@@ -1,59 +1,20 @@
-//! What belongs to the program that runs a script. It is here and not in the crate `lute`, because only `neoc`
-//! knows which arguments are for the script, and because `exit` needs `luau_vm` to write the output out first.
+//! What belongs to the program that runs a script: how it ends, and what it changes in `@rust/std` for that.
 
+#[cfg(unix)]
+use std::ffi::c_int;
 use std::{
-    ffi::c_int,
+    ffi::CStr,
     io::{self, Write},
     sync::mpsc::Receiver,
 };
 
 use luau_vm::{
-    Coded, Item, Module, Named, ObjectType, Offer, Refused, TextError, end_program, flush_output,
-    release_native_libraries,
+    Item, Module, ObjectType, Offer, Refused, end_program, flush_output, release_native_libraries,
 };
-use lute_library::nothing_in;
 
-use crate::{arguments::Arguments, errors};
-
-pub const MODULE: Module = Module {
-    name: c"@neoc/program",
-    functions: || {
-        vec![
-            Offer::new(c"argument", argument),
-            Offer::new(c"argument_count", || Arguments::of_running_script().len()),
-            Offer::new(c"exit", exit),
-            // What scripts print waits in C's own buffer, and what Rust or another program writes does not.
-            Offer::new(c"flush_output", flush_output),
-            Offer::new_async(c"finish", finish),
-        ]
-    },
-    methods_of: None,
-    modules: Vec::new,
-    refused: Vec::new,
-};
+use crate::errors;
 
 const NOTHING_FREES_IT: &str = "the memory of its value would never be free again";
-/// What a script gets from an `async` function must be complete here, because the script can resume the waiting coroutine before. The result then arrives wherever that waits next, as in Lute, and no Luau
-/// of ours sees it.
-pub fn as_lute_says<T>(result: Result<T, lute::Error>) -> Result<T, TextError> {
-    result.map_err(|error| TextError(error.to_string()))
-}
-
-/// The values under these names.
-type ProcessResult = Named<(((bool, i32), Option<String>), (Vec<u8>, Vec<u8>))>;
-
-/// Waits for a program that `@rust/lute` has started, and gives Lute's `ProcessResult`.
-async fn finish(program: usize) -> Result<ProcessResult, TextError> {
-    let ((status, signal), output) = as_lute_says(lute::process::finish(program).await)?;
-    // For a program that a signal has ended, Lute has 0 here.
-    let exit_code = status.unwrap_or(0);
-    let signal = signal.map(|signal| signal.to_string());
-    Ok(Named {
-        names: &[c"ok", c"exitcode", c"signal", c"stdout", c"stderr"],
-        values: (((status == Some(0), exit_code), signal), output),
-    })
-}
-
 const NOTHING_WAKES_IT: &str = "nothing could wake the script again";
 
 /// What `neoc` changes in `@rust/std`. It must come behind the module itself, since of two modules with one
@@ -87,6 +48,17 @@ pub const CHANGES_IN_STD: Module = Module {
     },
     ..nothing_in(c"@rust/std")
 };
+
+/// To add to with `..nothing_in(name)`.
+const fn nothing_in(name: &'static CStr) -> Module {
+    Module {
+        name,
+        functions: Vec::new,
+        methods_of: None,
+        modules: Vec::new,
+        refused: Vec::new,
+    }
+}
 
 fn changes_in_boxed() -> Vec<Module> {
     vec![Module {
@@ -153,7 +125,7 @@ fn refuse(names: &'static str, reason: &'static str) -> Vec<Refused> {
     vec![Refused { reason, names }]
 }
 
-/// The system ends a program that writes to a pipe after its reader is gone, such as `head`. That is how Lute ends too, but Rust switches it off for each program. Without it, a script
+/// The system ends a program that writes to a pipe after its reader is gone, such as `head`. Rust switches that off for each program. Without it, a script
 /// that never stops printing would go on for ever.
 #[cfg(unix)]
 pub fn end_when_nobody_reads() {
@@ -169,22 +141,11 @@ pub fn end_when_nobody_reads() {
 }
 
 pub fn exit(status: i32) {
-    // As in Lute, this waits while the output is full, such as a pipe that nobody reads, also for what another VM is printing.
+    // This waits while the output is full, such as a pipe that nobody reads, also for what another VM is printing.
     flush_output();
     let _ = io::stdout().flush();
-    // Who reads the errors can be waiting for the end of one of these. Other files only end with the process.
-    lute::fs::close_all();
+    // Who reads the errors can be waiting for the end of something that a library has open.
     release_native_libraries();
     errors::finish_or_give_up();
     end_program(status)
-}
-
-/// The argument at this place, of which 0 is the script. In WTF-8 on Windows, where it need not be proper UTF-16.
-fn argument(place: u32) -> Result<Vec<u8>, Coded> {
-    let argument = Arguments::of_running_script().get(place as usize);
-    let argument = argument.ok_or_else(|| {
-        let error = io::Error::other(format!("there is no argument {place}"));
-        Coded::new(&error, "no_argument")
-    })?;
-    Ok(argument.as_encoded_bytes().to_owned())
 }

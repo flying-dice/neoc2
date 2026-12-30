@@ -1,5 +1,5 @@
 // Lute's `resolveModule`, from `lute/luau/src/resolvemodule.cpp` at version 1.0.0, under the MIT license, see
-// `vendor/lute/LICENSE`. And Luau's `require` for a host that has bare packages.
+// `LICENSE-LUTE` in this crate. And Luau's `require` for a host that has bare packages.
 
 #include "resolve.h"
 

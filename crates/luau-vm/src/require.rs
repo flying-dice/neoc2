@@ -159,12 +159,6 @@ pub trait Files {
             .is_some_and(|path| self.real_path(&path).is_some() && !self.is_link(&path))
     }
 
-    /// The path of each file of Lute's library, such as `@std/path/init.luau`, and its source, for `typeofModule` in
-    /// [`luau_functions`](crate::luau_functions). A module that is not written in Luau has a source with its types.
-    fn library_with_types(&self) -> &'static [(&'static str, &'static str)] {
-        &[]
-    }
-
     /// The last folder, on the way out from this script or module, whose configuration has aliases for it, such as the one of an
     /// installed package. `None` if there is no such limit.
     fn outermost_configuration_folder(&self, _file: &Path) -> Option<PathBuf> {

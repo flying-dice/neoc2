@@ -5,7 +5,7 @@ Feature: Split a script into files
 
   The rules are Luau's own: what a script gives to `require` starts with `./`, `../` or `@`, and has no extension. An alias, which starts with
   `@`, is in a `.luaurc` or a `.config.luau`. The path that it stands for can also be `shared/libs`, `~/shared`, or a whole one with an extension.
-  Some aliases need no such file: `@self` is the folder of an `init.luau`, and neoc has its own, such as `@std`.
+  Some aliases need no such file: `@self` is the folder of an `init.luau`, and neoc has its own, `@rust`.
   A program that embeds the VM can let scripts leave the `@` out, as in `require("pears")`. neoc itself does not.
   `typeofModule` then takes such a name too.
 
@@ -143,7 +143,7 @@ Feature: Split a script into files
       | ./pears  | local count = 3   | module ./pears must return a single value    |
       | ./pears  | coroutine.yield() | module can not yield                        |
 
-  Scenario: An error from another file is a text with the lines where that was, as in Lute
+  Scenario: An error from another file is a text with the lines where that was
     Given a file `main.luau` containing:
       """
       print(select(2, pcall(require, "./pears")))
@@ -190,27 +190,27 @@ Feature: Split a script into files
     And stderr contains "stack overflow"
 
   Scenario Outline: A folder can have the name of one of neoc's own aliases
-    Given a file `@std/main.luau` containing:
+    Given a file `@rust/main.luau` containing:
       """
-      print(require("./json"))
+      print(require("./std"))
       return "closed"
       """
-    And a file `@std/json.luau` containing:
+    And a file `@rust/std.luau` containing:
       """
       return "mine"
       """
     And a file `main.luau` containing:
       """
-      require("./@std/main")
+      require("./@rust/main")
       """
     When I run `neoc <file>`
     Then stdout is "mine"
     And it exits with status 0
 
     Examples:
-      | file           |
-      | @std/main.luau |
-      | main.luau      |
+      | file            |
+      | @rust/main.luau |
+      | main.luau       |
 
   # Windows has no such names. There this only loads a file from a folder in a folder.
   Scenario: A `\` in the name of a folder leads to no other folder

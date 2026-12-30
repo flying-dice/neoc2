@@ -1,4 +1,4 @@
-//! Tells errors of scripts on stderr. Whoever reads that can be waiting for something else first, such as the end of a file that a script has open. In Lute, both then wait
+//! Tells errors of scripts on stderr. Whoever reads that can be waiting for something else first, such as the end of a file that a script has open. Both would then wait
 //! for each other for ever if the error does not fit into the pipe. So a thread of its own writes them here, and a script goes on after a moment.
 
 use std::{
@@ -77,7 +77,7 @@ pub fn finish_or_give_up() -> bool {
 
     let mut errors = lock();
     if !errors.has_writer {
-        // Without a thread, this can only wait as Lute does.
+        // Without a thread, this can only wait until somebody reads.
         drop(write_waiting(errors));
         return true;
     }

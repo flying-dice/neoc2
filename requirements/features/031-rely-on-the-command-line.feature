@@ -7,8 +7,8 @@ Feature: Rely on the command line
   failed, also for a command line that neoc cannot make sense of. A script can end with a status of its own, and a signal that ends neoc is seen as that signal.
   [The contract](../../docs/command-line.md) says it all.
 
-  Other features have more: [what a failing script says](001-run-a-script.feature), [the arguments and status of a
-  script](013-run-my-lute-project.feature), [refused permissions](017-decide-what-a-script-may-reach.feature) and [failed
+  Other features have more: [what a failing script says](001-run-a-script.feature), [scripts without any
+  package](013-run-scripts-without-lute.feature), [refused permissions](017-decide-what-a-script-may-reach.feature) and [failed
   installs](009-install-packages.feature).
 
   Scenario Outline: neoc says how to use it
@@ -144,15 +144,15 @@ Feature: Rely on the command line
   Scenario: Without a terminal a refusal does not wait for stdin
     Given a file `main.luau` containing:
       """
-      require("@lute/process")
+      local _ = require("@rust/std").process
       """
     When I run `neoc main.luau` while stdin stays open and says nothing
     Then it exits with status 1
     And stdout is empty
-    And stderr contains "--allow @lute/process"
+    And stderr contains "--allow @rust/std/process"
     And stderr does not contain "> "
 
-  Scenario: A Lute project runs without a terminal
+  Scenario: A project runs without a terminal
     Given a file `shop/.luaurc` containing:
       """
       { "aliases": { "data": "./data" } }
@@ -167,28 +167,59 @@ Feature: Rely on the command line
       """
     And a file `shop/src/main.luau` containing:
       """
-      local json = require("@std/json")
-      local process = require("@lute/process")
-      print(json.serialize(require("@data/fruits")))
-      print(require("./price"), process.args[2])
+      local process = require("@rust/std").process
+      print(table.concat(require("@data/fruits"), ", "))
+      print(require("./price"), (select(2, ...)), process.id() > 0)
       """
-    When I run `neoc --allow @lute/process shop/src/main.luau "ripe pears"`
+    When I run `neoc --allow @rust/std/process shop/src/main.luau "ripe pears"`
     Then it exits with status 0
     And stderr is empty
     And stdout is:
       """
-      ["pears", "plums"]
-      3	ripe pears
+      pears, plums
+      3	ripe pears	true
       """
+
+  Scenario: What is for `neoc` is no argument of the script
+    Given a file `the shop/main.luau` containing:
+      """
+      print(...)
+      """
+    When I run `neoc --allow @rust/std/process --no-native main.luau pears --no-native` in the folder `the shop`
+    Then stdout is "main.luau	pears	--no-native"
+
+  Scenario: One odd argument does not keep a script from the others
+    Given a file `main.luau` containing:
+      """
+      print(select("#", ...) .. " " .. select(3, ...))
+      """
+    When I run `neoc main.luau` with an argument that is not UTF-8, and then `pears`
+    Then stdout is "3 pears"
+
+  # Only Unix lets a folder go while a program is in it. Elsewhere this only runs the script by its full path.
+  Scenario Outline: A script runs in a folder that is gone
+    Given a file `main.luau` containing:
+      """
+      print("open")
+      """
+    When I run `neoc` with the <kind> path of `main.luau` in a folder that was deleted
+    Then stdout is "open"
+
+    Examples:
+      | kind     |
+      | full     |
+      | relative |
 
   @unix
   Scenario Outline: A signal ends a busy script
-    Given a file `main.luau` containing:
+    Given the folder `ledger` has the example `ledger` as a package
+    And a file `main.luau` containing:
       """
-      require("@lute/io").write("busy\n")
+      print("busy")
+      require("./ledger").flush_output()
       while true do end
       """
-    When I run `neoc --allow @lute/io main.luau` and send it `<signal>` once it has printed
+    When I run `neoc --allow ledger main.luau` and send it `<signal>` once it has printed
     Then `<signal>` has ended it
 
     Examples:

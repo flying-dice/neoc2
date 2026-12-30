@@ -13,8 +13,8 @@ pub const RESERVED_ALIASES: &str = "--reserved-aliases";
 /// taken right after [`RESERVED_ALIASES`] and its names. Without it, the installer takes all that it knows.
 pub const NATIVE_CAPABILITIES: &str = "--native-capabilities";
 
-/// The aliases that `neoc` has. `@batteries` is not one: `neoc` has them only for Lute's own library.
-pub const NEOC_ALIASES: &str = "lute,neoc,rust,std";
+/// The aliases that packages cannot have in `neoc`: `@rust` is linked into it, and `@neoc` is kept for its own.
+pub const NEOC_ALIASES: &str = "neoc,rust";
 
 /// Runs the installer with the arguments of the user, for a host that has these aliases and
 /// this for native modules, and ends this process with it.

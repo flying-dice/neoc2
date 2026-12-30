@@ -29,9 +29,9 @@ not handle them. Start the container with an init, as in `docker run --init`.
 
 ### The status of a script
 
-As in Lute, only the last thing that ran decides, and not always. An error in a [task that has waited](../requirements/features/019-do-several-things-at-once.feature)
+Only the last thing that ran decides, and not always. An error in a [task that has waited](../requirements/features/019-do-several-things-at-once.feature)
 or in [another VM](../requirements/features/020-run-a-module-in-another-vm.feature) is on stderr, and the status can still be 0. If CI must fail then, catch the error
-and end with `exit(1)` of `@lute/process`.
+and end with `require("@rust/std").process.exit(1)`, which needs `--allow @rust/std/process`.
 
 ## Arguments
 
@@ -40,7 +40,38 @@ and end with `exit(1)` of `@lute/process`.
 - In automation, call a script by `./name` or with its ending, such as `install.luau`. Neither can become a command.
 - `-h`, `--help`, `-V` and `--version` work for `neoc`, `neoc install`, `neocloud`, `neocloud dev` and `neocloud serve`.
 
-## Coming from the `neoc` before this one
+## Permissions
+
+`--allow` and `NEOC_ALLOW` take the same names, with commas between them:
+
+| Name | What it allows |
+|---|---|
+| `@rust/std/fs` | That module of Rust's standard library, which is built in. `@rust/std` allows all of them. |
+| `lute-fs` | The native module of a package, by the name of its repository in lower case. In a folder that is not installed, it is the name of the folder. |
+
+`@lute/fs` is no name to allow. It is Luau in an installed package, and the native package that it uses needs the permission: `lute-fs` for `@lute/fs`, `lute-net` for
+`@lute/net`. `lute-fs` does not allow `@rust/std/fs`, nor the other way around.
+
+Any other name with an `@` is an error in `--allow` and `NEOC_ALLOW`, and no script runs. In the `neoc.json` of a project it is a warning, and the rest of the list still counts.
+[What a permission means](../requirements/features/017-decide-what-a-script-may-reach.feature) has more.
+
+## Coming from a `neoc` with Lute built in
+
+Up to commit `02c17f8f` of this repository, Lute's library was a part of `neoc`. Now it is in packages of
+[neoc-lute](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-lute). These have no release yet: build and install them locally, as that repository says.
+
+| Before | Now |
+|---|---|
+| `require("@lute/fs")` works in every script | It works in a project that has the packages installed. In any other, `@lute` is not a valid alias. |
+| `--allow @lute/fs`, also in `NEOC_ALLOW` | `--allow lute-fs`. The old name is an error with status 1. |
+| `{ "allow": ["@lute/fs"] }` in `neoc.json` | `{ "allow": ["lute-fs"] }`. The old name is a warning, and allows nothing. |
+| `@lute/task`, `@lute/time`, `@lute/crypto` and `@lute/vm` need no permission | They need one too: `lute-task`, `lute-time`, `lute-crypto` and `lute-vm`. |
+| `typeofModule("-")` of `@lute/luau` reads standard input with `--allow @lute/luau,@lute/io` | It needs `--allow lute-luau,@rust/std/io`. |
+| `@std/json` and the rest of Lute's `@std` are built in | `neoc` has no `@std`. A package can use that name for its own files. |
+| `neocloud` gives apps a part of `@lute` and `@std` | The same part of `@lute`, for which apps need no package. `@std` is only in a `neocloud` that was [built with it](../crates/neocloud/BUNDLE.md). |
+| `@rust/std` is built in, and allowed as `@rust/std/fs` | The same. |
+
+## Coming from the `neoc` before this repository
 
 Compared with [`flying-dice/nc/neoc`](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc) at `858580f9`.
 
