@@ -8,7 +8,7 @@ export type Bell = {
 	read leave: (status: number) -> (),
 }
 
--- A package cannot find the arguments of the script, so the script passes its own `...`.
+-- For any program: one that does not offer `script_arguments` gives a package no arguments of the script. So the script passes its own `...`.
 local function open(...: string): Bell
 	return table.freeze({
 		arguments = table.freeze({ ... }),

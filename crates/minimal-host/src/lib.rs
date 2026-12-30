@@ -2,7 +2,8 @@
 //! at what its programs link.
 //!
 //! Each program runs the script that its first argument names, or the installer beside it if that is `install`. As with `neoc`, the script
-//! gets that and all behind it as `...`. `NEOC_ALLOW` has the native modules that it may load, with commas between them.
+//! gets that and all behind it as `...`, and native modules can get them too if the program offers that. `NEOC_ALLOW` has the native modules
+//! that it may load, with commas between them.
 
 use std::{
     env,
