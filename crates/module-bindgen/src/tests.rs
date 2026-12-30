@@ -108,6 +108,24 @@ fn a_native_module_keeps_on_each_system_what_it_has_under_a_name() {
 }
 
 #[test]
+fn a_native_module_asks_for_a_name_only_where_it_is_async() {
+    let mut on_windows = plan("windows", &[], &["shop::pears"]);
+    let Answer::Offered(Offer::Function(bindings)) = &mut on_windows.items[0].answer else {
+        unreachable!()
+    };
+    bindings[0].is_async = true;
+    "the wait".clone_into(&mut bindings[0].source);
+    let plans = [plan("linux", &[], &["shop::pears"]), on_windows];
+    let source = Plan::merge(plans).unwrap().native_source();
+    for line in [
+        r#"    #[cfg(target_os = "linux")] let module = module.function("pears", ::shop::pears);"#,
+        r#"    #[cfg(target_os = "windows")] let module = module.function_that_can_ask("pears", the wait);"#,
+    ] {
+        assert!(source.lines().any(|other| other == line), "{source}");
+    }
+}
+
+#[test]
 fn a_function_can_fail_on_one_system_only() {
     let mut on_windows = plan("windows", &[], &["shop::price"]);
     let Answer::Offered(Offer::Function(bindings)) = &mut on_windows.items[0].answer else {

@@ -325,6 +325,9 @@ Put an empty `native.rs` at the top of the repository, next to `Cargo.toml`, and
 module-bindgen --native . shop
 ```
 
+For the `async fn`s of the crate, turn on the feature `async`: `neoc-module = { path = "..", features = ["async"] }`. Without it, they are not
+in the module, and the report says so.
+
 It writes `native.rs`, `native.luau`, which is then where a release needs it, and the report `native.md`. Commit the three. After an update of the
 crate, run it again. The diff then shows each function that has come, changed or been lost, and `native.md` says why one is not there.
 
@@ -368,4 +371,22 @@ The command builds no library. What is still yours to do:
 `native.md` says at its end what a native module cannot carry. Two results, also as the entries of a loop, and optional 64-bit integers are among it,
 since no `neoc` takes those from a native module yet.
 
-Each function holds up the script until it returns. Write a module by hand for one that can take long, with `function_on_thread`.
+Each function holds up the script until it returns, but for an `async fn`. Write a module by hand for any other that can take long, with
+`function_on_thread`.
+
+#### `async` functions
+
+A generated module waits for an `async fn` with [`neoc_module::block_on`](../crates/neoc-module/src/block_on.rs), which a module that you
+write can call in a function for `function_that_can_ask` too. Only the coroutine that calls it waits. All calls share one `tokio`
+runtime of the library, with timers and whatever else your crate turns on in `tokio`.
+
+- **A limit that stops the script or a request drops the future,** within a moment if it waits in an `await`. One that blocks its thread goes on
+  until it returns, and tasks that the crate has spawned itself go on too.
+- **A script that closes the coroutine does not cancel the call:** the script still waits for it before it ends.
+- **A call that waits holds one of the threads of `neoc`,** of which there are 512. Further calls wait for a free one.
+- **The future must be `Send`,** because the module runs it on another thread than the script's. A function whose future is not is left out, and
+  the report says so. If an `async fn` of your crate uses state of its thread, such as a `thread_local!`, make its future stay there:
+  [how](../requirements/MODULE-BINDGEN.md#now). **A function that uses such state and has a `Send` future cannot be recognised:** it is in the
+  module, and does not find there what the thread of the script has.
+- **An object cannot go with it:** an `async fn` that gives one is not in the module. One that takes one is not in the bindings either.
+- The module needs a `neoc` that knows [functions that can ask](#stop-when-nobody-waits): an older one refuses the whole module.

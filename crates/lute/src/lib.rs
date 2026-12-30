@@ -19,6 +19,7 @@ mod os_text;
 pub mod process;
 pub mod system;
 mod system_error;
+mod thread_bound;
 
 pub use error::Error;
 /// For a program that answers requests of its own, so that scripts get the same as from [`net_server`].

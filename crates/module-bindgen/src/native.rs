@@ -169,7 +169,7 @@ fn needs(binding: &Binding, against: &NotNative) -> Needs {
         LuauType::Optional(inside) => matches!(**inside, LuauType::Several(_)),
         of => matches!(of, LuauType::Several(_)),
     };
-    if binding.is_async {
+    if against.for_async {
         Needs::Async
     } else if against.for_object {
         Needs::Objects

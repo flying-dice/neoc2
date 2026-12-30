@@ -61,6 +61,8 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
         concat!(env!("CARGO_TARGET_TMPDIR"), "/systems"),
     ]);
     build.args(CRATES.map(|name| format!("--package={name}")));
+    // For the `async` functions of the crates in native modules.
+    build.arg("--features=neoc-module/async");
     for system in systems() {
         build.args(["--target", system]);
         // These take the place of build scripts that need a C compiler for the system. Without the libraries, the crates

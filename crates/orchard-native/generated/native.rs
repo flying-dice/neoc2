@@ -8,7 +8,10 @@ extern crate r#orchard;
 ::neoc_module::export!(|| {
     let module = ::neoc_module::Module::new();
     let module = module.function("back", |a0: ::std::option::Option<isize>| -> ::std::option::Option<isize> { ::orchard::back(a0) });
+    let module = module.function_that_can_ask("blossom", |waiting: &::neoc_module::Waiting, a0: &str| -> ::std::option::Option<::std::string::String> { ::neoc_module::block_on(waiting, ::orchard::blossom(a0)) });
     let module = module.function("bruise", |a0: &str| -> u32 { ::orchard::bruise(a0) });
+    let module = module.function_that_can_ask("compost", |waiting: &::neoc_module::Waiting, a0: &str| -> () { ::neoc_module::block_on(waiting, ::orchard::compost(a0)) });
+    let module = module.function_that_can_ask("count_later", |waiting: &::neoc_module::Waiting, a0: &str| ::std::result::Result::map_err(::neoc_module::block_on(waiting, ::orchard::count_later(a0)), |mut error| ::neoc_module::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error")));
     let module = module.function("count_trees", |a0: &str| ::std::result::Result::map_err(::orchard::count_trees(a0), |mut error| ::neoc_module::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error")));
     let module = module.function("days_left", |a0: u32| -> ::std::option::Option<u32> { ::orchard::days_left(a0) });
     let module = module.function("deepest_root", || -> i64 { ::orchard::deepest_root() });
@@ -45,15 +48,20 @@ extern crate r#orchard;
     let module = module.function("next_usize", |a0: usize| -> usize { ::orchard::next_usize(a0) });
     let module = module.function("packed", |a0: &str| ::std::result::Result::map_err(::std::result::Result::map(::orchard::packed(a0), |object| ::neoc_module::Object::<Held<::orchard::Basket>>::new(Held(object))), |error| ::neoc_module::Coded::new(&error, "rotten")));
     let module = module.function("pick", |a0: &str| ::std::option::Option::map(::orchard::pick(a0), |object| ::neoc_module::Object::<Held<::orchard::Basket>>::new(Held(object))));
+    let module = module.function_that_can_ask("pitted", |waiting: &::neoc_module::Waiting, a0: &str| ::std::borrow::ToOwned::to_owned(::neoc_module::block_on(waiting, ::orchard::pitted(a0))));
     let module = module.function("plant", ::neoc_module::Either(|a0: f64| ::std::result::Result::map_err(::orchard::plant(a0), |mut error| ::neoc_module::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error")), |a0: &str| ::std::result::Result::map_err(::orchard::plant(a0), |mut error| ::neoc_module::Coded::of_kind(::std::string::ToString::to_string(&error), &error.kind(), "parse_int_error"))));
     let module = module.function("priced", ::neoc_module::Either(|a0: f64, a1: ::std::option::Option<&str>| -> ::std::string::String { ::orchard::priced(a0, a1) }, |a0: &str, a1: ::std::option::Option<&str>| -> ::std::string::String { ::orchard::priced(a0, a1) }));
+    let module = module.function("prune", |a0: u32| -> () { ::orchard::prune(a0) });
     let module = module.function("rest", || -> () { ::orchard::rest() });
     let module = module.function("reversed", |a0: &[u8]| -> ::std::vec::Vec<u8> { ::orchard::reversed(a0) });
+    let module = module.function_that_can_ask("ripen", |waiting: &::neoc_module::Waiting, a0: u32| -> u32 { ::neoc_module::block_on(waiting, ::orchard::ripen(a0)) });
     let module = module.function("same", ::neoc_module::Either(|a0: f64| -> f64 { ::orchard::same(a0) }, |a0: &str| ::std::borrow::ToOwned::to_owned(::orchard::same(a0))));
     let module = module.function("season", |a0: u8| ::neoc_module::Object::<Held<::orchard::Season>>::new(Held(::orchard::season(a0))));
     let module = module.function("small", |a0: ::std::option::Option<u8>, a1: ::std::option::Option<u16>, a2: ::std::option::Option<i8>, a3: ::std::option::Option<i16>| -> ::std::string::String { ::orchard::small(a0, a1, a2, a3) });
     let module = module.function("smaller", |a0: &str, a1: &str| ::std::borrow::ToOwned::to_owned(::orchard::smaller(a0, a1)));
+    let module = module.function_that_can_ask("soaked", |waiting: &::neoc_module::Waiting, a0: &str, a1: &[u8]| -> ::std::vec::Vec<u8> { ::neoc_module::block_on(waiting, ::orchard::soaked(a0, a1)) });
     let module = module.function("sorted_by", |a0: ::std::option::Option<f64>, a1: ::std::option::Option<bool>, a2: ::std::option::Option<&str>, a3: ::std::option::Option<&[u8]>| -> ::std::string::String { ::orchard::sorted_by(a0, a1, a2, a3) });
+    let module = module.function_that_can_ask("spoil", |waiting: &::neoc_module::Waiting, a0: &str| -> u32 { ::neoc_module::block_on(waiting, ::orchard::spoil(a0)) });
     let module = module.function("stamp", || ::neoc_module::Object::<Held<::orchard::Stamp>>::new(Held(::orchard::stamp())));
     let module = module.function("stem", |a0: &str| ::std::option::Option::map(::orchard::stem(a0), ::std::borrow::ToOwned::to_owned));
     #[cfg(target_os = "windows")] let module = module.function("store", |a0: &str| -> ::std::string::String { ::orchard::store(a0) });
@@ -61,6 +69,7 @@ extern crate r#orchard;
     let module = module.function("tail", |a0: &[u8]| ::std::option::Option::map(::orchard::tail(a0), ::std::borrow::ToOwned::to_owned));
     let module = module.function("variety", |a0: &str| -> ::std::option::Option<::std::string::String> { ::orchard::variety(a0) });
     let module = module.function("weigh", |a0: f64| ::std::result::Result::map_err(::orchard::weigh(a0), |error| ::neoc_module::Coded::new(&error, "rotten")));
+    let module = module.function_that_can_ask("weigh_later", |waiting: &::neoc_module::Waiting, a0: f64| ::std::result::Result::map_err(::neoc_module::block_on(waiting, ::orchard::weigh_later(a0)), |error| ::neoc_module::Coded::new(&error, "rotten")));
     let module = module.function("windfall", |a0: u32| ::std::option::Option::map(::orchard::windfall(a0), |object| ::neoc_module::Object::<Held<::orchard::Windfall>>::new(Held(object))));
     let module = module.function("words", |a0: &str| -> ::std::vec::Vec<std::string::String> { ::orchard::words(a0) });
     let module = module.module("Basket", {
@@ -114,6 +123,16 @@ extern crate r#orchard;
         #[cfg(any(target_os = "macos", target_os = "windows"))] let module = module.function("frogs", || ::neoc_module::Refusal("scripts only get it on linux"));
         module
     });
+    let module = module.module("ripening", ::neoc_module::Module::new()
+        .function("bells", || -> u32 { ::orchard::ripening::bells() })
+        .function_that_can_ask("deaf_until_bell", |waiting: &::neoc_module::Waiting, a0: u32| -> ::std::string::String { ::neoc_module::block_on(waiting, ::orchard::ripening::deaf_until_bell(a0)) })
+        .function("dropped", || -> u32 { ::orchard::ripening::dropped() })
+        .function("finished", || -> u32 { ::orchard::ripening::finished() })
+        .function("ring", || -> () { ::orchard::ripening::ring() })
+        .function_that_can_ask("runtime", |waiting: &::neoc_module::Waiting| -> ::std::string::String { ::neoc_module::block_on(waiting, ::orchard::ripening::runtime()) })
+        .function("started", || -> u32 { ::orchard::ripening::started() })
+        .function_that_can_ask("until_bell", |waiting: &::neoc_module::Waiting, a0: u32| -> ::std::string::String { ::neoc_module::block_on(waiting, ::orchard::ripening::until_bell(a0)) })
+        .function_that_can_ask("wait", |waiting: &::neoc_module::Waiting, a0: u32| -> ::std::string::String { ::neoc_module::block_on(waiting, ::orchard::ripening::wait(a0)) }));
     let module = module.module("shed", ::neoc_module::Module::new()
         .function("tools", || -> u32 { ::orchard::shed::tools() }));
     module

@@ -8,3 +8,5 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+# For the `async` functions that wait.
+tokio = { version = "1.55", default-features = false, features = ["rt", "time"] }

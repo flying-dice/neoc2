@@ -29,7 +29,7 @@ use super::{
     copy, frames, proxy, runtime,
     transport::{CurlSocket, Sockets, Transport},
 };
-use crate::{MAX_TEXT_SIZE, error::Error, handles::next_number};
+use crate::{MAX_TEXT_SIZE, error::Error, handles::next_number, thread_bound::OnItsThread};
 
 /// So many wait for the script. Then the other side has to wait too.
 const WAITING_EVENTS: usize = 64;
@@ -124,6 +124,7 @@ pub(crate) fn connect_any(url: &[u8], headers: &[&[u8]]) -> Result<usize, Error>
 ///
 /// This fails if there is no connection or the server refuses.
 pub async fn wait_for_connection(socket: usize) -> Result<(), Error> {
+    let _on_its_thread = OnItsThread::new();
     let attempt = ATTEMPTS.with_borrow_mut(|attempts| attempts.remove(&socket));
     attempt
         .ok_or(Error::Closed)?
@@ -143,6 +144,7 @@ fn refused(reason: &str) -> Error {
 /// - `error`: the connection has failed, with the reason. `close` comes after it.
 /// - `close`: the socket is closed, with the code and the reason. Nothing comes after it.
 pub async fn next_event(socket: usize) -> Result<(String, (Vec<u8>, u16)), Error> {
+    let _on_its_thread = OnItsThread::new();
     let take = |sockets: &mut BTreeMap<_, Socket>| sockets.get_mut(&socket)?.events.take();
     let events = SOCKETS.with_borrow_mut(take);
     let mut events = events.ok_or(Error::Closed)?;
