@@ -37,6 +37,8 @@ const TYPES_OF_ORCHARD: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../orchard-native/generated/native.luau"
 );
+const NEEDS_OF_ORCHARD: &str =
+    r#""can_ask", "loops", "objects", "optional_integers", "optional_objects", "several_results""#;
 const MY_SYSTEM: &str = env!("SYSTEM");
 const MANIFEST: &str = "loom.config.luau";
 const OTHER_SYSTEM: &str = "z80-sharp-mz700";
@@ -136,6 +138,7 @@ impl World {
 
     fn run_command(&mut self, mut command: Command) {
         self.before = files_in(self.project.path());
+        self.github.forget_requests();
         self.output = Some(command.output().unwrap());
     }
 
@@ -367,6 +370,7 @@ fn my_project_uses(world: &mut World, used: String, name: String) {
 
 #[given(regex = "^I deleted the line with \"(.+)\" in `(.+)`$")]
 fn i_deleted_the_line(world: &mut World, part: String, file: String) {
+    let part = world.fill_in(&part);
     let content = world.read(&file);
     let mut lines: Vec<_> = content.split_inclusive('\n').collect();
     lines.retain(|line| !line.contains(&part));
@@ -428,7 +432,7 @@ fn has_other_c_library(world: &mut World, tag: String, repository: String) {
 fn has_released_generated_module(world: &mut World, repository: String, tag: String) {
     let name = repository.rsplit('/').next().unwrap();
     let manifest = format!(
-        "return {{ package = {{ name = \"{name}\" }}, native = {{ systems = {{ \"{MY_SYSTEM}\", \"{OTHER_SYSTEM}\" }} }} }}"
+        "return {{ package = {{ name = \"{name}\" }}, native = {{ systems = {{ \"{MY_SYSTEM}\", \"{OTHER_SYSTEM}\" }}, needs = {{ {NEEDS_OF_ORCHARD} }} }} }}"
     );
     let types = fs::read_to_string(TYPES_OF_ORCHARD).unwrap();
     let files = [
@@ -469,6 +473,40 @@ fn has_native_modules_with_wrong_checksums(world: &mut World, tag: String, repos
     world
         .github
         .add_assets(&repository, &tag, &modules, other_content);
+}
+
+/// With `count`, as the example `pears` of `neoc-module` has it.
+#[given(regex = "^`(.+)` has released `(.+)` with a native module that needs `(.+)`$")]
+fn has_released_with_needs(world: &mut World, repository: String, tag: String, needs: String) {
+    let manifest = format!(
+        "return {{ package = {{ name = \"pears\" }}, native = {{ systems = {{ \"{MY_SYSTEM}\", \"{OTHER_SYSTEM}\" }}, needs = {needs} }} }}"
+    );
+    let files = [
+        ("init.luau", "return require(\"@self/native\")".to_owned()),
+        (
+            "native.luau",
+            "return (nil :: any) :: { count: () -> number }".to_owned(),
+        ),
+        (MANIFEST, manifest),
+    ];
+    let files = files.map(|(path, text)| (path.to_owned(), text));
+    release(world, &repository, &tag, files.into());
+    has_native_modules(world, tag, repository);
+}
+
+#[then("the server was asked for a native module")]
+fn was_asked_for_library(world: &mut World) {
+    assert!(world.github.was_asked_for("/native-"), "{world:?}");
+}
+
+#[then("the server was not asked for a native module")]
+fn was_not_asked_for_library(world: &mut World) {
+    assert!(!world.github.was_asked_for("/native-"), "{world:?}");
+}
+
+#[then("the server was not asked for anything")]
+fn was_not_asked(world: &mut World) {
+    assert!(!world.github.was_asked_for(""), "{world:?}");
 }
 
 /// As the table of a step has them.
@@ -525,6 +563,9 @@ fn the_repository_has(world: &mut World, repository: String, tag: String, step: 
 fn a_file(world: &mut World, file: String, step: &Step) {
     fs::write(world.path(&file), text(step)).unwrap();
 }
+
+#[given("nothing has changed")]
+fn nothing_has_changed(_: &mut World) {}
 
 #[given(regex = "^I deleted `(.+)`$")]
 fn i_deleted(world: &mut World, file: String) {
@@ -611,6 +652,18 @@ fn a_host_runs(world: &mut World, reserved: String, arguments: String) {
 fn a_host_ran(world: &mut World, reserved: String, arguments: String) {
     a_host_runs(world, reserved, arguments);
     assert!(world.output().status.success(), "{world:?}");
+}
+
+/// As a host does that has only these for native modules, such as an older one.
+#[when(regex = "^a host that offers \"([^\"]*)\" to native modules runs `neoc install ?([^`]*)`$")]
+fn a_host_offers(world: &mut World, offered: String, arguments: String) {
+    let options = [
+        installer::RESERVED_ALIASES,
+        installer::NEOC_ALIASES,
+        installer::NATIVE_CAPABILITIES,
+        &offered,
+    ];
+    world.run_installer(&options, &arguments);
 }
 
 #[when("I run `neoc-install`")]

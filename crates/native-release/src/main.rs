@@ -40,10 +40,11 @@ fn run(arguments: &[OsString]) -> Result<ExitCode, String> {
                 let interface = if record.needs_v2 { 2 } else { 1 };
                 let glibc = record.glibc.map(|version| format!(", glibc {version}"));
                 println!(
-                    "{}: needs interface v{interface}, kinds {:?}, flags {:#b}{}",
+                    "{}: needs interface v{interface}, kinds {:?}, flags {:#b}, needs = {:?}{}",
                     record.system,
                     record.kinds,
                     record.flags,
+                    record.needs,
                     glibc.unwrap_or_default()
                 );
             }

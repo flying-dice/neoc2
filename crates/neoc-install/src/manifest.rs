@@ -1,16 +1,16 @@
 use std::{collections::BTreeSet, path::Path};
 
+use neoc_module::needs;
+pub use neoc_packages::luau_data::FILE;
+use neoc_packages::luau_data::{self, Table, Value};
+
 use crate::{
     Error,
     github::GITHUB,
-    luau_data::{self, Table, Value},
     names::{self, Dependencies},
     release::Repository,
     source::{Source, on_github},
 };
-
-/// The manifest of Lute's package manager, Loom, and of the old neoc.
-pub const FILE: &str = "loom.config.luau";
 
 /// The `loom.config.luau` of a project or a package. Changing it keeps its comments and its order.
 pub struct Manifest {
@@ -21,6 +21,8 @@ pub struct Manifest {
     pub dependencies: Dependencies,
     /// The systems that the package has a native module for.
     pub systems: BTreeSet<String>,
+    /// What those need of the program that loads them.
+    pub needs: BTreeSet<String>,
 }
 
 impl Manifest {
@@ -40,6 +42,7 @@ impl Manifest {
             version: None,
             dependencies: Dependencies::new(),
             systems: BTreeSet::new(),
+            needs: BTreeSet::new(),
         }
     }
 
@@ -57,16 +60,15 @@ impl Manifest {
             name.ok_or("the `name` of its `package` is not a text")
         });
         let version = package.get("version").and_then(Value::text);
+        let native = file.get("native").map(parse_native).transpose()?;
+        let (systems, needs) = native.unwrap_or_default();
         Ok(Self {
             text: text.to_owned(),
             name: name.transpose()?.map(str::to_owned),
             version: version.map(str::to_owned),
             dependencies: dependencies.transpose()?.unwrap_or_default(),
-            systems: file
-                .get("native")
-                .map(parse_systems)
-                .transpose()?
-                .unwrap_or_default(),
+            systems,
+            needs,
         })
     }
 
@@ -113,6 +115,15 @@ impl Manifest {
         self.text = text;
         self.dependencies.insert(name.to_owned(), source.clone());
         Ok(())
+    }
+
+    /// Fails if the host does not have all that the native modules of this package need.
+    pub fn check_offered(&self, source: &Source, offered: &[&str]) -> Result<(), Error> {
+        let needs = self.needs.iter().map(String::as_str);
+        match needs::refusal(needs, offered) {
+            Some(reason) => Err(format!("`{source}`: {reason}")),
+            None => Ok(()),
+        }
     }
 
     pub fn text(&self) -> &str {
@@ -177,10 +188,16 @@ fn path_on_github(source: &str) -> Option<&str> {
     Some(path.strip_prefix('/')?.trim_end_matches('/'))
 }
 
-fn parse_systems(native: &Value) -> Result<BTreeSet<String>, Error> {
+/// The systems, and what the native modules need.
+fn parse_native(native: &Value) -> Result<(BTreeSet<String>, BTreeSet<String>), Error> {
+    let table = table_of(native, "native")?;
+    Ok((parse_systems(table)?, luau_data::needs(table)?))
+}
+
+fn parse_systems(native: &Table) -> Result<BTreeSet<String>, Error> {
     let mistake =
         || "`native` needs a list `systems`, such as { \"x86_64-unknown-linux-gnu\" }".to_owned();
-    let systems = table_of(native, "native")?.get("systems");
+    let systems = native.get("systems");
     let systems = systems.and_then(Value::table).ok_or_else(mistake)?;
     if systems.items.is_empty() || !systems.fields.is_empty() {
         return Err(mistake());
@@ -275,6 +292,24 @@ return {
             assert_eq!(read.name.as_deref(), Some("shop"));
             assert_eq!(read.dependencies["pears"], release);
         }
+    }
+
+    #[test]
+    fn a_native_module_can_say_what_it_needs() {
+        let native = |needs: &str| {
+            format!("return {{ package = {{}}, native = {{ systems = {{ \"a\" }}{needs} }} }}")
+        };
+        assert!(parse(&native("")).unwrap().needs.is_empty());
+        let manifest = parse(&native(", needs = { \"objects\", \"spawn\" }")).unwrap();
+        let source: Source = "a/pears@v1.0.0".parse().unwrap();
+        assert!(manifest.check_offered(&source, &needs::all()).is_ok());
+        let error = manifest.check_offered(&source, &["objects"]).unwrap_err();
+        assert!(error.starts_with("`a/pears@v1.0.0`: it needs"), "{error}");
+        let error = parse(&native(", needs = \"spawn\"")).err().unwrap();
+        assert!(
+            error.contains("`needs` in `native` is not a list"),
+            "{error}"
+        );
     }
 
     #[test]

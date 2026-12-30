@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 luau-vm = { path = "../luau-vm" }
 neoc-disk = { path = "../neoc-disk" }
+neoc-packages = { path = "../neoc-packages" }
 
 [dev-dependencies]
 serde_json = "1"

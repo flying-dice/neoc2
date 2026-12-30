@@ -65,12 +65,23 @@ fn a_host_links_only_what_it_offers() {
 
 /// Runs `main.luau` with this content, in a folder that also has the example `nursery` of `neoc-module` as a native module.
 fn run(program: &str, script: &str) -> Output {
+    run_with(program, script, None)
+}
+
+/// With a manifest beside `native.luau`, and then a library that cannot be opened.
+fn run_with(program: &str, script: &str, manifest: Option<&str>) -> Output {
     let folder = tempfile::tempdir().unwrap();
     let module = folder.path().join("nursery");
     fs::create_dir(&module).unwrap();
     // The library takes the place of this file.
     fs::write(module.join("native.luau"), "").unwrap();
-    fs::copy(nursery(), module.join("native.so")).unwrap();
+    match manifest {
+        Some(manifest) => {
+            fs::write(module.join("loom.config.luau"), manifest).unwrap();
+            fs::write(module.join("native.so"), "damaged").unwrap();
+        }
+        None => _ = fs::copy(nursery(), module.join("native.so")).unwrap(),
+    }
     fs::write(folder.path().join("main.luau"), script).unwrap();
     Command::new(program)
         .arg("main.luau")
@@ -126,5 +137,28 @@ fn only_a_host_that_offers_what_a_native_module_wants_loads_it() {
             "{output:?}"
         );
         assert!(output.stdout.is_empty());
+    }
+}
+
+#[test]
+fn a_host_refuses_what_it_does_not_offer_before_it_opens_the_library() {
+    let manifest = r#"return { native = { needs = { "create_vm", "wait" } } }"#;
+    let script = "require('./nursery/native')";
+    for (program, missing) in [
+        (MINIMAL, "`create_vm`, `wait`"),
+        (TASKS, "`create_vm`"),
+        (FULL, ""),
+    ] {
+        let output = run_with(program, script, Some(manifest));
+        assert!(!output.status.success(), "{output:?}");
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            error.contains("could not load the native module"),
+            "{error}"
+        );
+        let refusal = format!("it needs what is not offered by this program: {missing}");
+        // What `full-host` offers is all of it, so it tries to open the library.
+        assert_eq!(error.contains("it needs"), !missing.is_empty(), "{error}");
+        assert!(missing.is_empty() || error.contains(&refusal), "{error}");
     }
 }
