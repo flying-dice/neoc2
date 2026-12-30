@@ -37,7 +37,7 @@ const TYPES_OF_ORCHARD: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../orchard-native/generated/native.luau"
 );
-const NEEDS_OF_ORCHARD: &str = r#""can_ask", "items", "listed_results", "loops", "objects", "optional_integers", "optional_objects", "several_in_loops", "several_results""#;
+const NEEDS_OF_ORCHARD: &str = r#""can_ask", "items", "listed_results", "loops", "objects", "objects_in_results", "optional_integers", "optional_objects", "several_in_loops", "several_results""#;
 const MY_SYSTEM: &str = env!("SYSTEM");
 const MANIFEST: &str = "loom.config.luau";
 const OTHER_SYSTEM: &str = "z80-sharp-mz700";

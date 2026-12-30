@@ -13,8 +13,8 @@ use crate::{
     interface::{self, Payload, Returned, flag, kind},
     module::Described,
     typed::{
-        Argument, Function, Outcome, Sealed, Value, catch_panic, drop_panic, forget_function,
-        forgotten_function, plain,
+        Argument, Function, Outcome, Sealed, Single, Value, catch_panic, drop_panic,
+        forget_function, forgotten_function, plain,
     },
 };
 
@@ -88,6 +88,7 @@ use crate::{
 /// ```
 ///
 /// A function can also return an `Option<Object<T>>`, for what need not be there: a script gets `nil` for a `None`. It cannot take one.
+/// Either can be one of [several results](crate::Module::function), but not of those of an entry of a loop.
 ///
 /// ```
 /// use neoc_module::{Module, Object, ScriptObject};
@@ -261,6 +262,30 @@ impl<T: ScriptObject> Methods<T> {
     /// # assert!(!neoc_module_v2().is_null());
     /// ```
     ///
+    /// An object can be an entry, but not one of the values of a tuple:
+    ///
+    /// ```compile_fail
+    /// # use neoc_module::{Methods, Object, ScriptObject};
+    /// # struct Basket(Vec<String>);
+    /// # struct Fruit;
+    /// # impl ScriptObject for Fruit {
+    /// #     const NAME: &'static str = "Fruit";
+    /// # }
+    /// # impl<'a> IntoIterator for &'a Basket {
+    /// #     type Item = &'a String;
+    /// #     type IntoIter = std::slice::Iter<'a, String>;
+    /// #     fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+    /// # }
+    /// impl ScriptObject for Basket {
+    ///     const NAME: &'static str = "Basket";
+    ///
+    ///     fn methods(methods: Methods<Self>) -> Methods<Self> {
+    ///         methods.iterable(|name: &String| (name.clone(), Object::new(Fruit)))
+    ///     }
+    /// }
+    /// # neoc_module::Module::new().function("open", || neoc_module::Object::new(Basket(Vec::new()))).into_libraries();
+    /// ```
+    ///
     /// Luau ends a loop at `nil`, so the first or only value of an entry cannot be one. A function that returns an `Option`,
     /// [`Data`](crate::Data) or `()` does not compile, nor one with such a first value in a tuple, nor an `Option` of a tuple. The later
     /// values of a tuple can be `nil`. An [`Item`](crate::Item) is never `nil`, but an `Option` of one can be:
@@ -384,7 +409,7 @@ impl<T: ScriptObject> Methods<T> {
         const {
             assert!(
                 kind::can_be_entry(R::KIND),
-                "an entry of a loop has 3 values at most, and the first cannot be `nil`, where Luau would end it: not an `Option`, `Data` or `()`, and no `Option` of a tuple"
+                "an entry of a loop has 3 values at most, and the first cannot be `nil`, where Luau would end it: not an `Option`, `Data` or `()`, and no `Option` of a tuple. Of several values, none can be an object"
             );
         }
         forget_function(give);
@@ -403,6 +428,7 @@ impl<T: ScriptObject> Methods<T> {
             result: kind::OBJECT,
             result_type: Some(TypeOf::of_iterator::<T, F, R>()),
             listed: &[],
+            listed_types: &[],
             flags: flag::STARTS_LOOP,
             call: start_loop::<T>,
         });
@@ -476,8 +502,9 @@ where
             types: const { &[Some(TypeOf::of_iterator::<T, F, R>())] },
             result: R::KIND,
             result_type: R::TYPE,
-            // An entry is one value.
+            // An entry is never listed.
             listed: &[],
+            listed_types: &[],
             flags: flag::NEXT,
             call: next_entry::<T, F, R>,
         }],
@@ -614,10 +641,13 @@ impl<T: ScriptObject> Argument for Object<T> {
     }
 }
 
+impl<T: ScriptObject> Single for Object<T> {}
+
 impl<T: ScriptObject> Value for Object<T> {
     type During<'call> = Self;
     const KIND: u32 = kind::OBJECT;
     const TYPE: Option<TypeOf> = Some(TypeOf::of::<T>());
+    const FREE_OBJECT: Option<unsafe extern "C" fn(*mut c_void)> = Some(free::<T>);
 
     fn give(value: Self) -> Returned {
         let object = Box::into_raw(Box::new(value.into_inner())).cast();
@@ -629,6 +659,7 @@ impl<T: ScriptObject> Value for Option<Object<T>> {
     type During<'call> = Self;
     const KIND: u32 = kind::OPTIONAL_OBJECT;
     const TYPE: Option<TypeOf> = Some(TypeOf::of::<T>());
+    const FREE_OBJECT: Option<unsafe extern "C" fn(*mut c_void)> = Some(free::<T>);
 
     fn give(value: Self) -> Returned {
         let object = value.map_or(ptr::null_mut(), |value| {

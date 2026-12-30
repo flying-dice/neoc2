@@ -437,19 +437,17 @@ fn a_library_that_cargo_built_is_recorded_and_staged() {
     assert!(!native_release(&["report", ORCHARD, SOURCE, &results, "--require-all"]).0);
 }
 
-/// `orchard` has each kind of its listed results elsewhere too, so this library has kinds that only a listed result has.
-#[test]
-fn the_kinds_of_listed_results_are_recorded() {
+/// Records a library with this `source`, whose package has this `name`, so that tests can build them at the same time.
+fn record_library(name: &str, source: &str) -> (Folders, Record) {
     let target = concat!(env!("CARGO_TARGET_TMPDIR"), "/..");
     let folders = Folders::new(&[THIS]);
     let module = concat!(env!("CARGO_MANIFEST_DIR"), "/../neoc-module");
     let manifest = format!(
-        "[package]\nname = \"listed\"\nedition = \"2024\"\n[lib]\ncrate-type = [\"cdylib\"]\n\
+        "[package]\nname = \"{name}\"\nedition = \"2024\"\n[lib]\ncrate-type = [\"cdylib\"]\n\
          [dependencies]\nneoc-module = {{ path = '{module}' }}\n[workspace]\n"
     );
     folders.write("package/Cargo.toml", manifest.as_bytes());
     fs::create_dir(folders.package().join("src")).unwrap();
-    let source = "neoc_module::export!(|| neoc_module::Module::new().function(\"f\", || (1_u32, Some(2_u64), 3_u32, true)));\n";
     folders.write("package/src/lib.rs", source.as_bytes());
     // `record` builds only with a lock file.
     let mut cargo = Command::new("cargo");
@@ -460,19 +458,58 @@ fn the_kinds_of_listed_results_are_recorded() {
     let (package, assets) = (folders.package(), folders.assets());
     let arguments = ["--target-dir", target];
     let record = record(&package, SOURCE, &assets, &arguments).unwrap();
+    (folders, record)
+}
+
+/// Both of these `needs` are refused with one of the two left out, and staged with both.
+fn needs_all_of(folders: &Folders, record: &Record, needs: &[&str]) {
+    let names = needs.iter().map(|name| (*name).to_owned());
+    assert_eq!(record.needs, names.collect::<BTreeSet<_>>(), "{record:?}");
+    let list = |needs: &[&str]| {
+        let quoted: Vec<_> = needs.iter().map(|name| format!("\"{name}\"")).collect();
+        format!("{{{}}}", quoted.join(", "))
+    };
+    let expected = format!("write `needs = {}` in `native`", list(needs));
+    for left_out in needs {
+        let wrong: Vec<_> = needs
+            .iter()
+            .filter(|name| *name != left_out)
+            .copied()
+            .collect();
+        folders.need(&list(&wrong));
+        folders.refuses(&expected);
+    }
+    folders.need(&list(needs));
+    assert_eq!(folders.stage(false).unwrap(), Vec::<String>::new());
+}
+
+/// `orchard` has each kind of its listed results elsewhere too, so this library has kinds that only a listed result has.
+#[test]
+fn the_kinds_of_listed_results_are_recorded() {
+    let source = "neoc_module::export!(|| neoc_module::Module::new().function(\"f\", || (1_u32, Some(2_u64), 3_u32, true)));\n";
+    let (folders, record) = record_library("listed", source);
     for kind in [kind::U32, kind::BOOL, kind::OPTIONAL_U64] {
         assert!(record.kinds.contains(&kind), "{record:?}");
     }
-    let needs = ["listed_results", "optional_integers"].map(str::to_owned);
-    assert_eq!(record.needs, BTreeSet::from(needs), "{record:?}");
+    needs_all_of(&folders, &record, &["listed_results", "optional_integers"]);
+}
 
-    let expected = r#"write `needs = {"listed_results", "optional_integers"}` in `native`"#;
-    for wrong in [r#"{ "listed_results" }"#, r#"{ "optional_integers" }"#] {
-        folders.need(wrong);
-        folders.refuses(expected);
-    }
-    folders.need(r#"{ "listed_results", "optional_integers" }"#);
-    assert_eq!(folders.stage(false).unwrap(), Vec::<String>::new());
+#[test]
+fn objects_among_several_results_are_recorded() {
+    let source = |result: &str| {
+        format!(
+            "use neoc_module::{{Module, Object, ScriptObject}};\n\
+             struct End;\n\
+             impl ScriptObject for End {{ const NAME: &'static str = \"End\"; }}\n\
+             neoc_module::export!(|| Module::new().function(\"f\", || {result}));\n"
+        )
+    };
+    let (folders, record) = record_library("paired", &source("(Object::new(End), true)"));
+    needs_all_of(&folders, &record, &["objects", "objects_in_results"]);
+    let (folders, record) =
+        record_library("four", &source("(1_u32, true, 3_u32, Object::new(End))"));
+    let needs = ["listed_results", "objects", "objects_in_results"];
+    needs_all_of(&folders, &record, &needs);
 }
 
 #[test]

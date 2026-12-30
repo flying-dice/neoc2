@@ -124,11 +124,15 @@ export type Pantry<K, V> = typeof(setmetatable({} :: {}, {} :: {
         ---
         --- If it fails, the `code` of the error is `claimed`.
         claim: (self: Pantry<K, V>, key: K, value: V) -> (),
+        --- An object beside a number.
+        counted: (self: Pantry<K, V>) -> (Pantry<K, V>, number),
         --- The key and the value that come first.
         first: (self: Pantry<K, V>) -> (K?, V?),
         get: (self: Pantry<K, V>, key: K) -> V?,
         has_value: (self: Pantry<K, V>, value: V) -> boolean,
         insert: (self: Pantry<K, V>, key: K, value: V) -> V?,
+        --- What [`first`](Self::first) gives copies of, this takes, and the map is gone after it.
+        into_first: (self: Pantry<K, V>) -> (K?, V?),
         is_empty: (self: Pantry<K, V>) -> boolean,
         len: (self: Pantry<K, V>) -> number,
         pop_first: (self: Pantry<K, V>) -> (K?, V?),
@@ -245,11 +249,15 @@ return (nil :: any) :: {
         ---
         --- If it fails, the `code` of the error is `claimed`.
         claim: (self: any, key: any, value: any) -> (),
+        --- An object beside a number.
+        counted: (self: any) -> (any, number),
         --- The key and the value that come first.
         first: (self: any) -> (any?, any?),
         get: (self: any, key: any) -> any?,
         has_value: (self: any, value: any) -> boolean,
         insert: (self: any, key: any, value: any) -> any?,
+        --- What [`first`](Self::first) gives copies of, this takes, and the map is gone after it.
+        into_first: (self: any) -> (any?, any?),
         is_empty: (self: any) -> boolean,
         len: (self: any) -> number,
         new: () -> Pantry<any, any>,
@@ -293,6 +301,10 @@ return (nil :: any) :: {
     ---
     --- If it fails, the `code` of the error is the name of its kind, or else `parse_int_error`.
     count_trees: (text: string) -> number,
+    --- Two objects of different types, or neither for a rotten fruit: a basket with the fruit, and how ripe it is.
+    ---
+    --- If it fails, the `code` of the error is `rotten`.
+    crated: (fruit: string, days: number) -> (Basket, Ripeness),
     days_left: (days: number) -> number?,
     deepest_root: () -> i64,
     --- The script chooses the type, so there are two signatures.

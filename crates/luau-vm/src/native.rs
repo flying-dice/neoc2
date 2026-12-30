@@ -58,7 +58,7 @@ use crate::{
 /// - `DATA` is in `data.rs`, and so are `ITEM`, `OPTIONAL_ITEM` and `KEY`, whose values can be of several types.
 /// - An optional 64-bit integer has its `OPTIONAL_` kind in each function of this macro.
 /// - Several results are in `is_result` and `gives_integer_types`, and in `needs_integer_types` and `give` of this macro, which give
-///   each as one.
+///   each as one. Those of a function with objects are given in `objects.rs`.
 /// - What only a result can be is in `is_result` and `give` of this macro: `NOTHING`, `LIST_OF_TEXT` and `LIST_OF_BYTES`.
 /// - `ERROR` and `PANIC` are in `give_or_raise`.
 macro_rules! kinds {
@@ -244,13 +244,24 @@ fn are_known_results(kind: u32) -> bool {
         && kind::several(&items[..count], can_be_missing) == kind
 }
 
-/// As [`are_known_results`], for a function whose values are listed behind its parameters.
+/// As [`are_known_results`], for a function whose values are listed behind its parameters. Some can be objects, if the interface
+/// has them. `Check` looks at their types with those of [`object_values`].
 fn are_known_listed_results<F: Callee>(function: &'static F) -> bool {
-    kind::is_listed_result(function.result().kind)
-        // SAFETY: the library has as many as this, which is checked above, behind the parameters.
-        && unsafe { function.listed() }.all(|value| {
-            value.object == 0 && value.kind != kind::NOTHING && is_single_result(value.kind)
-        })
+    let kind = function.result().kind;
+    if !kind::is_listed_result(kind) {
+        return false;
+    }
+    let mut has_object = false;
+    // SAFETY: the library has as many as this, which is checked above, behind the parameters.
+    let are_known = unsafe { function.listed() }.all(|value| {
+        if F::CAN_HAVE_OBJECTS && is_object_result(value.kind) {
+            has_object = true;
+            return true;
+        }
+        value.object == 0 && value.kind != kind::NOTHING && is_single_result(value.kind)
+    });
+    // Without an object, 2 or 3 values are not listed.
+    are_known && (has_object || kind::listed_count(kind) > kind::MOST_IN_ONE_KIND)
 }
 
 fn is_result<F: Callee>(function: &'static F) -> bool {
@@ -634,7 +645,10 @@ impl Check {
             has_type(value.kind) && unsafe { is_iterator(&self.types[value.object as usize]) }
         };
         let own = usize::from(of_loop == flag::NEXT);
+        // SAFETY: as above, and `is_result` has passed the result.
+        let mut listed = unsafe { function.listed() };
         if function.parameters().skip(own).any(is_hidden)
+            || listed.any(is_hidden)
             || of_loop != flag::STARTS_LOOP && is_hidden(result)
         {
             return Err(format!(
@@ -733,9 +747,15 @@ fn takes_only(method: &'static v2::Function, kind: u32) -> bool {
     parameters.len() == 1 && parameters.all(|parameter| parameter.kind == kind)
 }
 
-/// The parameters and the result that are objects.
+/// The parameters, the result and the listed values that are objects. The result of the function must have passed `is_result` or
+/// be an object.
 fn object_values<F: Callee>(function: &'static F) -> impl Iterator<Item = Signature> {
-    let values = function.parameters().chain([function.result()]);
+    // SAFETY: as above, so as many are there as the kind says.
+    let listed = unsafe { function.listed() };
+    let values = function
+        .parameters()
+        .chain([function.result()])
+        .chain(listed);
     values.filter(|value| has_type(value.kind))
 }
 
@@ -1179,7 +1199,7 @@ impl<A> Drop for Answer<A> {
     }
 }
 
-/// `types` finds those of the library. It is only asked for a result that is an object.
+/// `types` finds those of the library. It is only asked for a result that can have an object.
 ///
 /// # Safety
 /// `returned` must be what this function has returned, and must stay there during the call.
@@ -1216,6 +1236,11 @@ unsafe fn give_or_raise<'call, F: Callee, O: Objects<'call>>(
             kind::OBJECT | kind::OPTIONAL_OBJECT if O::CAN_HOLD => {
                 let of = &types(&state)[function.result().object as usize];
                 objects::give(state, of, payload.object)
+            }
+            // Some of the values can be objects.
+            kind if O::CAN_HOLD && kind & kind::LISTED != 0 => {
+                let types = types(&state);
+                objects::give_several(state, function, types, payload.several)
             }
             kind => give(state, function, kind, payload),
         }

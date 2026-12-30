@@ -87,7 +87,7 @@ To offer a crate as it is, [generate the module](#generate-one-from-a-crate) ins
 A function that takes any table takes a [`neoc_module::Data`](../crates/neoc-module/src/data.rs), and one that returns a table returns that. A list of texts can also be
 a `Vec<&str>` or `Vec<&[u8]>`. A script can leave out an argument that is an `Option`, such as `Option<u32>`, `Option<u64>` or `Option<&str>`. For an `Option<u32>`, the text `"1"` is an error, though a script can pass it for a `u32`. A table is either a list without gaps or a map with
 texts as names, and an empty one comes as a list. A result that is an `Option` is `nil` in the script if it is `None`, also
-of a number, a text, a list or `Data`. A function can return 2 to 8 of these as a tuple, such as `(&str, u64)`, and the script gets as many results. An `Option` of such a tuple is one `nil` if it is `None`. An object cannot be in a tuple. A library with a tuple, or with an `Option` of a 64-bit integer, needs a `neoc` that knows them: an older one refuses the whole module. A tuple of 4 or more needs a newer `neoc` than one of 2 or 3. Two functions can share a name with [`neoc_module::Either`](../crates/neoc-module/src/typed.rs), and a script gets the one for the kinds of what it passed. Both take the same number of arguments, and if one returns `()`, so does the other. If they differ in the kind of an argument, or one has an `Option`, a list or `Data`, the text `"1"` is no number at any argument, and no argument can be a 64-bit integer or an `Option` of one. If only one of the two returns a 64-bit integer, an `Option` of one or a tuple, or both return different ones, the pair does not compile. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
+of a number, a text, a list or `Data`. A function can return 2 to 8 of these as a tuple, such as `(&str, u64)`, and the script gets as many results. An `Option` of such a tuple is one `nil` if it is `None`. An [object](#objects) can be in a tuple too. A library with a tuple, or with an `Option` of a 64-bit integer, needs a `neoc` that knows them: an older one refuses the whole module. A tuple of 4 or more needs a newer `neoc` than one of 2 or 3. Two functions can share a name with [`neoc_module::Either`](../crates/neoc-module/src/typed.rs), and a script gets the one for the kinds of what it passed. Both take the same number of arguments, and if one returns `()`, so does the other. If they differ in the kind of an argument, or one has an `Option`, a list or `Data`, the text `"1"` is no number at any argument, and no argument can be a 64-bit integer or an `Option` of one. If only one of the two returns a 64-bit integer, an `Option` of one or a tuple, or both return different ones, the pair does not compile. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
 the script gets an error with a `code` and a `message`. An argument or a result with more than 4,194,304 values or 256 MB of text in tables is an error too. What is in several
 places counts for each.
 
@@ -169,6 +169,8 @@ neoc_module::export!(|| Module::new().function("open", open));
   stays open, see [below](#wait-for-something-that-stays-open).
 - A function can return an `Option<Object<T>>`, and a `Result` of one: a script gets `nil` for a `None`. It cannot take one. Two functions that share a name with `Either` cannot have objects. A function that takes an `Object<T>` cannot also have an
   argument that is an `Option` or a list of texts: `neoc` has given the object away when these are checked, so a wrong value would destroy it.
+- A function can give objects as several results, as in `(Object<Reader>, Object<Writer>)`, also with other values and in an `Option` of a tuple. Each is an object of its own in the script. If the function
+  fails, the script gets none. An entry of a loop cannot have an object among several values. [Name `objects_in_results`](#say-what-the-library-needs) for this.
 - A `neoc` that does not know objects, or what a module does with them, refuses the whole module: "'open' needs a newer version of neoc".
 
 #### Say how much memory the library holds
@@ -412,8 +414,9 @@ native = {
 | `optional_objects` | a function that returns an `Option` of an object. Name `objects` too |
 | `loops` | a type that scripts can [loop over](#loops). Name `objects` too |
 | `optional_integers` | an `Option<u64>` or `Option<i64>` as an argument or a result |
-| `several_results` | a function that returns 2 or 3 values, as a tuple or as pairs in a pair |
+| `several_results` | a function that returns 2 or 3 values without an object, as a tuple or as pairs in a pair |
 | `listed_results` | a function that returns 4 to 8 values, in the same way |
+| `objects_in_results` | a function that returns an [object](#objects), or an `Option` of one, as one of 2 to 8 values. Name `objects` too, and `listed_results` for 4 or more |
 | `several_in_loops` | a type whose [loop](#loops) gives a tuple for each entry. Name `loops` and `several_results` too |
 | `items` | a [`neoc_module::Item` or `Key`](#containers) as an argument, a result or an entry |
 | `can_ask` | a function that [asks whether anybody waits](#stop-when-nobody-waits), also each `async fn` of a generated module |
@@ -507,8 +510,8 @@ The command builds no library. What is still yours to do:
 - Run the command again with the same `--target`s after an update of the crate.
 
 A generated module has functions with up to 8 results, also ones that are missing together, and with 64-bit integers that can be missing. Each value of a pair in another pair is a result of its own.
-A pair with an object in it is not there, nor is one that ends with an `Option` of a pair, such as `(u32, Option<(u32, u32)>)`, nor a loop with a pair for each entry, and `native.md` says at its end what else is not. A module with several results or an optional
-64-bit integer needs a `neoc` that knows them, and 4 results or more need a newer one than 2 or 3: an older one refuses the whole module with "needs a newer version of neoc".
+Objects can be among them. A pair that ends with an `Option` of a pair is not there, such as `(u32, Option<(u32, u32)>)`, nor is a loop with a pair in each entry, or with an object among the values of each, and `native.md` says at its end what else is not. A module with several results or an optional
+64-bit integer needs a `neoc` that knows them, and 4 results or more need a newer one than 2 or 3, as do objects among several results: an older one refuses the whole module with "needs a newer version of neoc".
 
 A generated module converts no number to a text, and no text to a number, where Rust's caller could pass either. So `max(10, 9)` of std is an
 error and not `"9"`. A function that takes only a text in Rust takes a number too, as Luau's own functions do. For this it uses

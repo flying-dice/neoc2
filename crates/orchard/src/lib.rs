@@ -233,6 +233,11 @@ pub fn packed(fruit: &str) -> Result<Basket, Rotten> {
     Ok(basket)
 }
 
+/// Two objects of different types, or neither for a rotten fruit: a basket with the fruit, and how ripe it is.
+pub fn crated(fruit: &str, days: u32) -> Result<(Basket, Ripeness), Rotten> {
+    Ok((packed(fruit)?, Ripeness::new(days)))
+}
+
 /// Gives a [`Tree`], which gives a seed again.
 pub struct Seed(u32);
 
@@ -496,10 +501,15 @@ impl<K: Ord, V> Pantry<K, V> {
         self.0.pop_first()
     }
 
-    /// An object in a pair, which a native module cannot return.
+    /// An object beside a number.
     pub fn counted(self) -> (Self, usize) {
         let count = self.0.len();
         (self, count)
+    }
+
+    /// What [`first`](Self::first) gives copies of, this takes, and the map is gone after it.
+    pub fn into_first(self) -> Option<(K, V)> {
+        self.0.into_iter().next()
     }
 
     /// What a script chooses in an `Option`, which a native module cannot take.

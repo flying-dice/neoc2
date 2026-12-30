@@ -94,7 +94,7 @@ pub struct Module {
 #[repr(C)]
 pub struct Function {
     pub name: Text,
-    /// The [kinds](kind) of its arguments. For 4 or more [several results](kind::several), theirs follow in the same array.
+    /// The [kinds](kind) of its arguments. For [listed](kind::LISTED) several results, theirs follow in the same array.
     pub parameters: List<u32>,
     /// The [kind] of what it returns, if it neither fails nor panics.
     pub result: u32,
@@ -304,20 +304,24 @@ pub mod kind {
     /// In the kind of several results: all of them can be missing together.
     pub const ALL_CAN_BE_MISSING: u32 = 1 << 24;
 
-    /// In the kind of several results: the kinds of the values are listed behind the parameters, as for 4 or more [several] results.
+    /// In the kind of several results: the kinds of the values are listed behind the parameters, as [several] results say when.
     pub const LISTED: u32 = 1 << 25;
 
     /// The kind of a result that is 2 to 8 values, which a script gets one after the other. Only a result can be one.
     ///
-    /// For 2 or 3 values, the kind of the first one is in the lowest byte, that of the second in the next one, and that of the third,
+    /// There are two forms. The listed one is for 4 to 8 values, and for 2 or 3 of which one or more is an [`OBJECT`] or an
+    /// [`OPTIONAL_OBJECT`]. The compact one is for 2 or 3 values without an object, and `neoc` refuses these listed.
+    ///
+    /// In the compact form, the kind of the first one is in the lowest byte, that of the second in the next one, and that of the third,
     /// or 0, in the third one. The highest byte is 0, or 1 if all of them can be missing together. In C, for a `TEXT` and a `U64`
     /// that can be missing: `5 | 10 << 8 | 1 << 24`.
     ///
-    /// For 4 to 8 values, the kind is [`LISTED`], with their number in the lowest byte, and [`ALL_CAN_BE_MISSING`] if so. All other
+    /// In the listed form, the kind is [`LISTED`], with their number in the lowest byte, and [`ALL_CAN_BE_MISSING`] if so. All other
     /// bits are 0. Their kinds are in memory directly behind the last parameter of the function, in the array that `parameters.first`
     /// points to, one for each value in their order. `parameters.count` still counts only the parameters, so with `count` parameters
     /// and `n` values the array has `count + n` elements. Without parameters, `first` must point to the kinds of the values too. In
-    /// the first interface an element is a `u32`, and in [`v2`](super::v2) a [`Value`](super::v2::Value) whose `object` is 0. In C,
+    /// the first interface an element is a `u32`, and in [`v2`](super::v2) a [`Value`](super::v2::Value) whose `object` is the place of
+    /// its type for an object, and 0 for other kinds. The `object` of the function's own result stays 0. In C,
     /// for a function of the first interface that takes a `U32` and returns four values:
     ///
     /// ```c
@@ -325,7 +329,9 @@ pub mod kind {
     /// /* parameters = { kinds, 1 }, result = 1u << 25 | 4 */
     /// ```
     ///
-    /// A value can have each kind that a result of one value can have, but [`NOTHING`], [`ERROR`], [`PANIC`] and those of objects.
+    /// A value can have each kind that a result of one value can have, but [`NOTHING`], [`ERROR`] and [`PANIC`]. Only
+    /// [`v2`](super::v2) has objects, so in the first interface `neoc` refuses a function with one among its results. Who owns
+    /// those objects, the [docs of `v2`](super::v2) say.
     ///
     /// [`Returned::kind`](super::Returned::kind) is this number, and `several` of the payload points to the values. If they are
     /// all missing, the kind is [`NOTHING`] instead, and a script gets one `nil`.
@@ -342,7 +348,13 @@ pub mod kind {
         } else {
             0
         };
-        let is_listed = items.len() > MOST_IN_ONE_KIND;
+        let mut is_listed = items.len() > MOST_IN_ONE_KIND;
+        let mut place = 0;
+        while place < items.len() {
+            // Only a list has room for the type of each.
+            is_listed |= matches!(items[place], OBJECT | OPTIONAL_OBJECT);
+            place += 1;
+        }
         if is_listed {
             kind |= LISTED | items.len() as u32;
         }
@@ -375,12 +387,11 @@ pub mod kind {
         }
     }
 
-    /// Whether this is the kind of 4 to 8 [`several`] results, with no bit that has no meaning here.
+    /// Whether this is the kind of 2 to 8 [`LISTED`] [`several`] results, with no bit that has no meaning here. Of 2 or 3, one
+    /// must be an object, which only the listed kinds say.
     pub const fn is_listed_result(kind: u32) -> bool {
         let count = listed_count(kind);
-        kind & !(ALL_CAN_BE_MISSING | 0xFF) == LISTED
-            && count > MOST_IN_ONE_KIND
-            && count <= MOST_RESULTS
+        kind & !(ALL_CAN_BE_MISSING | 0xFF) == LISTED && count >= 2 && count <= MOST_RESULTS
     }
 
     /// Whether this is more than a kind of a single value.
@@ -389,8 +400,8 @@ pub mod kind {
     }
 
     /// Whether a function can give this for each step of a loop. Luau ends a loop where the first value is `nil`, so that one cannot be.
-    /// Of [`several`] results, the others can be, but not all of them together. An entry has 3 values at most: this number does not say
-    /// what the first of [`LISTED`] ones is.
+    /// Of [`several`] results, the others can be, but not all of them together. An entry has 3 values at most, and none of several is
+    /// an object: this number does not say what the first of [`LISTED`] ones is.
     pub const fn can_be_entry(kind: u32) -> bool {
         let first = if is_several(kind) {
             if kind & (ALL_CAN_BE_MISSING | LISTED) != 0 {
@@ -411,11 +422,15 @@ pub mod kind {
 ///
 /// - `neoc` owns the handle that a script holds, and the library the value behind it. A result of the kind [`OBJECT`](kind::OBJECT) gives
 ///   the value to `neoc`, which must not have it already. It is apart from what [`Returned::free`] is for, so that never frees an object.
+/// - Objects among [several results](kind::several) are the same. With a result of the kind that the function declares, each object in the
+///   array that is not null is `neoc`'s from then on, also if `neoc` raises an error for one of the values. Each is a value of its own.
+///   [`Returned::free`] frees only the array and the other payloads. With [`ERROR`](kind::ERROR) or [`PANIC`](kind::PANIC), the library
+///   has freed what it made.
 /// - `neoc` calls the [`free`](ObjectType::free) of the type exactly once for each object that it still has, always on the thread of its VM.
 /// - An argument of the kind [`OBJECT_TO_TAKE`](kind::OBJECT_TO_TAKE) is the function's from the start of the call: it frees it, also if it fails
 ///   or panics, and `neoc` does not. Any other stays `neoc`'s, and is there until `neoc` has read the result and called its `free`.
 /// - An object that a function only reads can be in several arguments of one call. One that it changes or takes is in one only.
-/// - A null object is a bug of the library.
+/// - A null object is a bug of the library, but for an [`OPTIONAL_OBJECT`](kind::OPTIONAL_OBJECT).
 /// - Only a function without [`flag::ON_THREAD`] can have one, so objects need not be safe on several threads.
 ///
 /// # Loops
@@ -429,6 +444,7 @@ pub mod kind {
 ///   It returns the next entry: [`Returned::kind`] is the kind that the method declares, or [`NOTHING`](kind::NOTHING) at the end. An
 ///   [`ERROR`](kind::ERROR) or [`PANIC`](kind::PANIC) is an error in the script, as from any function. It can only declare what [`kind::can_be_entry`] says: a result whose
 ///   first or only value cannot be `nil`, where Luau ends a loop. An entry has 3 values at most. Of several results, the later ones can be `nil`, but not all together.
+///   An entry cannot be [`LISTED`](kind::LISTED), so an object is never one of several values of an entry.
 /// - An iterator type is used nowhere else: not by another function, as an argument or a result, and not as an entry.
 /// - Neither flag goes with the other one, or with any other flag.
 /// - The iterator can point into the object that it was started from. `neoc` frees it before that object is changed, taken or freed, so the library

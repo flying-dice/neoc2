@@ -2,13 +2,13 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 150 | 18 |
+| all | 153 | 17 |
 | associated function | 8 | 0 |
 | associated type | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 1 | 0 |
-| function | 94 | 7 |
-| method | 30 | 3 |
+| function | 95 | 7 |
+| method | 32 | 2 |
 | module | 5 | 1 |
 | struct | 11 | 3 |
 | trait | 0 | 1 |
@@ -39,11 +39,12 @@
 - method `orchard::Measure::measure`: not available: it belongs to a trait
 - struct `orchard::Pantry`: a table, and a loop over a value gives `(&K, &V)`
 - method `orchard::Pantry::claim`: offered as `(&mut Pantry<K, V>, K, V) -> (), or the error 'claimed'`
-- method `orchard::Pantry::counted`: not available: a native module cannot return `(Pantry<K, V>, usize)`: an object cannot be one of several results
+- method `orchard::Pantry::counted`: offered as `(Pantry<K, V>) -> (Pantry<K, V>, usize)`
 - method `orchard::Pantry::first`: offered as `(&Pantry<K, V>) -> Option<(&K, &V)>`
 - method `orchard::Pantry::get`: offered as `(&Pantry<K, V>, &Q) -> Option<&V>`
 - method `orchard::Pantry::has_value`: offered as `(&Pantry<K, V>, &V) -> bool`
 - method `orchard::Pantry::insert`: offered as `(&mut Pantry<K, V>, K, V) -> Option<V>`
+- method `orchard::Pantry::into_first`: offered as `(Pantry<K, V>) -> Option<(K, V)>`
 - method `orchard::Pantry::is_empty`: offered as `(&Pantry<K, V>) -> bool`
 - method `orchard::Pantry::len`: offered as `(&Pantry<K, V>) -> usize`
 - associated function `orchard::Pantry::new`: offered as `() -> Pantry<K, V>`
@@ -88,6 +89,7 @@
 - function `orchard::compost`: offered as `(&str) -> ()`
 - function `orchard::count_later`: offered as `(&str) -> u32, or an error by its kind, else 'parse_int_error'`
 - function `orchard::count_trees`: offered as `(&str) -> u32, or an error by its kind, else 'parse_int_error'`
+- function `orchard::crated`: offered as `(&str, u32) -> (Basket, Ripeness), or the error 'rotten'`
 - function `orchard::days_left`: offered as `(u32) -> Option<u32>`
 - function `orchard::deepest_root`: offered as `() -> i64`
 - function `orchard::describe`: offered as `(f64) -> String` or `(&str) -> String`
@@ -190,15 +192,14 @@
 
 | signatures | count |
 |---|---|
-| of the bindings | 144 |
-| of the native module | 136 |
-| not in it, for what it cannot do with objects | 2 |
+| of the bindings | 146 |
+| of the native module | 139 |
+| not in it, for what it cannot do with objects | 1 |
 | not in it, for several results | 2 |
 | not in it, for `async` | 2 |
 | not in it, for a value of any type | 2 |
 | not in it, for something else | 0 |
 
-- `orchard::Pantry::counted` `(Pantry<K, V>) -> (Pantry<K, V>, usize)`: a native module cannot return `(Pantry<K, V>, usize)`: an object cannot be one of several results
 - `orchard::Pantry::set` `(&mut Pantry<K, V>, K, Option<V>) -> Option<V>`: a native module cannot take `Option<V>`
 - `orchard::gather` `(&str) -> Basket`: a native module cannot give an object from an `async` function: objects stay on the thread of the script, and the function runs on another
 - `orchard::measure` `(&str) -> ((u32, u32), u32)`: a native module cannot have several results beside the other signatures of this function

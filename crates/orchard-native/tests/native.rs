@@ -195,8 +195,8 @@ unsafe fn functions_of(module: &Module, path: &str, all: &mut Functions<Kinds>) 
 struct InLibrary {
     kind: u32,
     object: Option<String>,
-    /// The kinds of the values of a listed result.
-    listed: Vec<u32>,
+    /// The values of a listed result.
+    listed: Vec<InLibrary>,
 }
 
 /// # Safety
@@ -237,7 +237,7 @@ unsafe fn described(
             let mut result = in_library(&function.result, types);
             let count = kind::listed_count(result.kind);
             let listed = function.parameters.behind(count);
-            result.listed = listed.iter().map(|value| value.kind).collect();
+            result.listed = listed.iter().map(|one| in_library(one, types)).collect();
             all.insert(name, (parameters, result));
         }
     }
@@ -445,25 +445,29 @@ fn says(luau: &str, of: &InLibrary) -> bool {
 /// Whether Luau's types say this for several results. Of a pair that can be missing, each has a `?`.
 fn says_several(values: &str, of: &InLibrary) -> bool {
     let several = of.kind;
-    let values: Vec<_> = values.split(", ").collect();
+    let values: Vec<_> = parts(values).collect();
     let are_missing = values.iter().all(|value| value.ends_with('?'));
+    let compact;
     let items = if of.listed.is_empty() {
         let items = kind::items_of(several).into_iter();
-        items.take_while(|&item| item != kind::NOTHING).collect()
-    } else {
-        of.listed.clone()
-    };
-    are_missing == (several & kind::ALL_CAN_BE_MISSING != 0)
-        && values.len() == items.len()
-        && values.iter().zip(items).all(|(value, kind)| {
-            let one = InLibrary {
+        let items = items.take_while(|&item| item != kind::NOTHING);
+        compact = items
+            .map(|kind| InLibrary {
                 kind,
                 object: None,
                 listed: Vec::new(),
-            };
+            })
+            .collect::<Vec<_>>();
+        &compact
+    } else {
+        &of.listed
+    };
+    are_missing == (several & kind::ALL_CAN_BE_MISSING != 0)
+        && values.len() == items.len()
+        && values.iter().zip(items).all(|(value, one)| {
             let without = value.strip_suffix('?').filter(|_| are_missing);
             // A value that can be missing by itself has the `?` anyway.
-            says(without.unwrap_or(value), &one) || are_missing && says(value, &one)
+            says(without.unwrap_or(value), one) || are_missing && says(value, one)
         })
 }
 
@@ -621,7 +625,8 @@ fn the_library_has_the_functions_that_native_luau_declares() {
     // The first interface, which has no place for the types of objects, has the same kinds.
     let kinds = functions.into_iter().map(|(name, (parameters, result))| {
         let parameters = parameters.iter().map(|value| value.kind).collect();
-        (name, (parameters, result.kind, result.listed))
+        let listed = result.listed.iter().map(|value| value.kind).collect();
+        (name, (parameters, result.kind, listed))
     });
     assert_eq!(in_first_interface, kinds.collect());
 }

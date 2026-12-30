@@ -16,6 +16,7 @@ return {
 			"listed_results",
 			"loops",
 			"objects",
+			"objects_in_results",
 			"optional_integers",
 			"optional_objects",
 			"several_in_loops",

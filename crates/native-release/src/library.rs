@@ -329,6 +329,10 @@ unsafe fn values(functions: &[v2::Function], uses: &mut Uses) -> Result<(), Stri
         let listed = unsafe { function.parameters.behind(listed) };
         let all = parameters.iter().chain(listed);
         uses.kinds.extend(all.map(|value| value.kind));
+        let in_results = listed
+            .iter()
+            .filter_map(|value| needs::of_listed(value.kind));
+        uses.combined.extend(in_results);
         uses.kinds.insert(function.result.kind);
         uses.flags |= function.flags;
         uses.combined
