@@ -177,12 +177,8 @@ fn native_in(manifest: &Table) -> Option<&Table> {
 
 /// `neoc install` puts no library into a package that names no systems.
 fn expect_systems(manifest: &Table) -> Result<(), String> {
-    let systems = native_in(manifest).and_then(|native| native.get("systems"));
-    let systems = systems.and_then(Value::table);
-    if systems.is_some_and(|systems| !systems.items.is_empty()) {
-        return Ok(());
-    }
-    Err("its `native` has no list `systems`".to_owned())
+    let native = native_in(manifest).ok_or("it has no table `native`")?;
+    luau_data::systems(native).map(drop)
 }
 
 fn read_manifest(library: &Path, directory: &StartDirectory) -> Result<Table, String> {
@@ -191,10 +187,14 @@ fn read_manifest(library: &Path, directory: &StartDirectory) -> Result<Table, St
     luau_data::parse(&text.map_err(|_| "it is not UTF-8")?)
 }
 
-/// Whether `neoc install` has put the library there. Its record is next to the folder with the files.
+/// Whether `neoc install` has put the library there. Its record is next to the folder with the files. Elsewhere, a file with that name can be
+/// from any other program.
 fn is_installed(library: &Path, directory: &StartDirectory) -> bool {
-    let package = library.parent().and_then(Path::parent);
-    package.is_some_and(|package| directory.is_file(&package.join(neoc_packages::RECORD)))
+    let Some(folder) = library.parent() else {
+        return false;
+    };
+    let is_in_package = matches!(place_of(folder), Place::Package(_));
+    is_in_package && directory.is_file(&folder.with_file_name(neoc_packages::RECORD))
 }
 
 /// `file` must be a full path: for a name alone, the system would look in folders of its own.

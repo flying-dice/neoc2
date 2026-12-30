@@ -223,8 +223,21 @@ Feature: Use a native module
       | loom.config.luau | return { native = { needs = { "spawn" } | Delete the folder neoc_packages and run `neoc install`  |
       | other.luau       | return {}                               | Delete the folder neoc_packages and run `neoc install`  |
       | loom.config.luau | return { package = {}, native = false } | Delete the folder neoc_packages and run `neoc install`  |
-      | loom.config.luau | return { native = { needs = {} } }      | its `native` has no list `systems`                      |
+      | loom.config.luau | return { native = { needs = {} } }      | `native` needs a list `systems`                         |
+      | loom.config.luau | return { native = { systems = { false } } } | `native` needs a list `systems`                         |
+      | loom.config.luau | return { native = { systems = { "a", b = "c" } } } | `native` needs a list `systems`                         |
       | loom.config.luau | return { native = { systems = { "a" }, needs = 1 } } | `needs` in `native` is not a list of names              |
+
+  Scenario: A file `.installed` of another program says nothing about a native module
+    Given a file `.installed` containing:
+      """
+      """
+    And a file `main.luau` containing:
+      """
+      print(require("./pears/native").count())
+      """
+    When I run `neoc --allow pears main.luau`
+    Then stdout is "3"
 
   Scenario: The permission comes before what a package needs
     Given a file `plums/native.luau` containing:
