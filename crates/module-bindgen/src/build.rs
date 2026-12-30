@@ -55,11 +55,10 @@ pub fn native_bindings(bindings: &[Binding]) -> Vec<Binding> {
 
 /// A native module has one function for a name, with an `Either` of the sources of its signatures. So rustc builds that too,
 /// for each function with several. Where it refuses one, it builds what is left without the signatures that have
-/// [several results, or an optional 64-bit integer or object](beside_others), so that these take no signature from a function. Where it
+/// [several results, or an optional 64-bit integer](against_newer), so that these take no signature from a function. Where it
 /// refuses that too, no signature of the function can be in the native module.
 ///
-/// `neoc-module` has no `Either` with objects. A function with several such signatures keeps the only one that is left without
-/// those signatures, and has none if more are left.
+/// `neoc-module` has no `Either` with objects, so of several such signatures a function [keeps at most one](refuse_beside_objects).
 pub fn build_native_functions(
     rustc: &Rustc<'_>,
     crates: &str,
@@ -82,7 +81,7 @@ pub fn build_native_functions(
 struct Combined {
     /// Where its item is.
     place: usize,
-    /// Whether rustc can also build it without the signatures that [`beside_others`] has a reason for.
+    /// Whether rustc can also build it without the signatures that [`against_newer`] has a reason for.
     can_leave_out: bool,
 }
 
@@ -99,7 +98,7 @@ impl Combined {
             }
             // rustc has refused all together, and accepted what was left.
             Ok(function) if self.can_leave_out && function.otherwise.is_none() => {
-                refuse_native(bindings, beside_others);
+                refuse_native(bindings, against_newer);
             }
             Ok(_) => {}
         }
@@ -128,7 +127,7 @@ fn combine_signatures(items: &mut [Item]) -> Vec<(Combined, Attempt)> {
             refuse_beside_objects(bindings, &native);
             continue;
         }
-        let older = older_of(&native);
+        let older = left_without(&native, against_newer);
         let can_leave_out = !older.is_empty() && older.len() < native.len();
         let attempt = Ok(Alternatives {
             function: None,
@@ -145,10 +144,13 @@ fn combine_signatures(items: &mut [Item]) -> Vec<(Combined, Attempt)> {
     all
 }
 
-/// Those that a native module could have before it had several results, and 64-bit integers and objects that can be missing.
-fn older_of(native: &[Binding]) -> Vec<Binding> {
-    let older = native.iter().filter(|one| beside_others(one).is_none());
-    older.cloned().collect()
+/// Those that `against` has no reason for.
+fn left_without(
+    native: &[Binding],
+    against: impl Fn(&Binding) -> Option<NotNative>,
+) -> Vec<Binding> {
+    let left = native.iter().filter(|one| against(one).is_none());
+    left.cloned().collect()
 }
 
 fn together(of: &[Binding]) -> Binding {
@@ -158,10 +160,18 @@ fn together(of: &[Binding]) -> Binding {
     }
 }
 
-/// For several signatures of which one has an object. rustc would say less clearly that they cannot be together.
+/// For several signatures of which one has an object. rustc would say less clearly that they cannot be together. The newer ones go
+/// first, so that they never take the only other one, also if that gives an object that can be missing. If several are left, those
+/// that give one go too.
 fn refuse_beside_objects(bindings: &mut [Binding], native: &[Binding]) {
-    if older_of(native).len() == 1 {
-        refuse_native(bindings, beside_others);
+    let against_optional =
+        |one: &Binding| against_newer(one).or_else(|| against_optional_object(one));
+    if left_without(native, against_newer).len() == 1 {
+        refuse_native(bindings, against_newer);
+        return;
+    }
+    if left_without(native, against_optional).len() == 1 {
+        refuse_native(bindings, against_optional);
         return;
     }
     let reason = "a native module cannot have several signatures with objects";
@@ -174,8 +184,8 @@ fn has_object(binding: &Binding) -> bool {
 }
 
 /// Why a signature can be the one that an `Either` cannot combine with others, although it could be in a native module
-/// alone: it has several results, or a 64-bit integer or an object that can be missing.
-fn beside_others(binding: &Binding) -> Option<NotNative> {
+/// alone: it has several results, or a 64-bit integer that can be missing. Native modules had the other kinds before these.
+fn against_newer(binding: &Binding) -> Option<NotNative> {
     let result = match &binding.result.luau {
         LuauType::Optional(inside) => inside,
         other => other,
@@ -184,17 +194,20 @@ fn beside_others(binding: &Binding) -> Option<NotNative> {
         let reason = "a native module cannot have several results beside the other signatures of this function";
         return Some(NotNative::needing(Needs::SeveralResults, reason));
     }
-    if matches!(&binding.result.luau, LuauType::Optional(inside) if matches!(**inside, LuauType::Held(..)))
-    {
-        let reason = "a native module cannot have an object in an `Option` beside the other signatures of this function";
-        return Some(NotNative::needing(Needs::Objects, reason));
-    }
     let is_optional_large = |of: &LuauType| matches!(of, LuauType::Optional(inside) if matches!(**inside, LuauType::U64 | LuauType::I64));
     let has_optional_large = binding.types().any(|of| is_optional_large(&of.luau));
     has_optional_large.then(|| {
         NotNative::new(
             "a native module cannot have a 64-bit integer in an `Option` beside the other signatures of this function",
         )
+    })
+}
+
+fn against_optional_object(binding: &Binding) -> Option<NotNative> {
+    let gives_one = matches!(&binding.result.luau, LuauType::Optional(inside) if matches!(**inside, LuauType::Held(..)));
+    gives_one.then(|| {
+        let reason = "a native module cannot have an object in an `Option` beside the other signatures of this function";
+        NotNative::needing(Needs::Objects, reason)
     })
 }
 
