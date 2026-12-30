@@ -191,20 +191,7 @@ fn path_on_github(source: &str) -> Option<&str> {
 /// The systems, and what the native modules need.
 fn parse_native(native: &Value) -> Result<(BTreeSet<String>, BTreeSet<String>), Error> {
     let table = table_of(native, "native")?;
-    Ok((parse_systems(table)?, luau_data::needs(table)?))
-}
-
-fn parse_systems(native: &Table) -> Result<BTreeSet<String>, Error> {
-    let mistake =
-        || "`native` needs a list `systems`, such as { \"x86_64-unknown-linux-gnu\" }".to_owned();
-    let systems = native.get("systems");
-    let systems = systems.and_then(Value::table).ok_or_else(mistake)?;
-    if systems.items.is_empty() || !systems.fields.is_empty() {
-        return Err(mistake());
-    }
-    let names = systems.items.iter().map(Value::text);
-    let names: Option<_> = names.map(|name| name.map(str::to_owned)).collect();
-    names.ok_or_else(mistake)
+    Ok((luau_data::systems(table)?, luau_data::needs(table)?))
 }
 
 #[cfg(test)]
