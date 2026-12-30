@@ -140,18 +140,21 @@ impl<'tcx> Calls<'tcx> {
             found.ok_or_else(|| format!("the crate `{of_crate}` has no trait `{name}`"))
         };
         let find = |name: &str| find_in(luau_vm, name);
-        let struct_in = |krate: CrateNum, name: &str| {
+        // Also what the crate has from another one.
+        let child_of = |krate: CrateNum, kind: DefKind, name: &str| {
             let mut all = tcx.module_children(krate.as_def_id()).iter();
             let found = all.find_map(|child| match child.res {
-                Res::Def(DefKind::Struct, id) if child.ident.as_str() == name => Some(id),
+                Res::Def(of_kind, id) if of_kind == kind && child.ident.as_str() == name => {
+                    Some(id)
+                }
                 _ => None,
             });
             let of_crate = tcx.crate_name(krate);
-            found.ok_or_else(|| format!("the crate `{of_crate}` has no struct `{name}`"))
+            found.ok_or_else(|| format!("the crate `{of_crate}` has no public item `{name}`"))
         };
         let native = neoc_module.map(|krate| {
             Ok::<_, String>(NativeTraits {
-                item: struct_in(krate, "Item").ok(),
+                item: child_of(krate, DefKind::Struct, "Item").ok(),
                 argument: find_in(krate, "Argument")?,
                 value: find_in(krate, "Value")?,
                 send: tcx
@@ -163,14 +166,9 @@ impl<'tcx> Calls<'tcx> {
                 }),
             })
         });
-        let find_struct = |name: &str| Ok::<_, String>(tcx.adt_def(struct_in(luau_vm, name)?));
-        let find_reexported_trait = |name: &str| {
-            let mut all = tcx.module_children(luau_vm.as_def_id()).iter();
-            let found = all.find_map(|child| match child.res {
-                Res::Def(DefKind::Trait, id) if child.ident.as_str() == name => Some(id),
-                _ => None,
-            });
-            found.ok_or_else(|| format!("the crate `luau_vm` has no trait `{name}`"))
+        let find_struct = |name: &str| {
+            let id = child_of(luau_vm, DefKind::Struct, name)?;
+            Ok::<_, String>(tcx.adt_def(id))
         };
         let item = Ty::new_adt(tcx, find_struct("Item")?, ty::List::empty());
         let of_item = tcx.mk_args(&[item.into()]);
@@ -182,7 +180,7 @@ impl<'tcx> Calls<'tcx> {
             function: find("Function")?,
             error: error.ok_or("this Rust has no trait `Error`")?,
             // `luau-vm` has it from `neoc-module`.
-            container: find_reexported_trait("Container")?,
+            container: child_of(luau_vm, DefKind::Trait, "Container")?,
             item,
             anything: find_struct("Anything")?,
             without_order: Ty::new_adt(tcx, find_struct("Object")?, of_item),
