@@ -319,7 +319,7 @@ impl Returns {
         }
     }
 
-    fn has_object(&self) -> bool {
+    pub fn has_object(&self) -> bool {
         match self {
             Self::Object(_) => true,
             Self::Never | Self::Text | Self::AsItIs(_) => false,
@@ -400,9 +400,18 @@ impl Fitting<'_> {
         let typed = typed.join(", ");
         let mut call = format!("::{}({})", self.path, passed.join(", "));
         let mut parameters = format!("|{typed}|");
-        if self.is_async {
-            call += ".await";
-            parameters.insert_str(0, "async ");
+        match host {
+            _ if !self.is_async => {}
+            Host::Embedded => {
+                call += ".await";
+                parameters.insert_str(0, "async ");
+            }
+            // `neoc` calls it on a thread of its own, where the library waits for the future.
+            Host::Native { .. } => {
+                call = format!("::neoc_module::block_on(waiting, {call})");
+                let comma = if typed.is_empty() { "" } else { ", " };
+                parameters = format!("|waiting: &::neoc_module::Waiting{comma}{typed}|");
+            }
         }
         if let Some(room) = &self.room {
             call = format!("{{ {} {call} }}", room.check());

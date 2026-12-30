@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, error::Error};
 use rustc_hir::def_id::DefPathHash;
 
 use crate::{
-    bindings::{LINT_ATTRIBUTE, nest_native},
+    bindings::{LINT_ATTRIBUTE, adding_method, nest_native},
     plan::{Answer, Binding, Item, NotNative, Offer},
     rustc::Rustc,
     source::{Alternatives, Host, native_module_without_calls},
@@ -150,7 +150,10 @@ impl BindingToBuild {
             Some(held) => format!(
                 "(|methods: ::neoc_module::Methods<{held}>| {{ let _ = methods.iterable({source}); }}) as fn(_)"
             ),
-            None => format!("::neoc_module::Module::new().function(\"\", {source})"),
+            None => {
+                let method = adding_method(call.best.is_async);
+                format!("::neoc_module::Module::new().{method}(\"\", {source})")
+            }
         };
         Self {
             expression,

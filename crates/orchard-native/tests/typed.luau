@@ -48,3 +48,12 @@ local picked: orchard.Basket? = orchard.pick("plum")
 assert(picked and picked:count() == 1)
 local windfall: orchard.Windfall? = orchard.windfall(0)
 assert(windfall == nil)
+
+-- What is async is declared as any function.
+local juice: string = orchard.soaked("pear", "juice")
+local pitted: string = orchard.pitted("plum stone")
+local blossom: string? = orchard.blossom("")
+local later: number = orchard.count_later("3")
+orchard.compost("core")
+assert(juice == "pearjuice" and pitted == "plum" and blossom == nil and later == 3)
+assert(orchard.ripening.wait(1) == "ripe")

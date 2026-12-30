@@ -11,14 +11,14 @@ path = "generated/native.rs"
 test = false
 doctest = false
 
-# The source uses `orchard` and `neoc-module` only. `luau-vm` is there for `module-bindgen`.
+# The source uses `orchard` and `neoc-module` only, with the feature `async` for the `async fn`s of the crate. `luau-vm` is there for `module-bindgen`.
 [lints.cargo]
 unused_dependencies = "allow"
 
 [dependencies]
 # `module-bindgen` needs `luau-vm` to plan.
 luau-vm = { path = "../luau-vm" }
-neoc-module = { path = "../neoc-module" }
+neoc-module = { path = "../neoc-module", features = ["async"] }
 orchard = { path = "../orchard" }
 
 [dev-dependencies]
