@@ -9,6 +9,5 @@ crate-type = ["cdylib"]
 path = "lib.rs"
 
 [dependencies]
-neoc-module = { path = "../../crates/neoc-module" }
+neoc-module = { path = "../../crates/neoc-module", features = ["async"] }
 lute = { path = "../../crates/lute" }
-tokio = { version = "1.55", features = ["rt"] }

@@ -2707,7 +2707,6 @@ version = "0.0.0"
 dependencies = [
  "lute",
  "neoc-module",
- "tokio",
 ]
 
 [[package]]

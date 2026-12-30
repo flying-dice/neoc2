@@ -1,15 +1,7 @@
-use std::{io, sync::LazyLock};
+use neoc_module::{Coded, Module, NeocFunction, Waiting, block_on};
 
-use neoc_module::{Coded, Module, NeocFunction};
-use tokio::runtime::{Builder, Runtime};
-
-// Native workers drive one runtime for the lifetime of the loaded library.
-static RUNTIME: LazyLock<io::Result<Runtime>> =
-    LazyLock::new(|| Builder::new_current_thread().build());
-
-fn exists(path: &[u8]) -> Result<bool, Coded> {
-    let rt = RUNTIME.as_ref().map_err(|e| Coded::new(e, "io"))?;
-    rt.block_on(lute::fs::exists(path))
+fn exists(waiting: &Waiting, path: &[u8]) -> Result<bool, Coded> {
+    block_on(waiting, lute::fs::exists(path))
         .map_err(|e| Coded::of_kind(e.to_string(), &e.kind(), "error"))
 }
 fn module() -> Module {
@@ -20,6 +12,6 @@ fn module() -> Module {
         .from_neoc(NeocFunction::Wait);
     Module::new()
         .module("task", task)
-        .function_on_thread("exists", exists)
+        .function_that_can_ask("exists", exists)
 }
 neoc_module::export!(module);
