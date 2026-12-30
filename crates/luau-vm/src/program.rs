@@ -96,16 +96,20 @@ pub fn read_input() -> io::Result<Option<Vec<u8>>> {
 /// Whoever starts a program can have set stdin so that a read does not wait.
 #[cfg(unix)]
 fn wait_for_input() -> io::Result<()> {
-    use rustix::{
-        event::{PollFd, PollFlags, poll},
-        io::Errno,
+    let mut stdin = libc::pollfd {
+        fd: libc::STDIN_FILENO,
+        events: libc::POLLIN,
+        revents: 0,
     };
-
-    let stdin = io::stdin();
-    match poll(&mut [PollFd::new(&stdin, PollFlags::IN)], None) {
-        Ok(_) | Err(Errno::INTR) => Ok(()),
-        Err(error) => Err(error.into()),
+    // SAFETY: it is one, and stays there during the call.
+    if unsafe { libc::poll(&mut stdin, 1, -1) } >= 0 {
+        return Ok(());
     }
+    let error = io::Error::last_os_error();
+    if error.kind() == io::ErrorKind::Interrupted {
+        return Ok(());
+    }
+    Err(error)
 }
 
 /// As for `@neoc/stdio`, what comes next is lost if nobody waits for this any more.
