@@ -10,6 +10,11 @@ luau-sys = { path = "../luau-sys" }
 neoc-module = { path = "../neoc-module" }
 tokio = { version = "1.55", default-features = false, features = ["rt", "sync", "time"] }
 
+# Not `rustix`: cargo then needs its crates for Windows too when a package builds for Windows on Linux,
+# and an offline build has not downloaded them.
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", default-features = false }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 rustix = { version = "1", default-features = false, features = ["time"] }
 

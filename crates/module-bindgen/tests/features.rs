@@ -820,6 +820,8 @@ fn main() {
     let in_use = File::create(concat!(env!("CARGO_TARGET_TMPDIR"), "/results/in-use")).unwrap();
     in_use.lock().unwrap(); // until the end, since another run would remove what this one still needs
     remove_results_of_earlier_runs();
+    // Its build downloads the crates that the packages of the scenarios need too, and those are offline.
+    LazyLock::force(&LUAU_VM);
     let mut options = cli::Opts::<_, _, _, cli::Empty>::parsed();
     // Cucumber would take a name in place of the filter below, and run what is not built or not tested here.
     let name = options.re_filter.take();

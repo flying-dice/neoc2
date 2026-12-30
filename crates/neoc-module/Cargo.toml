@@ -67,6 +67,11 @@ crate-type = ["cdylib"]
 name = "old_pears"
 crate-type = ["cdylib"]
 
+# It writes from a thread of its own, has a flush hook, and gets from neoc what ends the program and reads its input.
+[[example]]
+name = "ledger"
+crate-type = ["cdylib"]
+
 [features]
 # For `block_on`, which what `module-bindgen --native` writes uses for each `async fn`.
 async = ["dep:tokio"]

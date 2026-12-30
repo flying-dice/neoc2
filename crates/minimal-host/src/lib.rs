@@ -14,7 +14,10 @@ use std::{
     thread,
 };
 
-use luau_vm::{CountingAllocator, NativeOffer, Permissions, Vm};
+use luau_vm::{
+    CountingAllocator, FLUSH_LIMIT, NativeOffer, Permissions, Vm, flush_native_libraries,
+    flush_output,
+};
 use neoc_disk::{Disk, NativeOrigins, StartDirectory};
 use neoc_packages::installer;
 
@@ -79,6 +82,10 @@ pub fn run(offers: &'static [NativeOffer]) -> Result<(), Box<dyn Error>> {
     let outcome = thread
         .join()
         .unwrap_or_else(|panic| panic::resume_unwind(panic));
+    // The VMs are gone, and what a library freed with them can have written something. First what scripts have printed gets out, and then
+    // what libraries still have on the way.
+    flush_output();
+    flush_native_libraries(FLUSH_LIMIT);
     outcome.map_err(|error| error as _)
 }
 

@@ -7,7 +7,9 @@ use std::{
     sync::mpsc::Receiver,
 };
 
-use luau_vm::{Coded, Item, Module, Named, ObjectType, Offer, Refused, TextError, flush_output};
+use luau_vm::{
+    Coded, Item, Module, Named, ObjectType, Offer, Refused, TextError, end_program, flush_output,
+};
 use lute_library::nothing_in;
 
 use crate::{arguments::Arguments, errors};
@@ -165,20 +167,14 @@ pub fn end_when_nobody_reads() {
     signal(rustix::process::Signal::PIPE.as_raw(), DEFAULT);
 }
 
-fn exit(status: i32) {
-    unsafe extern "C" {
-        /// Of the C library on each system. Unlike `exit`, it does not first run what C++ has left for the end: that would take away what other
-        /// VMs still use on their threads.
-        safe fn _exit(status: c_int) -> !;
-    }
-
+pub fn exit(status: i32) {
     // As in Lute, this waits while the output is full, such as a pipe that nobody reads, also for what another VM is printing.
     flush_output();
     let _ = io::stdout().flush();
     // Who reads the errors can be waiting for the end of one of these. Other files only end with the process.
     lute::fs::close_all();
     errors::finish_or_give_up();
-    _exit(status)
+    end_program(status)
 }
 
 /// The argument at this place, of which 0 is the script. In WTF-8 on Windows, where it need not be proper UTF-16.

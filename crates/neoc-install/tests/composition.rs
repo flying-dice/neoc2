@@ -8,6 +8,7 @@
 //! - `pears`, an older package of somebody else: a library with only the first interface, and no `needs`.
 //! - `nursery`, which needs more than the host offers.
 //! - `bell`, which acts on the program that runs it.
+//! - `ledger` and `journal`, two packages with a queue each, which share output, input and the end of the program with `program-host`.
 //!
 //! `NATIVE_RELEASE` is the folder of a staged release of `orchard`, as for `generated_package`.
 
@@ -36,7 +37,7 @@ use packages::{
 
 const HOST: &str = "tasks-host";
 /// Every module that a test installs or asks for, so that a denial cannot pass for an absence.
-const ALL_ALLOWED: &str = "orchard,hive,pears,nursery,bell";
+const ALL_ALLOWED: &str = "orchard,hive,pears,nursery,bell,ledger,journal";
 /// Longer than any program here takes, so that nothing can hang.
 const MOST_TIME: Duration = Duration::from_secs(120);
 
@@ -213,6 +214,25 @@ fn release_bell(github: &GitHub) -> Vec<u8> {
     let library = example_library("bell");
     release_library(github, &repository("bell"), &files, library.clone(), "");
     library
+}
+
+/// The same library under two names, so two libraries of one program.
+fn release_ledger_and_journal(github: &GitHub) {
+    let files = [
+        (
+            "init.luau",
+            include_str!("../../neoc-module/examples/ledger.luau"),
+        ),
+        (
+            "native.luau",
+            include_str!("../../neoc-module/examples/ledger-native.luau"),
+        ),
+    ];
+    let needs = r#"needs = { "exit", "flush_output", "read_input" }"#;
+    let library = example_library("ledger");
+    for name in ["ledger", "journal"] {
+        release_library(github, &repository(name), &files, library.clone(), needs);
+    }
 }
 
 /// Once, before anything runs one of them, so that none changes meanwhile.
@@ -673,4 +693,46 @@ fn a_package_writes_behind_print_ends_the_program_and_takes_the_arguments() {
     let expected =
         "first\nsecond\nthird\n5\n<main.luau>\n<>\n<--allow>\n<two words>\n<pêche>\nlast\n";
     assert_eq!(text_of(&output.stdout), expected);
+}
+
+const SHARE_THE_PROGRAM: &str = r#"
+local ledger = require("ledger")
+local journal = require("journal")
+print("first")
+ledger.say("second")
+print("third")
+assert(ledger.read_input() == nil, "there is no input")
+journal.hold(60000)
+journal.queue("fourth")
+ledger.exit(7)
+print("never")
+"#;
+
+#[test]
+fn installed_packages_share_the_program_only_with_a_host_that_offers_it() {
+    const REFUSAL: &str =
+        "it needs what is not offered by this program: `exit`, `flush_output`, `read_input`";
+    let published = Published::new();
+    release_ledger_and_journal(&published.github);
+    let project = project();
+    let project = project.path();
+
+    published.github.forget_requests();
+    let output = published.run(HOST, project, "", &["install", &repository("ledger")]);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(error.contains(REFUSAL), "{error}");
+    let library = asset_path(&repository("ledger"), &asset(THIS));
+    assert!(!published.github.was_asked_for(&library));
+
+    for name in ["ledger", "journal"] {
+        published.install("program-host", project, name);
+    }
+    assert!(published.github.was_asked_for(&library));
+    fs::write(project.join("main.luau"), SHARE_THE_PROGRAM).unwrap();
+    let output = published.run("program-host", project, "ledger,journal", &["main.luau"]);
+    assert_eq!(output.status.code(), Some(7), "{output:?}");
+    // The other library has written what it held back.
+    assert_eq!(text_of(&output.stdout), "first\nsecond\nthird\nfourth\n");
+    published.assert_refused(HOST, project, "require('ledger')", ALL_ALLOWED, REFUSAL);
 }
