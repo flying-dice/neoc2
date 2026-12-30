@@ -45,12 +45,11 @@ impl Sources {
         }
     }
 
-    /// The line at a place such as `main.luau:3`. `None` for a file of the library.
+    /// The line at a place such as `main.luau:3`.
     pub fn line_at(&self, place: &str) -> Option<String> {
         let (name, line) = place.rsplit_once(':')?;
-        // A project can have a folder with such a name, but `FilesAndLibrary` names it `./@std`. Luau puts the dots in
-        // front of the end of a long name, and another file could have that as its whole name.
-        if name.starts_with('@') || name.starts_with("...") {
+        // Luau puts the dots in front of the end of a long name, and another file could have that as its whole name.
+        if name.starts_with("...") {
             return None;
         }
         let index = line.parse::<usize>().ok()?.checked_sub(1)?;

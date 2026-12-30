@@ -2,7 +2,6 @@ mod answers;
 mod arguments;
 mod errors;
 mod files;
-mod opening;
 mod packages;
 mod permissions;
 mod private_folder;
@@ -10,7 +9,6 @@ mod program;
 mod project;
 mod question;
 mod sources;
-mod stdio;
 mod terminal;
 
 use std::{
@@ -33,8 +31,7 @@ use neoc_packages::installer;
 
 use crate::{
     arguments::{About, Arguments},
-    files::FilesAndLibrary,
-    packages::Packages,
+    files::ScriptFiles,
     permissions::{Grants, SharedGrants},
 };
 
@@ -55,7 +52,7 @@ const OFFERS: &[NativeOffer] = &[
     NativeOffer::TYPE_OF_MODULE,
     NativeOffer::SCRIPT_ARGUMENTS,
     NativeOffer::FLUSH_OUTPUT,
-    // neoc has files to close and errors to tell first.
+    // neoc has errors to tell first.
     NativeOffer::exit(program::exit),
     NativeOffer::READ_INPUT,
     NativeOffer::SHARE_INPUT,
@@ -111,7 +108,7 @@ fn run_command_line() -> Outcome<ExitCode> {
         match installer::run(arguments, installer::NEOC_ALIASES, &capabilities)? {}
     }
     let with_usage = |problem: &str| format!("{problem}\n{USAGE}");
-    let arguments = Arguments::get().map_err(with_usage)?;
+    let arguments = Arguments::get().map_err(|problem| with_usage(&problem))?;
     if let Some(about) = &arguments.about {
         tell(about);
         return Ok(ExitCode::SUCCESS);
@@ -121,7 +118,7 @@ fn run_command_line() -> Outcome<ExitCode> {
     if arguments.forgets {
         return forget(Path::new(file));
     }
-    run_with_enough_stack(Path::new(file), arguments)
+    run_with_enough_stack(Path::new(file), &arguments)
 }
 
 /// Goes on if nobody can read it.
@@ -203,18 +200,15 @@ fn has_enough_stack() -> bool {
 fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     let start_directory = StartDirectory::of_process();
     let script = start_directory.path_of_script(file);
-    let packages = Packages::SHIPPED;
     let permissions = Grants::new(
         arguments,
         permissions::allowed_in_environment(),
-        packages,
         &start_directory,
         script.as_deref(),
     )?;
     let source = fs::read(file).map_err(|error| unreadable(file, &error))?;
-    let files = FilesAndLibrary::new(
+    let files = ScriptFiles::new(
         start_directory,
-        packages,
         permissions.sources_to_show(),
         permissions.of_all_vms().native_origins(),
     );
@@ -228,7 +222,6 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
     let other_vms = OtherVms {
-        packages,
         start_directory: files.disk().start_directory().clone(),
         permissions: permissions.of_all_vms(),
         wants_native_code: arguments.wants_native_code,
@@ -237,11 +230,10 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     let of_script = &arguments.of_script;
     let of_script: Vec<_> = (of_script.iter().map(|text| text.as_encoded_bytes())).collect();
     let result = vm.run_with_arguments(&name, &source, &of_script);
-    // As in Lute, only the last thing that ran decides, and not always. What fails before that, or in another VM, is told when it does.
+    // Only the last thing that ran decides, and not always. What fails before that, or in another VM, is told when it does.
     let has_failed = result.is_err() && !vm.is_last_error_ignored();
     let ending = vm.close();
-    lute::fs::close_all();
-    // Before the wait, because other VMs can go on for long. After closing the files, because who reads this can be waiting for the end of one.
+    // Before the wait, because other VMs can go on for long. After closing this one with all its files, because who reads this can be waiting for the end of one.
     if let Err(error) = result {
         errors::tell(error);
     }
@@ -255,16 +247,15 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     })
 }
 
-/// What each VM from `vm.create` gets, however deep they are in each other.
+/// What each VM that a script creates gets, however deep they are in each other.
 #[derive(Clone)]
 struct OtherVms {
-    packages: Packages,
     start_directory: StartDirectory,
     permissions: SharedGrants,
     wants_native_code: bool,
 }
 
-fn new_vm(files: FilesAndLibrary, permissions: Grants, other_vms: OtherVms) -> Result<Vm, String> {
+fn new_vm(files: ScriptFiles, permissions: Grants, other_vms: OtherVms) -> Result<Vm, String> {
     let mut vm = if other_vms.wants_native_code {
         Vm::new()?
     } else {
@@ -272,12 +263,11 @@ fn new_vm(files: FilesAndLibrary, permissions: Grants, other_vms: OtherVms) -> R
     };
     vm.show_stack();
     vm.report_failed_tasks(errors::tell);
-    vm.add_require(files, other_vms.packages.modules(), permissions)?;
+    vm.add_require(files, packages::MODULES, permissions)?;
     vm.offer_to_native_modules(OFFERS);
     vm.add_child_vms(move || {
-        let files = FilesAndLibrary::without_sources(
+        let files = ScriptFiles::without_sources(
             other_vms.start_directory.clone(),
-            other_vms.packages,
             other_vms.permissions.native_origins(),
         );
         let permissions = other_vms.permissions.for_other_vm();

@@ -24,7 +24,7 @@ use native_release::{Outcome, Record, Results, THIS, asset};
 use tempfile::TempDir;
 
 use packages::{
-    HIVE_LUAU, HIVE_NEEDS, HIVE_TYPES, ORCHARD, asset_path, example_library, files_in,
+    HIVE_LUAU, HIVE_NEEDS, HIVE_TYPES, ORCHARD, TAG, asset_path, example_library, files_in,
     github::GitHub, locked_copy, program, project, release_library, serve_release,
     stage_of_this_build,
 };
@@ -194,6 +194,57 @@ fn the_hive_package_installs_and_runs() {
     fs::write(project.path().join("main.luau"), HIVE_SCRIPT).unwrap();
     let output = neoc(&github, project.path(), &["--allow", "hive", "main.luau"]);
     assert_hive_ran(&output);
+}
+
+const LUTE_SCRIPT: &str = r#"
+local fs = require("@lute/fs")
+print(fs.name, fs == require("@pears"), require("@std/path").name)
+"#;
+
+/// `lute` and `std` are names like any other. What a package calls `@std` itself is only for its own files.
+#[test]
+fn packages_can_be_lute_and_std() {
+    build_programs();
+    let github = GitHub::start();
+    let release = |repository: &str, files: &[(&str, &str)]| {
+        let files = files.iter().copied();
+        let files = files.map(|(name, text)| (name.to_owned(), text.to_owned()));
+        github.release(repository, TAG, &files.collect::<Vec<_>>());
+    };
+    let files = [
+        (
+            "loom.config.luau",
+            r#"return { package = { name = "lute" } }"#,
+        ),
+        ("fs.luau", r#"return { name = require("@std/path").name }"#),
+        (".luaurc", r#"{ "aliases": { "std": "./std" } }"#),
+        ("std/path.luau", r#"return { name = "of the package" }"#),
+    ];
+    release("example/lute", &files);
+    let files = [("path.luau", r#"return { name = "of the project" }"#)];
+    release("example/std", &files);
+    let manifest = format!(
+        r#"return {{ package = {{ name = "pears", dependencies = {{ lute = {{ rev = "{TAG}", source = "https://github.com/example/lute", sourceKind = "github" }} }} }} }}"#
+    );
+    let files = [
+        ("loom.config.luau", manifest.as_str()),
+        ("init.luau", r#"return require("@lute/fs")"#),
+    ];
+    release("example/pears", &files);
+
+    let project = project();
+    let project = project.path();
+    for repository in ["example/lute", "example/std", "example/pears"] {
+        let output = neoc(&github, project, &["install", repository]);
+        assert!(output.status.success(), "{output:?}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(!stdout.contains("warning:"), "{stdout}");
+    }
+    fs::write(project.join("main.luau"), LUTE_SCRIPT).unwrap();
+    let output = neoc(&github, project, &["main.luau"]);
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(stdout.trim_end(), "of the package\ttrue\tof the project");
 }
 
 /// One installer serves both hosts, which are beside it. `tasks-host` offers `spawn` and `defer`, and `minimal-host` offers nothing.

@@ -116,7 +116,7 @@ unsafe extern "C-unwind" fn typeof_module(l: *mut lua_State) -> c_int {
 mod tests {
     use super::*;
     use crate::{
-        Everything, Files, Module, Vm,
+        Everything, Files, Module, Permissions, Vm,
         tests::{memory_limit, time_limit},
     };
     use std::{
@@ -262,7 +262,7 @@ mod tests {
 
     type Sources = &'static [(&'static str, &'static str)];
 
-    /// A host with these files, and with bare packages or without. The library is only for `typeofModule`.
+    /// A host with these files, and with bare packages or without. A module that returns a number comes in on its stdin.
     struct Listed(Sources, bool);
 
     impl Files for Listed {
@@ -296,15 +296,11 @@ mod tests {
         fn has_bare_packages(&self) -> bool {
             self.1
         }
-        fn library_with_types(&self) -> Sources {
-            &[
-                (
-                    "@std/pears.luau",
-                    "--!strict\nreturn require('@batteries/plums')",
-                ),
-                ("@lute/pears.luau", "--!strict\nreturn 'definition'"),
-                ("@batteries/plums/init.luau", "--!strict\nreturn true"),
-            ]
+        fn module_for_input(&self) -> Option<&'static str> {
+            Some("input")
+        }
+        fn read_input(&self) -> io::Result<Vec<u8>> {
+            Ok(b"--!strict\nreturn 3".into())
         }
     }
 
@@ -433,41 +429,72 @@ mod tests {
         assert!(taken < Duration::from_secs(10), "{taken:?}");
     }
 
-    /// Lute puts an `@` in front of the path of a script. So one that starts like the library is taken for a module of that.
+    /// Lute takes files with such names for modules of its library.
     #[test]
-    fn types_come_from_the_library_and_not_from_files_like_it() {
+    fn the_names_of_lutes_library_are_names_like_any_other() {
         const FILES: Sources = &[
             (
-                "/shop/lute.luau",
-                "--!strict\nreturn require('@lute/pears')",
-            ),
-            (
-                "/shop/plums.luau",
-                "--!strict\nreturn require('@std/pears')",
-            ),
-            (
-                "/shop/figs.luau",
-                "--!strict\nreturn require('@lute/pears')",
-            ),
-            (
-                "/shop/dates.luau",
-                "--!strict\nreturn require('@batteries/plums')",
+                "/shop/.luaurc",
+                r#"{ "aliases": { "std": "./std", "lute": "./mine", "batteries": "./batteries" } }"#,
             ),
             (
                 "/shop/std/pears.luau",
                 "--!strict\nreturn require('./plums')",
             ),
             ("/shop/std/plums.luau", "--!strict\nreturn 3"),
+            ("/shop/mine/pears.luau", "--!strict\nreturn 3"),
+            ("/shop/batteries.luau", "--!strict\nreturn 3"),
+            ("/shop/lute.luau", "--!strict\nreturn 3"),
+            ("/shop/standard.luau", "--!strict\nreturn 3"),
+            (
+                "/shop/of_std.luau",
+                "--!strict\nreturn require('@std/pears')",
+            ),
+            (
+                "/shop/of_lute.luau",
+                "--!strict\nreturn require('@lute/pears')",
+            ),
+            (
+                "/shop/of_batteries.luau",
+                "--!strict\nreturn require('@batteries')",
+            ),
         ];
         run_with(
             FILES,
-            "assert(type_of('plums.luau') == 'boolean')
-            assert(type_of('figs.luau') == 'string')
-            assert(type_of('dates.luau') == 'any')
-            assert(type_of('std/pears.luau') == 'any')
-            assert(type_of('./std/pears.luau') == 'number')
-            assert(type_of('lute.luau') == 'any')",
+            "for _, path in {
+                'std/pears.luau', 'batteries.luau', 'lute.luau', 'standard.luau',
+                '/shop/of_std.luau', '/shop/of_lute.luau', '/shop/of_batteries.luau',
+            } do
+                assert(type_of(path) == 'number', path)
+            end",
         );
+    }
+
+    /// Whoever may ask for types may not read stdin yet.
+    #[test]
+    fn the_types_of_the_input_need_its_own_permission() {
+        struct Only(&'static [&'static str]);
+
+        impl Permissions for Only {
+            fn is_allowed(&self, module: &str, _: Option<&str>) -> bool {
+                self.0.contains(&module)
+            }
+            fn ask(&self, module: &str, _: Option<&str>, _: &str) -> Result<(), String> {
+                Err(format!("no {module}"))
+            }
+        }
+
+        let run = |permissions| {
+            let mut vm = Vm::new().unwrap();
+            vm.add_require(Listed(&[], false), &[LUAU], permissions)
+                .unwrap();
+            let source = b"local types = require('@test/luau').typeofModule('-')
+                assert(types.head[1].tag == 'number')";
+            vm.run(c"@/shop/main.luau", source)
+        };
+        run(Only(&["@test/luau", "input"])).unwrap();
+        let problem = run(Only(&["@test/luau"])).unwrap_err();
+        assert!(problem.contains("no input"), "{problem}");
     }
 
     /// Packages `pears`, with a dependency of its own, and `r-e_d.2`.
@@ -508,10 +535,6 @@ mod tests {
             "/shop/relative.luau",
             "--!strict\nreturn require('./plums')",
         ),
-        (
-            "/shop/library.luau",
-            "--!strict\nreturn require('@std/pears')",
-        ),
     ];
 
     #[test]
@@ -523,8 +546,7 @@ mod tests {
             end
             for _, name in { 'missing', 'below', 'zero' } do
                 assert(type_of(`/shop/{name}.luau`) == 'any', name)
-            end
-            assert(type_of('/shop/library.luau') == 'boolean')",
+            end",
         );
     }
 
@@ -537,8 +559,7 @@ mod tests {
                 assert(type_of(`/shop/{name}.luau`) == 'any', name)
             end
             assert(type_of('/shop/below_alias.luau') == 'number')
-            assert(type_of('/shop/relative.luau') == 'number')
-            assert(type_of('/shop/library.luau') == 'boolean')",
+            assert(type_of('/shop/relative.luau') == 'number')",
         );
     }
 

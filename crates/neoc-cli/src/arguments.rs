@@ -4,7 +4,6 @@ use std::{
     env,
     ffi::{OsStr, OsString},
     iter::Peekable,
-    sync::OnceLock,
 };
 
 /// What `neoc` says about itself, instead of doing anything.
@@ -33,17 +32,9 @@ pub struct Arguments {
 }
 
 impl Arguments {
-    /// Kept, because each call to `args_os` copies all of them. The error says what is wrong with them.
-    pub fn get() -> Result<&'static Self, &'static str> {
-        static ARGUMENTS: OnceLock<Result<Arguments, String>> = OnceLock::new();
-        let arguments = ARGUMENTS.get_or_init(|| Self::parse(env::args_os().skip(1)));
-        arguments.as_ref().map_err(String::as_str)
-    }
-
-    /// What [`Self::of_script`] is for the running program. Empty if its arguments are wrong, but then no script runs
-    /// that could ask.
-    pub fn of_running_script() -> &'static [OsString] {
-        Self::get().map_or(&[], |arguments| &arguments.of_script)
+    /// Those of this program. The error says what is wrong with them.
+    pub fn get() -> Result<Self, String> {
+        Self::parse(env::args_os().skip(1))
     }
 
     /// Flags come first, and `--allow` takes the argument behind it. The first other one that is no flag is the script, and all
@@ -135,12 +126,12 @@ mod tests {
 
     #[test]
     fn flags_in_front_of_the_script_are_for_neoc() {
-        let flags = "--allow @lute/fs,pears --no-native --allow=plums, --no-prompt";
+        let flags = "--allow @rust/std/fs,pears --no-native --allow=plums, --no-prompt";
         let arguments = parse(&format!("{flags} main.luau -A"));
         let expected = Arguments {
             about: None,
             wants_native_code: false,
-            allowed: vec!["@lute/fs".into(), "pears".into(), "plums".into()],
+            allowed: vec!["@rust/std/fs".into(), "pears".into(), "plums".into()],
             allows_everything: false,
             can_ask: false,
             forgets: false,

@@ -148,4 +148,31 @@ mod tests {
             assert!(neoc_packages::is_package(&folder_from_project(&package)));
         }
     }
+
+    #[test]
+    fn packages_can_be_lute_and_std() {
+        let reserved = ReservedAliases::parse(neoc_packages::installer::NEOC_ALIASES).unwrap();
+        let source: Source = "example/runtime@v1.0.0".parse().unwrap();
+        let names = ["lute", "neoc", "rust", "std"];
+        let dependencies = names.map(|name| (name.to_owned(), source.clone()));
+        let package = Package {
+            source: source.clone(),
+            commit: None,
+            version: None,
+            checksum: String::new(),
+            starts_in_src: false,
+            dependencies: dependencies.into(),
+            native: BTreeMap::new(),
+        };
+        let lock = Lock {
+            dependencies: package.dependencies.clone(),
+            packages: [(source.line(), package.clone())].into(),
+        };
+        let of_project = aliases_for_project(&lock, &reserved);
+        // The types of `@rust/std` have that name.
+        let expected = ["lute", "rust", "std"];
+        assert!(of_project.keys().eq(expected), "{of_project:?}");
+        let of_package = aliases_for_package(&package, &lock.packages, &reserved);
+        assert!(of_package.keys().eq(["lute", "std"]), "{of_package:?}");
+    }
 }

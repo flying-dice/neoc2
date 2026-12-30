@@ -168,7 +168,7 @@ while #texts < MOST do
 end
 "#;
 
-    // Not by the script: `@std/fs` starts a thread, which takes more memory in some programs than in others.
+    // Not by the script, so that nothing but its texts takes memory there.
     let dir = TempDir::new().unwrap();
     let module = "error(string.rep('x', 20_000_000), 0)";
     fs::write(dir.path().join("fails.luau"), module).unwrap();

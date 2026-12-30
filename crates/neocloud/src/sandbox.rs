@@ -8,14 +8,16 @@ use std::{
 
 use luau_vm::{
     Error, Files, Module, NativeLibrary, NativeModule, Offer, Permissions, TextError, Vm,
-};
-use lute_library::{
-    files::{Library, has_library_prefix},
-    names::{REACH_NOTHING, name_to_allow},
-    nothing_in,
+    handle_functions, hash_functions, request_functions, task_functions, time_functions,
+    vm_functions,
 };
 
-use crate::{app::App, database, serving};
+use crate::{
+    app::App,
+    crypto, database,
+    library::{Library, has_library_prefix, module},
+    serving,
+};
 
 /// The linked packages that the apps get. The program selects them, and no app can.
 #[derive(Clone, Copy)]
@@ -45,83 +47,60 @@ impl Packages {
 /// Nothing else is there, so that a mistake in [`Allowed`] opens nothing.
 const MODULES: &[Module] = &[
     Module {
-        modules: modules_of_lute,
-        ..nothing_in(c"@rust/lute")
+        modules: || vec![crypto::MODULE, serving::MODULE, NET_CLIENT],
+        ..module(c"@rust/lute", Vec::new)
     },
-    lute_library::TASK,
-    lute_library::VM,
-    lute_library::TIME,
-    lute_library::CRYPTO,
-    lute_library::HANDLES,
-    lute_library::REQUESTS,
+    module(c"@neoc/crypto", hash_functions),
+    module(c"@neoc/handles", handle_functions),
+    module(c"@neoc/requests", request_functions),
+    module(c"@neoc/task", task_functions),
+    module(c"@neoc/time", time_functions),
+    module(c"@neoc/vm", vm_functions),
 ];
 
-fn modules_of_lute() -> Vec<Module> {
-    let bindings = (lute_library::LUTE.modules)();
-    let crypto = bindings
-        .into_iter()
-        .filter(|module| module.name == c"crypto");
-    crypto
-        .chain([PASSWORDS, serving::MODULE, NET_CLIENT])
-        .collect()
-}
-
-/// Takes the place of these two functions. Each call of them needs 1 GiB, which the limit of a VM does not count, and holds up its VM for seconds.
-const PASSWORDS: Module = Module {
-    functions: || {
-        let names = [c"hash_password", c"is_password"];
-        names.map(|name| Offer::new(name, refuse_passwords)).into()
-    },
-    ..nothing_in(c"crypto")
-};
-
-fn refuse_passwords() -> Result<(), TextError> {
-    let problem = "NeoCloud does not offer the password functions of `@lute/crypto` to apps";
-    Err(TextError(problem.to_owned()))
-}
-
-/// `@lute/net` loads this with the server, and takes some of the functions already then. So they are there, and each call is an error.
-const NET_CLIENT: Module = Module {
-    functions: || {
-        let names = [
-            c"close",
-            c"connect",
-            c"is_closed",
-            c"is_file",
-            c"next_event",
-            c"request",
-            c"send",
-            c"wait_for_connection",
-        ];
-        names.map(|name| Offer::new(name, refuse_client)).into()
-    },
-    ..nothing_in(c"net_client")
-};
+/// `@lute/net` has the client next to the server. So its functions are there, and each call is an error.
+const NET_CLIENT: Module = module(c"net_client", || {
+    let names = [c"connect", c"request"];
+    names.map(|name| Offer::new(name, refuse_client)).into()
+});
 
 fn refuse_client() -> Result<(), TextError> {
     let problem = "NeoCloud does not let apps reach other servers";
     Err(TextError(problem.to_owned()))
 }
 
+/// These reach nothing but a clock, random bytes, the requests to the app and its own database.
+const ALLOWED: [&str; 17] = [
+    database::FOLDER,
+    "@lute/crypto",
+    "@lute/net",
+    // Only there to say that it is refused.
+    "@lute/net/client",
+    "@lute/net/server",
+    "@lute/task",
+    "@lute/time",
+    // With the limits that NeoCloud gives a VM, each call is an error.
+    "@lute/vm",
+    "@neoc/crypto",
+    "@neoc/handles",
+    "@neoc/requests",
+    "@neoc/task",
+    "@neoc/time",
+    "@neoc/vm",
+    "@rust/lute/crypto",
+    "@rust/lute/net_client",
+    "@rust/lute/net_server",
+];
+
 /// The same for every app.
 struct Allowed;
 
 impl Permissions for Allowed {
     fn is_allowed(&self, module: &str, _: Option<&str>) -> bool {
-        let module = &*name_to_allow(module);
-        // The first brings the client too, which is only there to say that it is refused.
-        [
-            database::FOLDER,
-            "@lute/net",
-            "@lute/net/client",
-            "@lute/net/server",
-        ]
-        .contains(&module)
-            || REACH_NOTHING.contains(&module)
+        ALLOWED.contains(&module)
     }
 
     fn ask(&self, module: &str, _: Option<&str>, _: &str) -> Result<(), String> {
-        let module = name_to_allow(module);
         Err(format!("NeoCloud does not offer `{module}` to apps"))
     }
 }
@@ -334,6 +313,158 @@ mod tests {
                     check(packages, &app, &script, Some(refusal));
                 }
             }
+        }
+    }
+
+    /// They are not there, instead of there and broken: BUNDLE.md
+    #[cfg(not(neocloud_bundle))]
+    #[test]
+    fn a_build_without_the_bundle_finds_none_of_its_modules() {
+        let app = app(&[]);
+        for (name, missing) in [
+            ("@std/json", "json"),
+            ("@std/net", "net"),
+            ("@std/path/pathinterface", "pathinterface"),
+            ("@std/path/posix/types", "types"),
+            ("@std/path/types", "types"),
+            ("@std/path/win32/types", "types"),
+            ("@std/stringext", "stringext"),
+            ("@std/tableext", "tableext"),
+            ("@std/task", "task"),
+            ("@std/test/assert", "assert"),
+            ("@std/test/env", "env"),
+            ("@std/test/failure", "failure"),
+            ("@std/test/reporter", "reporter"),
+            ("@std/test/types", "types"),
+            ("@std/time", "time"),
+            ("@std/time/duration", "time"),
+        ] {
+            let problem = format!("could not resolve child component \"{missing}\"");
+            require(Packages::DEPLOYED, &app, name, Some(&problem));
+        }
+        // This folder is there, because of the runner in it that is refused.
+        let problem = "no module present at resolved path";
+        require(Packages::DEPLOYED, &app, "@std/test", Some(problem));
+    }
+
+    /// All of `@lute` and `@std`, by name.
+    #[test]
+    fn a_module_of_lute_loads_or_names_the_one_that_is_not_offered() {
+        let app = app(&[]);
+        for name in [
+            "@lute/crypto",
+            "@lute/net",
+            "@lute/net/client",
+            "@lute/net/server",
+            "@lute/task",
+            "@lute/time",
+            "@lute/vm",
+        ] {
+            require(Packages::DEPLOYED, &app, name, None);
+        }
+        for name in [
+            "@std/json",
+            "@std/net",
+            "@std/path/pathinterface",
+            "@std/path/posix/types",
+            "@std/path/types",
+            "@std/path/win32/types",
+            "@std/stringext",
+            "@std/tableext",
+            "@std/task",
+            "@std/test",
+            "@std/test/assert",
+            "@std/test/env",
+            "@std/test/failure",
+            "@std/test/reporter",
+            "@std/test/types",
+            "@std/time",
+            "@std/time/duration",
+        ] {
+            let result = run(Packages::DEPLOYED, &app, &format!("require('{name}')"));
+            assert_eq!(result.is_ok(), cfg!(neocloud_bundle), "{name}: {result:?}");
+        }
+        for (name, refused) in [
+            ("@lute/fs", "fs"),
+            ("@lute/io", "io"),
+            ("@lute/luau", "luau"),
+            ("@lute/process", "process"),
+            ("@lute/system", "system"),
+            ("@std/fs", "fs"),
+            ("@std/io", "io"),
+            ("@std/luau", "luau"),
+            ("@std/path", "system"),
+            ("@std/path/posix", "process"),
+            ("@std/path/win32", "process"),
+            ("@std/process", "process"),
+            ("@std/syntax", "luau"),
+            ("@std/syntax/parser", "luau"),
+            ("@std/syntax/printer", "luau"),
+            ("@std/syntax/query", "luau"),
+            ("@std/syntax/types", "luau"),
+            ("@std/syntax/utils", "luau"),
+            ("@std/syntax/utils/trivia", "luau"),
+            ("@std/syntax/visitor", "luau"),
+            ("@std/system", "system"),
+            ("@std/system/platform", "system"),
+            ("@std/test/runner", "process"),
+        ] {
+            let refusal = format!("NeoCloud does not offer `@lute/{refused}` to apps");
+            require(Packages::DEPLOYED, &app, name, Some(&refusal));
+        }
+    }
+
+    #[cfg(neocloud_bundle)]
+    #[test]
+    fn helpers_of_std_work_in_an_app() {
+        let app = app(&[]);
+        for script in [
+            "local json = require('@std/json')
+            local value = json.deserialize(json.serialize({ fruit = 'pears', counts = { 1, 2 } }))
+            assert(value.fruit == 'pears' and value.counts[2] == 2)",
+            "local time = require('@std/time')
+            assert(time.duration.minutes(2):toSeconds() == 120)
+            assert(time.since(time.now()) >= 0)",
+            "local is_done = false
+            require('@std/task').spawn(function() is_done = true end)
+            assert(is_done)",
+        ] {
+            check(Packages::DEPLOYED, &app, script, None);
+        }
+        let script = "require('@std/net').request('http://127.0.0.1:1')";
+        let refusal = "NeoCloud does not let apps reach other servers";
+        check(Packages::DEPLOYED, &app, script, Some(refusal));
+    }
+
+    #[test]
+    fn modules_of_lute_work_but_for_what_is_refused() {
+        let app = app(&[]);
+        let script = "local crypto = require('@lute/crypto')
+            local digest = crypto.digest(crypto.hash.md5, 'pears')
+            assert(buffer.len(digest) == 16 and buffer.readu8(digest, 0) == 0x20)
+            local box = crypto.secretbox.seal('pears')
+            assert(buffer.tostring(crypto.secretbox.open(box)) == 'pears')
+            local other = { ciphertext = box.ciphertext, nonce = box.nonce, key = crypto.secretbox.keygen() }
+            local ok, problem = pcall(function()
+                crypto.secretbox.open(other)
+            end)
+            assert(not ok and problem == './main.luau:8: open: failed to verify the message', problem)";
+        check(Packages::DEPLOYED, &app, script, None);
+        for (call, refusal) in [
+            (
+                "require('@lute/net/client').websocket('ws://127.0.0.1:1')",
+                "NeoCloud does not let apps reach other servers",
+            ),
+            (
+                "require('@lute/crypto').password.hash('pears')",
+                "NeoCloud does not offer the password functions",
+            ),
+            (
+                "require('@lute/crypto').password.verify(buffer.create(1), 'pears')",
+                "NeoCloud does not offer the password functions",
+            ),
+        ] {
+            check(Packages::DEPLOYED, &app, call, Some(refusal));
         }
     }
 

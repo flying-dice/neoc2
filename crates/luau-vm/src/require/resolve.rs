@@ -108,7 +108,6 @@ unsafe extern "C-unwind" fn configure_to_find_types(configuration: *mut luarequi
     unsafe {
         configure_to_resolve(configuration);
         (*configuration).reset = Some(reset_to_find_types);
-        (*configuration).to_alias_override = Some(to_library_alias);
     }
 }
 
@@ -119,21 +118,6 @@ unsafe extern "C-unwind" fn reset_to_find_types(
 ) -> NavigateResult {
     // SAFETY: called by Luau's library.
     unsafe { go_to_named_script(context, script, Navigator::start_to_find_types) }
-}
-
-unsafe extern "C-unwind" fn to_library_alias(
-    l: *mut lua_State,
-    context: *mut c_void,
-    name: *const c_char,
-) -> NavigateResult {
-    // SAFETY: called by Luau's library.
-    unsafe {
-        count_alias(l, context, MAX_ALIASES);
-        let Ok(name) = CStr::from_ptr(name).to_str() else {
-            return NAVIGATE_NOT_FOUND;
-        };
-        with_navigator(context, |navigator| navigator.go_to_alias_with_types(name))
-    }
 }
 
 unsafe extern "C-unwind" fn push_found(l: *mut lua_State, context: *mut c_void) {
@@ -224,7 +208,7 @@ unsafe extern "C-unwind" fn reset(
 /// also in a thread with a small one.
 const MAX_ALIASES: usize = 1000;
 
-/// Only aliases in configurations are found, as in Lute, so not `@std`.
+/// Only aliases in configurations are found, so not those of the host, such as `@rust`.
 unsafe extern "C-unwind" fn only_count_alias(
     l: *mut lua_State,
     context: *mut c_void,

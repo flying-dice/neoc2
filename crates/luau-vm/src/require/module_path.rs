@@ -1,6 +1,6 @@
 //! The way from one module to another for Lute's `resolveModule`. It differs from the one of `require`: it takes the suffix off every path, and only looks
 //! later whether there is a file with any suffix. This is `lute/require/src/modulepath.cpp` of Lute 1.0.0, with what `filevfs.cpp` there does to a path. It has
-//! no `unsafe`, and does not call Luau. `typeofModule` also goes this way, and then finds the modules of Lute's library too.
+//! no `unsafe`, and does not call Luau. `typeofModule` also goes this way.
 //!
 //! Paths are the bytes of `OsStr::as_encoded_bytes`, with a `/` between their parts.
 
@@ -23,12 +23,7 @@ pub(super) struct ModulePath {
     is_drive_left_out: bool,
     /// Without the suffix of its file, and without the `/` behind the root.
     path: Vec<u8>,
-    /// Where it is, if that is not the disk. Then the root is an alias, such as `@std`.
-    library: Option<Library>,
 }
-
-/// The files that [`Files::library_with_types`] has.
-type Library = &'static [(&'static str, &'static str)];
 
 /// What is at the path of a module.
 enum Found {
@@ -59,60 +54,8 @@ impl ModulePath {
             root,
             is_drive_left_out,
             path: without_suffix(&path).to_owned(),
-            library: None,
         };
-        module.if_there(files)
-    }
-
-    /// `alias` is such as `@std`, and `path` what a script has written behind its `/`.
-    pub(super) fn in_library(files: &dyn Files, alias: &str, path: &[u8]) -> Option<Self> {
-        let path: Vec<_> = path
-            .iter()
-            .map(|byte| if is_separator(byte) { b'/' } else { *byte })
-            .collect();
-        let module = Self {
-            root: Some(alias.into()),
-            is_drive_left_out: false,
-            path: without_suffix(&path).to_owned(),
-            library: Some(files.library_with_types()),
-        };
-        module.if_there(files)
-    }
-
-    fn if_there(self, files: &dyn Files) -> Option<Self> {
-        (!matches!(self.find(files), Found::Nothing)).then_some(self)
-    }
-
-    pub(super) fn is_in_library(&self) -> bool {
-        self.library.is_some()
-    }
-
-    /// The source of its file, if it is in a library.
-    pub(super) fn library_source(&self, files: &dyn Files) -> Option<&'static str> {
-        let file = self.file(files);
-        let mut library = self.library?.iter();
-        let (_, source) = library.find(|(path, _)| path.as_bytes() == file)?;
-        Some(source)
-    }
-
-    fn is_file(&self, files: &dyn Files, path: &[u8]) -> bool {
-        if let Some(library) = self.library {
-            return library.iter().any(|(file, _)| file.as_bytes() == path);
-        }
-        path_from_bytes(path)
-            .is_some_and(|file| files.real_path(&file).is_some() && !files.is_link(&file))
-    }
-
-    fn is_folder(&self, files: &dyn Files, path: &[u8]) -> bool {
-        if let Some(library) = self.library {
-            let is_inside = |file: &str| {
-                let rest = file.as_bytes().strip_prefix(path);
-                rest.is_some_and(|rest| rest.starts_with(b"/"))
-            };
-            return library.iter().any(|(file, _)| is_inside(file));
-        }
-        path_from_bytes(path)
-            .is_some_and(|folder| files.is_directory(&folder) && !files.is_link(&folder))
+        (!matches!(module.find(files), Found::Nothing)).then_some(module)
     }
 
     pub(super) fn has_root(&self) -> bool {
@@ -137,12 +80,12 @@ impl ModulePath {
 
     fn find(&self, files: &dyn Files) -> Found {
         let path = self.with_root();
-        let is_file = |suffix: &&str| self.is_file(files, &[&path, suffix.as_bytes()].concat());
+        let is_file = |suffix: &&str| is_file(files, &[&path, suffix.as_bytes()].concat());
         // `/shop/init.luau` is the module `/shop` and has no other name. One in the root itself does, because `path` has no `/` in front then.
         let is_init = self.path.ends_with(b"/init");
         let beside: &[&str] = if is_init { &[] } else { &SUFFIXES };
         let mut found: Vec<_> = beside.iter().copied().filter(is_file).collect();
-        if self.is_folder(files, &path) {
+        if is_folder(files, &path) {
             if !found.is_empty() {
                 return Found::Several;
             }
@@ -244,6 +187,16 @@ impl ModulePath {
             Found::Nothing | Found::Several => Vec::new(),
         }
     }
+}
+
+fn is_file(files: &dyn Files, path: &[u8]) -> bool {
+    path_from_bytes(path)
+        .is_some_and(|file| files.real_path(&file).is_some() && !files.is_link(&file))
+}
+
+fn is_folder(files: &dyn Files, path: &[u8]) -> bool {
+    path_from_bytes(path)
+        .is_some_and(|folder| files.is_directory(&folder) && !files.is_link(&folder))
 }
 
 /// Lute takes both for one on every system.

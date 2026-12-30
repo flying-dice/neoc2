@@ -10,7 +10,7 @@ use std::{
 use luau_vm::{FLUSH_LIMIT, flush_native_libraries, flush_output, has_shared_input, reserve_input};
 
 use crate::{
-    errors, stdio,
+    errors,
     terminal::{Terminal, output, size, wait_until_shown},
     warn,
 };
@@ -91,14 +91,7 @@ impl Question<'_> {
             });
             return Answer::No;
         };
-        if lute::process::has_shared_input() {
-            warn(SHARED_INPUT);
-            return Answer::No;
-        }
         // What comes later could change what the question seems to say.
-        if !stdio::finish_or_give_up() {
-            return Answer::No;
-        }
         flush_output();
         if !flush_native_libraries(FLUSH_LIMIT) {
             warn(
@@ -314,7 +307,7 @@ mod tests {
     fn a_long_place_and_line_are_shortened() {
         let place = format!("{}/pears.luau:2", "/p".repeat(500));
         let line = "p".repeat(500);
-        let question = question(&"@lute/fs", &place, Some(&line));
+        let question = question(&"@rust/std/fs", &place, Some(&line));
         let text = question.text();
         assert!(text.contains("/pears.luau:2   ppp"), "{text}");
         assert!(text.len() < 400, "{text}");
@@ -335,16 +328,16 @@ mod tests {
 
     #[test]
     fn a_question_about_a_list_names_all_of_it() {
-        let mut question = question(&"@lute/fs", "", None);
-        question.names = &["@lute/fs", "@lute/io"];
+        let mut question = question(&"@rust/std/fs", "", None);
+        question.names = &["@rust/std/fs", "@rust/std/io"];
         question.list_file = Some(Path::new("/shop/neoc.json"));
         question.always_for = Some("whatever is in /shop".to_owned());
-        let expected = "A script wants to load @lute/fs\n  /shop/neoc.json asks for: @lute/fs, @lute/io\n  \
+        let expected = "A script wants to load @rust/std/fs\n  /shop/neoc.json asks for: @rust/std/fs, @rust/std/io\n  \
             always is for whatever is in /shop, now or later, until neoc --forget\n\
             Allow these 2? [n]o / allow [o]nce / allow [a]lways ";
         assert_eq!(question.text(), expected);
         // Nothing is said about a list for the module alone.
-        question.names = &["@lute/fs"];
+        question.names = &["@rust/std/fs"];
         assert!(!question.text().contains("asks for"));
     }
 

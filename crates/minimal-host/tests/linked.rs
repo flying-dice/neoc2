@@ -27,8 +27,10 @@ const LEFT_OUT: [&str; 5] = [
     "7luau_vm5child6create",
 ];
 
-/// The members of the workspace that no host may have anything of. `neoc` has them.
-const OF_NEOC: [&str; 3] = ["lute", "lute-library", "rust-std"];
+/// The member of the workspace that `neoc` has, and no other host may have anything of.
+const OF_NEOC: &str = "rust-std";
+/// The crates of Lute's library, which is in packages. No program here may have anything of them.
+const OF_LUTE: [&str; 2] = ["lute", "lute-library"];
 
 /// The names of the symbols of a 64-bit little-endian ELF file, one after the other. Not the whole file: the debug information also names
 /// functions that the linker has dropped.
@@ -102,14 +104,17 @@ fn built(package: &str, kind: &str, name: &str) -> PathBuf {
 }
 
 #[test]
-fn no_host_has_anything_of_lute_or_of_rusts_standard_library() {
+fn only_neoc_has_rusts_standard_library_and_no_program_has_lutes() {
     let neoc = built("neoc-cli", "--bin", "neoc");
     let neoc = symbol_names(neoc.to_str().unwrap());
     let hosts = [MINIMAL, TASKS, FULL].map(|host| (host, symbol_names(host)));
-    for name in OF_NEOC {
-        // Else the search would find nothing anywhere.
-        assert!(is_from(&neoc, name), "neoc has no {name}");
-        for (host, names) in &hosts {
+    // Else the search would find nothing anywhere.
+    assert!(is_from(&neoc, OF_NEOC), "neoc has no {OF_NEOC}");
+    for name in OF_LUTE {
+        assert!(!is_from(&neoc, name), "neoc has {name}");
+    }
+    for (host, names) in &hosts {
+        for name in OF_LUTE.into_iter().chain([OF_NEOC]) {
             assert!(!is_from(names, name), "{host} has {name}");
         }
     }
@@ -133,12 +138,13 @@ fn dependencies_of(package: &str) -> BTreeSet<String> {
 #[test]
 fn neither_the_host_nor_the_installer_depends_on_what_neoc_gives_scripts() {
     let [host, installer, neoc] = ["minimal-host", "neoc-install", "neoc-cli"].map(dependencies_of);
-    for name in OF_NEOC.into_iter().chain(["sqlx-module"]) {
+    for name in OF_LUTE.into_iter().chain([OF_NEOC, "sqlx-module"]) {
         assert!(!host.contains(name), "minimal-host has {name}");
         assert!(!installer.contains(name), "neoc-install has {name}");
     }
-    for name in OF_NEOC {
-        assert!(neoc.contains(name), "neoc-cli has no {name}");
+    assert!(neoc.contains(OF_NEOC), "neoc-cli has no {OF_NEOC}");
+    for name in OF_LUTE {
+        assert!(!neoc.contains(name), "neoc-cli has {name}");
     }
 }
 

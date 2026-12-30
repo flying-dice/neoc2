@@ -1,6 +1,5 @@
 * text=auto eol=lf
 /crates/rust-std/generated/** linguist-generated gitlab-generated
-/crates/lute-library/src/lute.rs linguist-generated gitlab-generated
 # The bindgen prints this file as it is, so it must have these line endings whatever the line above says.
 /crates/module-bindgen/src/types.luau text eol=lf
 # A copy of a crate with our patch, byte for byte as published apart from that: vendor/sqlx-postgres.md

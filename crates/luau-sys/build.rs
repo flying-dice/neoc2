@@ -65,14 +65,8 @@ fn main() {
         }
     }
 
-    // What makes tables for scripts from the types of the checker.
-    let lute = Path::new("../../vendor/lute/lute");
-    println!("cargo::rerun-if-changed={}", lute.display());
+    // Of Luau's own programs. `types.cpp` takes paths apart with it.
     build
-        .include(lute.join("common/include"))
-        .include(lute.join("luau/include"))
-        .include(lute.join("luau/src"))
-        // Of Luau's own programs. Lute uses it as well.
         .include(luau.join("CLI/include"))
         .file(luau.join("CLI/src/FileUtils.cpp"));
 

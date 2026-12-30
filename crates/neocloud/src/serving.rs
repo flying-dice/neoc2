@@ -1,7 +1,6 @@
-//! The other side of Lute's `serve` in the VM of an app. It has the functions of the crate `lute` that `@lute/net/server` calls, but opens no port: requests come from the
-//! server through a channel, and answers go back.
+//! What `@lute/net/server` of an app calls. It opens no port: requests come from the server through a channel, and answers go back.
 //!
-//! A script knows a request only by its number, as in `lute`. What is behind the numbers belongs to the thread, because each VM has one of its own.
+//! A script knows a request only by its number. What is behind the numbers belongs to the thread, because each VM has one of its own.
 
 use std::{
     cell::RefCell,
@@ -15,32 +14,20 @@ use std::{
 };
 
 use luau_vm::{Module, Offer, TextError, flush_output};
-use lute_library::nothing_in;
 use tokio::sync::{Notify, Semaphore, oneshot};
 
-use crate::{body::Body, queue::Queue};
+use crate::{body::Body, library::module, query, queue::Queue};
 
-/// Takes the place of the module of `lute` with this name.
-pub const MODULE: Module = Module {
-    functions: || {
-        vec![
-            Offer::new(c"listen", listen),
-            Offer::new(c"close", close),
-            Offer::new_async(c"next_event", next_event),
-            Offer::new(c"request", request),
-            Offer::new(c"waited", waited),
-            Offer::new(c"respond", respond),
-            // The server waits for each answer by itself.
-            Offer::new(c"answer_later", |_: usize| ()),
-            // Nothing becomes a WebSocket.
-            Offer::new(c"upgrade", |_: usize| false),
-            Offer::new(c"is_socket_closed", |_: usize| true),
-            Offer::new(c"send", |_: usize, _: &[u8], _: bool| 0),
-            Offer::new(c"close_socket", |_: usize, _: u16, _: &[u8]| ()),
-        ]
-    },
-    ..nothing_in(c"net_server")
-};
+pub const MODULE: Module = module(c"net_server", || {
+    vec![
+        Offer::new(c"listen", listen),
+        Offer::new(c"close", close),
+        Offer::new_async(c"next_request", next_request),
+        Offer::new(c"request", request),
+        Offer::new(c"waited", waited),
+        Offer::new(c"respond", respond),
+    ]
+});
 
 pub struct Request {
     pub head: Head,
@@ -169,14 +156,8 @@ fn next_number() -> usize {
     LAST.fetch_add(1, Ordering::Relaxed) + 1
 }
 
-/// The server has the address, so all of the arguments are for `neoc` only.
-fn listen(
-    _host: &[u8],
-    _port: u16,
-    _shares_port: bool,
-    _accepts_sockets: bool,
-    _encryption: Vec<&[u8]>,
-) -> Result<(usize, u16), TextError> {
+/// A number for [`next_request`] and [`close`], and the port. The server has the address, so no script gives one.
+fn listen() -> Result<(usize, u16), TextError> {
     let opened = with_connection(|connection| {
         if connection.open.is_some() {
             return None;
@@ -198,39 +179,33 @@ fn listen(
 fn close(server: usize) -> bool {
     let closed = with_connection(|connection| {
         let open = connection.open.take_if(|open| open.number == server)?;
-        // For `next_event`, also if that is not called yet.
+        // For `next_request`, also if that is not called yet.
         open.closed.notify_one();
         Some(())
     });
     closed.flatten().is_some()
 }
 
-/// A `request` with its number, or `end` when the script or the server does not want more. The last two results are only for WebSockets.
-async fn next_event(server: usize) -> ((String, usize), (Vec<u8>, u16)) {
-    let event = |kind: &str, number| ((kind.to_owned(), number), (Vec::new(), 0));
+/// The number of the next request, or `None` when the script or the server does not want more.
+async fn next_request(server: usize) -> Option<usize> {
     // What the app has printed waits in C's own buffer.
     flush_output();
     let open = with_connection(|connection| {
         let open = connection.open.as_ref()?;
         (open.number == server).then(|| (connection.requests.clone(), open.closed.clone()))
     });
-    let Some((requests, closed)) = open.flatten() else {
-        return event("end", 0);
-    };
+    let (requests, closed) = open.flatten()?;
     let request = tokio::select! {
         biased;
         () = closed.notified() => None,
         request = requests.take() => request,
     };
-    let Some(Request {
+    let Request {
         head,
         body,
         answer,
         arrived,
-    }) = request
-    else {
-        return event("end", 0);
-    };
+    } = request?;
     let number = next_number();
     let content = Some((head, body));
     let waiting = Waiting {
@@ -241,10 +216,10 @@ async fn next_event(server: usize) -> ((String, usize), (Vec<u8>, u16)) {
     with_connection(|connection| {
         connection.waiting.add(number, waiting);
     });
-    event("request", number)
+    Some(number)
 }
 
-/// As in `lute`: the method, the path and the body, and then the names and values of the headers and of what is behind the `?`. This can be read once.
+/// The method, the path and the body, and then the names and values of the headers and of what is behind the `?`. This can be read once.
 #[expect(clippy::type_complexity, reason = "scripts get these as four results")]
 fn request(
     number: usize,
@@ -256,7 +231,7 @@ fn request(
         .ok_or_else(|| TextError("the request is over".to_owned()))?;
     let headers = head.headers.into_iter();
     let headers = headers.flat_map(|(name, value)| [name.into_bytes(), value]);
-    let query = lute::query::read(head.query.into_bytes());
+    let query = query::read(head.query.into_bytes());
     Ok((
         (head.method, head.path),
         (body.content, (headers.collect(), query)),

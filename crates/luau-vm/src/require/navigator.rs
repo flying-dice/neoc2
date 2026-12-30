@@ -26,8 +26,6 @@ use crate::{
 const SUFFIXES: [&str; 2] = ["luau", "lua"];
 /// A folder with this file is a module itself: `/shop/init.luau` is the module `/shop`.
 const INIT: &str = "init";
-/// Those of Lute's library.
-const LIBRARY_ALIASES: [&str; 3] = ["std", "lute", "batteries"];
 /// The two kinds of file with the aliases of a folder.
 const JSON_CONFIGURATION: &str = ".luaurc";
 const LUAU_CONFIGURATION: &str = ".config.luau";
@@ -165,20 +163,9 @@ impl Navigator {
         }
     }
 
-    /// As [`Self::start_to_resolve`], for Lute's `typeofModule`, which also knows the modules of Lute's library. As in Lute, a script
-    /// `standard.luau` is taken for one of those, and is not there.
+    /// As [`Self::start_to_resolve`], for Lute's `typeofModule`, which takes a `\` for a `/` on every system.
     pub(super) fn start_to_find_types(&mut self, name: &Path) -> NavigateResult {
-        self.followed_aliases = 0;
         let bytes = name.as_os_str().as_encoded_bytes();
-        for alias in LIBRARY_ALIASES {
-            let Some(rest) = bytes.strip_prefix(alias.as_bytes()) else {
-                continue;
-            };
-            // Only behind `@std` can there be any other byte.
-            let is_known = rest.is_empty() || alias == "std" || rest[0] == b'/';
-            let path = rest.get(1..).unwrap_or_default();
-            return self.go_to_library(alias, is_known.then_some(path));
-        }
         // One at the start is only a root on Windows.
         let is_relative = cfg!(unix) && bytes.starts_with(b"\\");
         let start: &[u8] = if is_relative { b"." } else { b"" };
@@ -189,37 +176,10 @@ impl Navigator {
         path_from_bytes(&name).map_or(NAVIGATE_NOT_FOUND, |name| self.start_to_resolve(&name))
     }
 
-    /// Of all aliases, only these come before what a configuration says. The library alone has the batteries.
-    pub(super) fn go_to_alias_with_types(&mut self, name: &str) -> NavigateResult {
-        let is_in_library = self
-            .resolved
-            .as_ref()
-            .is_some_and(ModulePath::is_in_library);
-        if !LIBRARY_ALIASES.contains(&name) || name == "batteries" && !is_in_library {
-            return NAVIGATE_NOT_FOUND;
-        }
-        self.go_to_library(name, Some(b""))
-    }
-
-    fn go_to_library(&mut self, alias: &str, path: Option<&[u8]>) -> NavigateResult {
-        let module =
-            path.and_then(|path| ModulePath::in_library(&*self.files, &format!("@{alias}"), path));
-        if module.is_none() {
-            return NAVIGATE_NOT_FOUND;
-        }
-        self.resolved = module;
-        NAVIGATE_SUCCESS
-    }
-
     /// The source of the module that `typeofModule` has found.
-    pub(super) fn resolved_source(&self) -> Option<Cow<'static, [u8]>> {
-        let module = self.resolved.as_ref()?;
-        if module.is_in_library() {
-            return Some(module.library_source(&*self.files)?.as_bytes().into());
-        }
-        let file = module.file(&*self.files);
+    pub(super) fn resolved_source(&self) -> Option<Vec<u8>> {
+        let file = self.resolved.as_ref()?.file(&*self.files);
         self.read_as_written(&path_from_bytes(&file)?)
-            .map(Cow::from)
     }
 
     /// The file with this path from a script, which can be of anything.
@@ -311,9 +271,6 @@ impl Navigator {
         let Some(module) = &self.resolved else {
             return CONFIG_ABSENT;
         };
-        if module.is_in_library() {
-            return CONFIG_ABSENT;
-        }
         let mut folder = module.configuration_folder(&*self.files);
         // An empty one is where the relative paths of the host start.
         if !folder.is_empty() || module.has_root() {

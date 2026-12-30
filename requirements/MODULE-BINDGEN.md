@@ -20,7 +20,7 @@ Rust's standard library is the first crate. What is offered may not depend on th
 to offer functions of their own puts them into a crate, and it goes the same way.
 
 Everything that can be offered is offered, so that scripts can work with all of a crate from the start. A module with a small, chosen surface is a
-crate of its own, such as `lute`.
+crate of its own.
 A package with a native module can [leave out](#leave-out-functions) what it does not want to offer.
 
 ## How it works
@@ -312,11 +312,11 @@ Without it, the release build of such a library can fail, because rustc finds tw
 If a function gives a reference, a script gets a copy of a number, a text or what else Rust copies. Everything else that borrows from a value is not
 available yet, such as a `&Fruit` that Rust cannot copy, or the iterator of `map.keys()`.
 
-## Rust's standard library and Lute
+## Rust's standard library
 
-[`crates/rust-std`](../crates/rust-std) has the bindings, the types and the report of std, and `neoc` has the bindings of `lute`. All are
-[committed](../decisions/2026-12-23-commit-the-generated-std-module.md). Beside them, `native-gaps.md` there and in
-[`crates/lute-library`](../crates/lute-library) lists what a native module of std or `lute` would not have. A test makes them again
+[`crates/rust-std`](../crates/rust-std) has the bindings, the types and the report of std. All are
+[committed](../decisions/2026-12-23-commit-the-generated-std-module.md). Beside them,
+[`native-gaps.md`](../crates/rust-std/generated/native-gaps.md) lists what a native module of std would not have. A test makes them again
 and fails if anything but the line endings differs. After a change that is meant, this writes the new ones, in seconds:
 
     ACCEPT=1 cargo test --package module-bindgen --test committed

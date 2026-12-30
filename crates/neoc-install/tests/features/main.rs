@@ -48,9 +48,6 @@ const TYPES_OF_STD: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../rust-std/generated/std.luau"
 );
-const LUTE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../vendor/lute");
-/// Where `lute setup` writes the types, by the version in `vendor/lute/CMakeBuild/get_version.cmake`.
-const TYPES_OF_LUTE: &str = ".lute/typedefs/1.0.0";
 
 /// What an editor shows.
 #[derive(Debug)]
@@ -994,45 +991,6 @@ fn file_is_as_it_was(world: &mut World, file: String) {
 #[then("my project is as it was")]
 fn is_as_it_was(world: &mut World) {
     assert_eq!(files_in(world.project.path()), world.before);
-}
-
-/// As `lute setup` puts them together. `vendor/lute/tools/luthier.luau` says which folder goes where.
-#[given("my home folder has the types that `lute setup` writes")]
-fn has_types_of_lute(world: &mut World) {
-    let lute = Path::new(LUTE);
-    let types = world.home.path().join(TYPES_OF_LUTE);
-    copy_folder(&lute.join("definitions"), &types.join("lute"));
-    copy_folder(&lute.join("lute/std/libs"), &types.join("std"));
-    let lint = types.join("lint");
-    fs::create_dir(&lint).unwrap();
-    let of_lint = lute.join("lute/cli/commands/lint/types.luau");
-    fs::copy(of_lint, lint.join("types.luau")).unwrap();
-    fs::write(types.join(".luaurc"), settings_for_lute()).unwrap();
-}
-
-fn copy_folder(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let path = entry.unwrap().path();
-        let copy = to.join(path.file_name().unwrap());
-        if path.is_dir() {
-            copy_folder(&path, &copy);
-        } else {
-            fs::copy(path, copy).unwrap();
-        }
-    }
-}
-
-/// The `.luaurc` in `vendor/lute/lute/cli/commands/lib/typedefs.luau`.
-fn settings_for_lute() -> String {
-    let alias = |name| format!("\"{name}\": \"~/{TYPES_OF_LUTE}/{name}\"");
-    let aliases = ["lint", "lute", "std"].map(alias).join(", ");
-    format!("{{ \"aliases\": {{ {aliases} }} }}")
-}
-
-#[given("a file `.luaurc` as `lute setup --with-luaurc` writes it")]
-fn has_settings_for_lute(world: &mut World) {
-    fs::write(world.path(".luaurc"), settings_for_lute()).unwrap();
 }
 
 #[when("I ask my editor what can follow in:")]

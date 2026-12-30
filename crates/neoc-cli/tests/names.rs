@@ -1,6 +1,8 @@
 //! Paths whose meaning depends on the system, the disk or the home folder. The features only have paths that are
 //! the same everywhere.
 
+mod example_library;
+
 use std::{fs, path::Path, process::Command};
 
 use tempfile::TempDir;
@@ -21,9 +23,8 @@ fn run_with(folder: &Path, script: &Path, variables: &[(&str, &Path)]) -> (Strin
     (text(output.stdout), text(output.stderr))
 }
 
-/// `lute_reference.rs` has more names, all of a script in the current folder.
 #[test]
-fn names_start_where_the_script_does_as_in_lute() {
+fn names_start_where_the_script_does() {
     let dir = TempDir::new().unwrap();
     let dir = dir.path();
     fs::create_dir_all(dir.join("shop/deep")).unwrap();
@@ -77,7 +78,6 @@ fn names_start_where_the_script_does_as_in_lute() {
     assert_eq!(stdout, names.join("\n") + "\n", "{stderr}");
 }
 
-/// Lute gives the same.
 #[test]
 fn the_module_of_a_folder_above_has_two_slashes_in_its_name() {
     let dir = TempDir::new().unwrap();
@@ -228,7 +228,7 @@ fn an_empty_or_relative_home_folder_is_not_the_current_directory() {
     }
 }
 
-/// As for the system and in Lute.
+/// As for the system.
 #[cfg(unix)]
 #[test]
 fn an_absolute_alias_that_leads_above_the_root_stays_in_it() {
@@ -245,14 +245,23 @@ fn an_absolute_alias_that_leads_above_the_root_stays_in_it() {
     assert_eq!(stdout, "3\n", "{stderr}");
 }
 
-/// `@std/test` itself loads this file as `@self/env`.
+/// The package itself loads this file as `@self/stock`.
 #[test]
-fn a_file_of_the_library_is_one_module() {
+fn a_file_of_a_package_is_one_module() {
     let dir = TempDir::new().unwrap();
-    let main = "require('@std/test').case('pears', function() end)
-        print(#require('@std/test/env').anonymous)";
-    fs::write(dir.path().join("main.luau"), main).unwrap();
-    let (stdout, stderr) = run(dir.path(), Path::new("main.luau"));
+    let dir = dir.path();
+    let package = "neoc_packages/github.com/example/pears@v1.2.0";
+    fs::create_dir_all(dir.join(package)).unwrap();
+    let init = "local stock = require('@self/stock')
+        return { add = function(name) table.insert(stock, name) end }";
+    fs::write(dir.join(package).join("init.luau"), init).unwrap();
+    fs::write(dir.join(package).join("stock.luau"), "return {}").unwrap();
+    let aliases = format!(r#"{{ "aliases": {{ "pears": "./{package}" }} }}"#);
+    fs::write(dir.join(".luaurc"), aliases).unwrap();
+    let main = "require('@pears').add('conference')
+        print(#require('@pears/stock'))";
+    fs::write(dir.join("main.luau"), main).unwrap();
+    let (stdout, stderr) = run(dir, Path::new("main.luau"));
     assert_eq!(stdout.trim_end(), "1", "{stderr}");
 }
 
@@ -340,6 +349,8 @@ fn a_script_loads_its_files_however_windows_writes_the_path() {
 #[test]
 fn a_script_in_a_folder_with_a_very_long_path_loads_its_files() {
     let dir = TempDir::new().unwrap();
+    // The system could not open the library of a package by the long path either.
+    example_library::write_package(&dir.path().join("nursery"), "nursery");
     let script = r#"set -e
         name=$(printf 'a%.0s' $(seq 200))
         way=.
@@ -347,14 +358,14 @@ fn a_script_in_a_folder_with_a_very_long_path_loads_its_files() {
         [ ${#PWD} -gt 4095 ]
         mkdir -p fruit shop real/sub
         ln -s real/sub link
-        echo '{ "aliases": { "fruit": "./fruit" } }' > .luaurc
+        printf '{ "aliases": { "fruit": "./fruit", "nursery": "%s/nursery" } }' "$1" > .luaurc
         echo 'return 3' > fruit/pears.luau
         mkdir -p "$1/fruit"
         echo 'return "wrong"' | tee "$1/fruit/pears.luau" > "$1/fruit/basket.luau"
         echo 'return { count = function() return require("./pears") end, move = require("@rust/std").env.set_current_dir }' > fruit/basket.luau
         # Another file of the same name is where the script goes, also if another VM takes it there.
-        echo 'local create = require("@lute/vm").create
-            create("./fruit/basket").move(require("@lute/process").args[2])
+        echo 'local create = require("@nursery").create_vm
+            create("./fruit/basket").move((select(2, ...)))
             print(create("./fruit/basket").count(), require("./fruit/pears"), require("@fruit/pears"))' > moves.luau
         echo 'return 4' > real/plums.luau
         echo 'print(require("./fruit/pears"), require("@fruit/pears"))' > main.luau
@@ -414,21 +425,6 @@ fn an_alias_cannot_lead_to_another_drive_from_inside_a_path() {
     assert_eq!(stdout.trim_end(), "false\tfalse", "{stderr}");
 }
 
-/// As in Lute. With another character in its place, the path could lead to another folder.
-#[cfg(unix)]
-#[test]
-fn a_temporary_folder_that_is_not_utf_8_keeps_its_bytes() {
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
-
-    let dir = TempDir::new().unwrap();
-    let dir = dir.path();
-    let main = "print(require('@lute/system').tmpdir() == '/tmp/\\xff')";
-    fs::write(dir.join("main.luau"), main).unwrap();
-    let variables = [("TMPDIR", Path::new(OsStr::from_bytes(b"/tmp/\xff")))];
-    let (stdout, stderr) = run_with(dir, Path::new("main.luau"), &variables);
-    assert_eq!(stdout, "true\n", "{stderr}");
-}
-
 /// On Linux and Windows, because macOS refuses to make a folder with such a name.
 #[cfg(any(target_os = "linux", windows))]
 #[test]
@@ -445,7 +441,7 @@ fn a_script_in_a_folder_that_is_not_utf_8_loads_the_files_next_to_it() {
     let alike = dir.path().join(&*odd.to_string_lossy());
     fs::create_dir(&folder).unwrap();
     fs::create_dir(&alike).unwrap();
-    let main = "print(require('./pears'), type(require('@lute/process')))";
+    let main = "print(require('./pears'), type(require('@rust/std').process))";
     fs::write(folder.join("main.luau"), main).unwrap();
     fs::write(folder.join("pears.luau"), "return 'mine'").unwrap();
     fs::write(alike.join("pears.luau"), "return 'of another folder'").unwrap();
@@ -460,14 +456,15 @@ fn a_script_in_a_folder_that_is_not_utf_8_loads_the_files_next_to_it() {
     }
 }
 
-/// As in Lute. On macOS, the system refuses such a name.
+/// On macOS, the system refuses such a name.
 #[cfg(target_os = "linux")]
 #[test]
 fn the_stack_in_an_error_has_the_name_of_a_file_as_it_is() {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
 
     let dir = TempDir::new().unwrap();
-    let waits = "require('@lute/task').wait() return 1";
+    example_library::write_package(&dir.path().join("nursery"), "nursery");
+    let waits = "require('./nursery').wait() return 1";
     fs::write(dir.path().join(OsStr::from_bytes(b"\xff.luau")), waits).unwrap();
     let main = r"local _, problem = pcall(require, './\xff')
         print(string.find(problem, '\xff.luau:1', 1, true) ~= nil)";
@@ -476,7 +473,7 @@ fn the_stack_in_an_error_has_the_name_of_a_file_as_it_is() {
     assert_eq!(shown, ("true\n".to_owned(), String::new()));
 }
 
-/// Lute gives an error too. Windows does not delete a folder that a program is in.
+/// Windows does not delete a folder that a program is in.
 #[cfg(unix)]
 #[test]
 fn a_deleted_current_folder_is_not_the_one_where_neoc_started() {
@@ -484,12 +481,13 @@ fn a_deleted_current_folder_is_not_the_one_where_neoc_started() {
     let dir = dir.path();
     fs::create_dir(dir.join("gone")).unwrap();
     fs::write(dir.join("pears.luau"), "return 3").unwrap();
-    let script = "local luau = require('@lute/luau')
-        print((pcall(luau.resolveModule, './pears', '@main.luau')))
-        require('@rust/std').env.set_current_dir('gone')
-        require('@lute/fs').rmdir('../gone')
-        print((pcall(luau.resolveModule, './pears', '@main.luau')))
-        print(luau.typeofModule('pears.luau'))";
+    example_library::write_package(&dir.join("nursery"), "nursery");
+    let script = "local std, nursery = require('@rust/std'), require('./nursery')
+        print((pcall(nursery.resolve_module, './pears', '@main.luau')))
+        std.env.set_current_dir('gone')
+        std.fs.remove_dir('../gone')
+        print((pcall(nursery.resolve_module, './pears', '@main.luau')))
+        print(nursery.type_of_module('pears.luau'))";
     fs::write(dir.join("main.luau"), script).unwrap();
     let (stdout, stderr) = run(dir, Path::new("main.luau"));
     assert_eq!(stdout, "true\nfalse\nnil\n", "{stderr}");
@@ -500,16 +498,17 @@ fn a_file_has_no_types_by_the_path_of_a_folder() {
     let dir = TempDir::new().unwrap();
     let dir = dir.path();
     fs::write(dir.join("pears.luau"), "return 3").unwrap();
-    let script = "local luau = require('@lute/luau')
+    example_library::write_package(&dir.join("nursery"), "nursery");
+    let script = "local type_of_module = require('./nursery').type_of_module
         for _, path in { 'pears.luau', './pears.luau', 'pears.luau/', '' } do
-            print(luau.typeofModule(path) ~= nil)
+            print(type_of_module(path) ~= nil)
         end";
     fs::write(dir.join("main.luau"), script).unwrap();
     let (stdout, stderr) = run(dir, Path::new("main.luau"));
     assert_eq!(stdout, "true\ntrue\nfalse\nfalse\n", "{stderr}");
 }
 
-/// `resolveModule` also takes the folder of a module for its file.
+/// `resolve_module` also takes the folder of a module for its file.
 #[test]
 fn a_package_named_by_its_folder_gets_no_aliases_of_the_project() {
     let dir = TempDir::new().unwrap();
@@ -520,8 +519,9 @@ fn a_package_named_by_its_folder_gets_no_aliases_of_the_project() {
     fs::write(dir.join("pears.luau"), "return 3").unwrap();
     let aliases = r#"{"aliases": {"pears": "./pears"}}"#;
     fs::write(dir.join(".luaurc"), aliases).unwrap();
+    example_library::write_package(&dir.join("nursery"), "nursery");
     let script = format!(
-        "local resolve = require('@lute/luau').resolveModule
+        "local resolve = require('./nursery').resolve_module
         for _, from in {{ 'main.luau', '{package}/init.luau', '{package}' }} do
             print((pcall(resolve, '@pears', `@{{from}}`)))
         end"

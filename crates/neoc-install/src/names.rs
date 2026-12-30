@@ -1,7 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use neoc_packages::installer::NEOC_ALIASES;
-
 use crate::{Error, source::Source};
 
 /// What a project or a package calls the packages that it uses, as in `require("@pears")`.
@@ -13,8 +11,6 @@ const OF_LUAU: &str = "self";
 /// The aliases that the host and Luau have themselves.
 pub struct ReservedAliases {
     names: Vec<String>,
-    /// Whether the host is `neoc`, as errors say.
-    are_of_neoc: bool,
 }
 
 impl ReservedAliases {
@@ -29,7 +25,6 @@ impl ReservedAliases {
         });
         Ok(Self {
             names: reserved.collect::<Result<_, _>>()?,
-            are_of_neoc: names == NEOC_ALIASES,
         })
     }
 
@@ -46,13 +41,8 @@ impl ReservedAliases {
             return Err(cannot_be(name));
         }
         if self.has(name) {
-            let reason = if self.are_of_neoc {
-                format!("neoc has an `@{name}` itself")
-            } else {
-                format!("`@{name}` is reserved")
-            };
             return Err(format!(
-                "`{name}` cannot be the name of a package, because {reason}"
+                "`{name}` cannot be the name of a package, because `@{name}` is reserved"
             ));
         }
         Ok(())
@@ -93,8 +83,8 @@ fn is_device(name: &str) -> bool {
 /// Checks names that somebody has chosen for packages, and puts those together. `Err` if a name is not valid, or is there twice in upper or lower
 /// case.
 ///
-/// A name can be [reserved](ReservedAliases), because packages for Lute do that. Then the package gets no alias, and `@lute`
-/// stays the one of neoc. Only the [types of `@rust/std`](crate::rust_types) get one.
+/// A [reserved](ReservedAliases) name is no error, because another host may not reserve it. The package only gets no alias by it, except for the
+/// [types of `@rust/std`](crate::rust_types).
 pub fn checked_dependencies<'a>(
     named: impl Iterator<Item = Result<(&'a str, Source), Error>>,
 ) -> Result<Dependencies, Error> {
@@ -122,6 +112,8 @@ fn cannot_be(name: &str) -> Error {
 
 #[cfg(test)]
 mod tests {
+    use neoc_packages::installer::NEOC_ALIASES;
+
     use super::*;
 
     #[test]
@@ -131,17 +123,22 @@ mod tests {
             let named = names.iter().map(|name| Ok((*name, source.clone())));
             checked_dependencies(named).map(|dependencies| dependencies.len())
         };
-        // A package can use Lute's sources, but `@lute` stays what it is.
-        assert_eq!(collect(&["Lute", "pears"]), Ok(2));
-        assert!(collect(&["Lute", "lute"]).unwrap_err().contains("twice"));
+        // A reserved name is no mistake here.
+        assert_eq!(collect(&["Rust", "pears"]), Ok(2));
+        assert!(collect(&["Rust", "rust"]).unwrap_err().contains("twice"));
         let error = collect(&["my pears"]).unwrap_err();
         assert!(error.contains("cannot be the name"));
+    }
+
+    #[test]
+    fn neoc_reserves_neoc_and_rust_but_not_lute_or_std() {
         let reserved = ReservedAliases::parse(NEOC_ALIASES).unwrap();
-        assert!(
-            reserved
-                .check_free("std")
-                .unwrap_err()
-                .contains("neoc has an `@std` itself")
-        );
+        for name in ["neoc", "rust", "Rust"] {
+            let error = reserved.check_free(name).unwrap_err();
+            assert!(error.contains(&format!("`@{name}` is reserved")), "{error}");
+        }
+        for name in ["lute", "std"] {
+            assert_eq!(reserved.check_free(name), Ok(()));
+        }
     }
 }
