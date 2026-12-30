@@ -30,6 +30,7 @@ that run on another thread and can ask whether anybody waits](2026-12-29-let-a-f
   without the message of a panic.
 - **A function whose future is not `Send` is left out.** It may use what belongs to the thread that made it, such as Lute's open files, which are
   in a `thread_local!`. There `neoc`'s thread would find nothing. Its author marks it with a value that is not `Send` across an `await`.
+  A package can carry it [by hand](2026-12-30-keep-futures-on-the-thread-of-their-script.md).
 - **A function cannot give an object,** because objects stay on the thread of the script. `luau-vm` takes none in an `async` function anyway.
 
 ## Consequences

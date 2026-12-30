@@ -230,6 +230,24 @@ as [this example](../crates/neoc-module/examples/oven.rs) and [its Luau file](..
 - **After a cancel, a connection can still get the answer.** Do not give it to the next operation: number them, or close the connection.
 - A ticket must be hard to guess, because it works for whoever has it. Keep it inside of the package.
 
+#### Futures that stay on their thread
+
+The runtime of a library cannot run a future that is not `Send`, such as that of an `async fn` that uses a `thread_local!`. Keep it in an object instead, which never leaves the
+script's thread, as [this example](../crates/neoc-module/examples/hive.rs) and [its Luau file](../crates/neoc-module/examples/hive.luau) do:
+
+1. A function makes the future and returns an object that has it, with a ticket. Nothing runs yet.
+2. A method polls it once, inside of `runtime.enter()`, with a waker that sets a flag. It returns the result, or `None`.
+3. A function with `function_on_thread` takes the ticket and waits for the flag, half a second at most.
+4. A Luau function polls, waits and polls again until there is a result, and holds the object meanwhile.
+
+- **Clear the flag before the poll,** and nowhere else. Otherwise a wake between the poll and the wait is lost.
+- **Poll in [a coroutine of the package's own](#use-functions-of-neoc),** as the example does. It cancels the call once the script has closed the coroutine that waits. A future that nobody polls stands still, as after a limit
+  has stopped its request, until the collector drops it.
+- **Look at what your crate moves into a future.** If that is the connection or its queue, dropping the future loses it. Then keep the future in the object of the connection, so that a cancel only ends the wait.
+- **Drop the future inside of `runtime.enter()` too,** and wake who waits for it.
+- **Give scripts an object for each handle, and not its number.** Two VMs can be on one thread, and a number works in both.
+- **Put all functions that use a handle into one library.** Another one has its own copy of the crate, and of its `thread_local!`s.
+
 ### Use functions of neoc
 
 Some things only `neoc` can do: give a function a turn of its own, create a VM, or compile Luau. A library names the functions that it needs, and `neoc` puts its own there:
@@ -391,7 +409,8 @@ runtime of the library, with timers and whatever else your crate turns on in `to
 - **A call that waits holds one of the threads of `neoc`,** of which there are 512. Further calls wait for a free one.
 - **The future must be `Send`,** because the module runs it on another thread than the script's. A function whose future is not is left out, and
   the report says so. If an `async fn` of your crate uses state of its thread, such as a `thread_local!`, make its future stay there:
-  [how](../requirements/MODULE-BINDGEN.md#now). **A function that uses such state and has a `Send` future cannot be recognised:** it is in the
+  [how](../requirements/MODULE-BINDGEN.md#now). To offer it all the same,
+  write [an object that keeps the future](#futures-that-stay-on-their-thread). **A function that uses such state and has a `Send` future cannot be recognised:** it is in the
   module, and does not find there what the thread of the script has.
 - **An object cannot go with it:** an `async fn` that gives one is not in the module. One that takes one is not in the bindings either.
 - The module needs a `neoc` that knows [functions that can ask](#stop-when-nobody-waits): an older one refuses the whole module.
