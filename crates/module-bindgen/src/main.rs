@@ -1,7 +1,8 @@
 //! `module-bindgen CRATE` prints the report of a crate that the package in this folder uses,
 //! `module-bindgen --types CRATE` its Luau types, and `module-bindgen --bindings CRATE` its bindings.
 //! `module-bindgen --native FOLDER CRATE` writes a native module of it into the folder. With `--target TARGET` before the crate,
-//! once for each system, the module is for those systems, and not for this one.
+//! once for each system, the module is for those systems, and not for this one. With `--release` before those, it plans the
+//! crates as a release build has them.
 //!
 //! The driver does the work. It does not start without rustc's libraries, so this program, which needs
 //! none of them, finds them for it.
@@ -38,10 +39,10 @@ fn main() -> ExitCode {
 
 fn run() -> Result<ExitCode, Box<dyn Error>> {
     let mut arguments = env::args_os().skip(1).peekable();
-    let usage =
-        "usage: module-bindgen [--types | --bindings | --native FOLDER [--target TARGET]...] CRATE";
+    let usage = "usage: module-bindgen [--types | --bindings | --native FOLDER [--release] [--target TARGET]...] CRATE";
     let mut format = Vec::new();
     let mut targets = Vec::new();
+    let mut release = false;
     if let Some(option) =
         arguments.next_if(|argument| argument == "--types" || argument == "--bindings")
     {
@@ -53,6 +54,9 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
             return Err(format!("`{}` is not a folder", folder.display()).into());
         }
         format.extend([option, folder]);
+        release = arguments
+            .next_if(|argument| argument == "--release")
+            .is_some();
         while arguments
             .next_if(|argument| argument == "--target")
             .is_some()
@@ -80,7 +84,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
     let mut of_rustc = Vec::new();
     for target in &targets {
         let mut file = NamedTempFile::new()?;
-        let lines = cargo::rustc_arguments(folder, target)?.join("\n");
+        let lines = cargo::rustc_arguments(folder, target, release)?.join("\n");
         file.write_all(lines.as_bytes())?;
         if !files.is_empty() {
             of_rustc.push(cargo::NEXT_SYSTEM.to_owned());

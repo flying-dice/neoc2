@@ -145,6 +145,11 @@ fn plan_for(
         },
     });
     let mut items: Vec<_> = items.collect();
+    let own_allocator = if unbuilt.has_allocator {
+        systems.clone()
+    } else {
+        Systems::new()
+    };
     if has_native_module {
         build::build_native_functions(&rustc, &crates, &mut items)?;
     }
@@ -155,6 +160,7 @@ fn plan_for(
         crate_ids: BTreeSet::from([unbuilt.crate_id]),
         systems,
         items,
+        own_allocator,
     };
     plan.drop_useless_loops();
     Ok(plan)
@@ -195,6 +201,8 @@ fn has_ambiguous_result(bindings: &[Binding]) -> bool {
 struct Unbuilt {
     crate_id: u64,
     system: System,
+    /// Whether a crate has a global allocator. Only asked for a native module.
+    has_allocator: bool,
     items: Vec<UnbuiltItem>,
     calls: Vec<Alternatives>,
 }
@@ -254,6 +262,11 @@ fn find_items(
     let mut unbuilt = Unbuilt {
         crate_id: tcx.stable_crate_id(krate).as_u64(),
         system,
+        has_allocator: has_native_module
+            && tcx
+                .crates(())
+                .iter()
+                .any(|&krate| tcx.has_global_allocator(krate)),
         items: Vec::new(),
         calls: Vec::new(),
     };

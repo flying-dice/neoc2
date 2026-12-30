@@ -459,6 +459,13 @@ macro_rules! export {
         pub extern "C" fn neoc_module_v2() -> *const $crate::interface::v2::Library {
             neoc_module_libraries().map_or(::std::ptr::null(), |libraries| libraries.v2)
         }
+
+        // The name is `interface::HELD_ENTRY`. It does not install the allocator that counts, which only the library itself
+        // can do: its crate can be linked into a program too.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn neoc_module_held_v1() -> *const ::std::sync::atomic::AtomicIsize {
+            $crate::held()
+        }
     };
 }
 

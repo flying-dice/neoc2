@@ -80,8 +80,8 @@ Why nothing else can happen:
   has to convert values between them, or keep those that share types in one library.
 - An object that needs an async runtime, such as a socket of tokio, needs one that lives as long as the object. A runtime for each call is not enough.
 - The memory of an object does not count for the limit of the script, as for `neoc`'s own objects. Unlike those, it also makes `neoc` collect no garbage: a library has an allocator of its own, and Luau
-  only sees a small handle. So a script that opens large objects in a loop and forgets them can fill the memory of the process. It must close them, and the guide says so. A flag can say later that a function
-  tells how much an object holds.
+  only sees a small handle. So a script that opens large objects in a loop and forgets them can fill the memory of the process. It must close them, and the guide says so. [A later decision](2026-12-30-count-what-native-libraries-hold.md) changes
+  that for a library that says how much it holds.
 - Scripts cannot loop over an object of a library yet, as they can over a `BTreeMap` of `@rust/std`. A flag of a function can say later that it gives
   the next entry.
 - An object cannot go to another VM.
