@@ -57,6 +57,8 @@ fn a_script_can_exit_while_other_vms_are_busy() {
 #[cfg(target_os = "linux")]
 #[test]
 fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
+    use std::io::{BufRead, BufReader, Read};
+
     let dir = folder_with(&["nursery", "sluice"]);
     let path = dir.path();
     let made = Command::new("mkfifo").arg(path.join("pipe")).status();
@@ -64,11 +66,15 @@ fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
     let pipe = "local std, nursery = require('@rust/std'), require('./nursery')
         return {
             read_later = function() nursery.defer(function() std.fs.read('pipe') end) end,
-            drain_later = function(gate) nursery.defer(require('./sluice').drain, gate) end,
+            drain_later = function(gate)
+                nursery.defer(require('./sluice').drain, gate)
+                -- Its turn comes once `drain` has claimed the reader.
+                nursery.defer(function() std.fs.write('held', 'yes') end)
+            end,
             hold = function()
                 local pipe = std.fs.File.create('pipe')
                 std.fs.write('held', 'yes')
-                nursery.wait(0.5)
+                while not std.fs.exists('told') do nursery.wait(0.01) end
                 std.mem.drop(pipe)
             end,
             read_from_own = function() nursery.spawn(nursery.create_vm('./pipe').hold) std.fs.read('pipe') end,
@@ -79,7 +85,7 @@ fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
     let creator_with_file = "create('./pipe').read_later()
         KEPT = std.fs.File.create('pipe') std.fs.write('held', 'yes')";
     let creator_with_package = "KEPT = require('./sluice').open()
-        create('./pipe').drain_later(KEPT:number()) std.fs.write('held', 'yes')";
+        create('./pipe').drain_later(KEPT:number())";
     // An error is only for the status if nothing else is left to do.
     for (start, status) in [
         (sibling_writer, 0),
@@ -94,13 +100,24 @@ fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
             while not std.fs.exists('held') do nursery.wait(0.01) end
             nursery.wait(0.1)
             std.fs.remove_file('held')
+            -- An error in the turn right after a timer is not for the status.
+            nursery.yield()
             error('own', 0)"
         );
         fs::write(path.join("main.luau"), main).unwrap();
-        let output = neoc_with_deadline(path).output().unwrap();
-        let shown = String::from_utf8(output.stderr).unwrap();
+        let mut neoc = neoc_with_deadline(path);
+        let mut neoc = neoc.stderr(std::process::Stdio::piped()).spawn().unwrap();
+        let mut stderr = BufReader::new(neoc.stderr.take().unwrap());
+        let mut shown = String::new();
+        stderr.read_line(&mut shown).unwrap();
+        // Only now can `hold` end, so it was still left to do when the script failed.
+        let told = path.join("told");
+        fs::write(&told, "").unwrap();
+        stderr.read_to_string(&mut shown).unwrap();
+        let ended = neoc.wait().unwrap();
+        fs::remove_file(told).unwrap();
         assert_eq!(
-            (output.status.code(), shown.lines().next()),
+            (ended.code(), shown.lines().next()),
             (Some(status), Some("own")),
             "{start}"
         );
