@@ -21,6 +21,9 @@ use crate::{
 /// equal ones are one item: `5` is `5`, whatever its type, and `-0` is `0`. NaN comes after all other numbers, and equals itself. A
 /// function that compares what it takes should take a [`Key`], which refuses NaN. This is the order of `Item` in `luau-vm`.
 ///
+/// Without memory for the copy of a text, the script gets an error before the function runs. An [`Object`](crate::Object) that the function
+/// was to take is dropped then, as if the function had failed.
+///
 /// A clone shares the text. `neoc` does not count what the library keeps for the memory limit of the script.
 ///
 /// ```
@@ -44,7 +47,11 @@ use crate::{
 ///
 ///     fn methods(methods: Methods<Self>) -> Methods<Self> {
 ///         methods
-///             .add("insert", |map: &mut Map, key: Key, value: Item| map.0.insert(key.0, value))
+///             .add("insert", |map: &mut Map, key: Key, value: Item| {
+///                 // So that a script gets an error where Rust would end the program without memory.
+///                 neoc_module::room_for_parts();
+///                 map.0.insert(key.0, value)
+///             })
 ///             .add("get", |map: &Map, key: Key| map.0.get(&key.0).cloned())
 ///             .add("remove", |map: &mut Map, key: Key| map.0.remove(&key.0))
 ///             .add("len", |map: &Map| map.0.len())
@@ -59,17 +66,21 @@ use crate::{
 pub struct Item(Held);
 
 /// A text is in an `Arc`, because a function on another thread has its result freed wherever `neoc` likes, while the library can still
-/// have a clone.
-type Held = Scalar<Integer, Arc<[u8]>>;
+/// have a clone. A `Vec`, because [`shared`] can ask for its memory and keep it.
+type Held = Scalar<Integer, Arc<Vec<u8>>>;
 
 /// A library can keep any number of these, and `Arc` ends the program without memory. So this asks for room first, and a script gets an
 /// error, as with an item in a program.
-fn shared(text: &[u8]) -> Arc<[u8]> {
-    // The counts are in front of the text.
-    if !has_room(text.len() + 2 * size_of::<usize>()) {
+fn shared(text: &[u8]) -> Arc<Vec<u8>> {
+    let mut copy = Vec::new();
+    // The rest is for the `Arc`: its counts and the `Vec`.
+    if copy.try_reserve_exact(text.len()).is_err()
+        || !has_room(size_of::<Vec<u8>>() + 2 * size_of::<usize>())
+    {
         raise_no_memory();
     }
-    text.into()
+    copy.extend_from_slice(text);
+    Arc::new(copy)
 }
 
 /// Which type it was, so that the script gets it back.
@@ -321,7 +332,7 @@ mod tests {
     use super::*;
 
     fn text(text: &[u8]) -> Held {
-        Held::Text(text.into())
+        Held::Text(shared(text))
     }
 
     /// In the order of items. Those in one group are equal.
@@ -385,7 +396,7 @@ mod tests {
             <Option<Pair> as Value>::KIND,
             kind::several(&[kind::ITEM, kind::OPTIONAL_ITEM], true)
         );
-        let shared: Arc<[u8]> = b"pears"[..].into();
+        let shared = Arc::new(b"pears".to_vec());
         let item = || Item(Held::Text(shared.clone()));
         let returned = <Option<Pair> as Value>::give(Some((item(), Some(item()))));
         assert_eq!(Arc::strong_count(&shared), 3);

@@ -367,8 +367,17 @@ macro_rules! function {
             unsafe fn run(kinds: &[u32], arguments: *const Payload) -> Returned {
                 // SAFETY: as above.
                 unsafe {
+                    // First what it takes for itself, which is the library's by now: so it is dropped if there is no memory for another argument.
+                    $(let $Argument = if $Argument::KIND == kind::OBJECT_TO_TAKE {
+                        Some(argument!($Argument, kinds[$index], arguments, $index))
+                    } else {
+                        None
+                    };)*
                     // A refusal drops no object that the function was to take: `TYPES` rules out that there is both.
-                    $(let $Argument = argument!($Argument, kinds[$index], arguments, $index);)*
+                    $(let $Argument = match $Argument {
+                        Some(taken) => taken,
+                        None => argument!($Argument, kinds[$index], arguments, $index),
+                    };)*
                     R::give(forgotten_function::<F>()($($Argument),*))
                 }
             }

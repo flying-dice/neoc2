@@ -45,7 +45,9 @@ use crate::{
     integer::add_types,
     limits::{HeldByCall, collect, hold_for_call, no_room_for_call, room_for_call},
     schedule::{Call, Finish},
-    state::{self, State, async_c_function, c_function, set_function, set_function_with_data},
+    state::{
+        self, NO_MEMORY, State, async_c_function, c_function, set_function, set_function_with_data,
+    },
     tasks::with_tasks,
     typed::{Argument, Value, catch_panic, raise_panic_message},
     vm::Vm,
@@ -951,8 +953,10 @@ impl<O> Arguments<O> {
         let payloads = read_payloads(state, function, &mut copies, &mut objects, |_, text| {
             Ok(text)
         });
-        let Ok(payloads) = payloads else {
-            unreachable!("nobody has as much as there is room for");
+        let payloads = match payloads {
+            Ok(payloads) => payloads,
+            Err(NoRoom::Memory) => state.raise(NO_MEMORY),
+            Err(NoRoom::Limit) => unreachable!("nobody has as much as there is room for"),
         };
         // Finishing can allocate, so it comes before anything is marked as gone.
         let kept = copies.finish().0;
@@ -1050,11 +1054,14 @@ impl OwnArguments {
         // SAFETY: the call is running.
         unsafe {
             Self::read_if_room(state, function)
-                .or_else(|NoRoom| {
+                .or_else(|_| {
                     collect(l);
                     Self::read_if_room(state, function)
                 })
-                .unwrap_or_else(|NoRoom| state.raise(no_room_for_call(l)))
+                .unwrap_or_else(|why| match why {
+                    NoRoom::Limit => state.raise(no_room_for_call(l)),
+                    NoRoom::Memory => state.raise(NO_MEMORY),
+                })
         }
     }
 
@@ -1072,7 +1079,7 @@ impl OwnArguments {
         // Reading can take memory of Luau, for its stack.
         // SAFETY: the call is running.
         if bytes > unsafe { room_for_call(l) } {
-            return Err(NoRoom);
+            return Err(NoRoom::Limit);
         }
         Ok(Self {
             arguments: Arguments {

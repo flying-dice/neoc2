@@ -231,7 +231,12 @@ impl KeptData {
 
     /// A copy, for a text that may not stay as long as this.
     pub fn text(&mut self, text: &[u8]) -> interface::Text {
-        self.texts.push(text.into());
+        self.own_text(text.into())
+    }
+
+    /// As [`Self::text`], for a copy that is made already.
+    pub fn own_text(&mut self, text: Box<[u8]>) -> interface::Text {
+        self.texts.push(text);
         List::new(&self.texts[self.texts.len() - 1])
     }
 

@@ -254,6 +254,8 @@ fn open() -> Object<Prices> {
 }
 
 fn set(prices: &mut Prices, item: Key, price: Item) -> Option<Item> {
+    // So that a script gets an error where Rust would end the program without memory.
+    neoc_module::room_for_parts();
     prices.0.insert(item.0, price)
 }
 

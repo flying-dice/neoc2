@@ -2,11 +2,12 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
-use super::{Either, Exact, Function, Inner, give_text, into_data, together};
+use super::{Either, Exact, Function, Inner, catch_panic, give_text, into_data, together};
 use crate::{
-    Data, ErrorCode, Module, Object, ScriptObject,
+    Data, ErrorCode, Item, Key, Module, Object, ScriptObject,
     data::KeptData,
     interface::{self, List, Payload, Returned, kind},
+    room::NO_ROOM,
 };
 
 /// Calls the only function of a module with these values, each in the form that the function says it takes. What the script
@@ -773,4 +774,55 @@ fn an_optional_integer_can_be_beside_an_object_that_is_taken() {
     // SAFETY: the module is there forever.
     let parameters = unsafe { module.functions.items()[0].parameters.items() };
     assert_eq!(parameters, [kind::OBJECT_TO_TAKE, kind::OPTIONAL_U64]);
+}
+
+/// `neoc` has given it away before the library reads the other arguments, so nobody else would free it.
+#[test]
+fn an_object_to_take_is_dropped_if_there_is_no_memory_for_an_item() {
+    static DROPPED: AtomicUsize = AtomicUsize::new(0);
+
+    struct Crate;
+
+    impl Drop for Crate {
+        fn drop(&mut self) {
+            DROPPED.fetch_add(1, SeqCst);
+        }
+    }
+
+    impl ScriptObject for Crate {
+        const NAME: &'static str = "Crate";
+    }
+
+    fn call<'call, A, F: Function<'call, A, ()>>(_: F, arguments: &[Payload]) -> Returned {
+        let run = || {
+            // SAFETY: the arguments are of these kinds, and stay until the call ends.
+            unsafe { F::run(F::PARAMETERS, arguments.as_ptr()) }
+        };
+        catch_panic(run)
+    }
+
+    let data = interface::Data {
+        kind: kind::TEXT,
+        payload: Payload {
+            text: List::new(b"pears"),
+        },
+    };
+    let item = Payload {
+        data: &raw const data,
+    };
+    let object = || Payload {
+        object: Box::into_raw(Box::new(Crate)).cast(),
+    };
+    NO_ROOM.set(true);
+    let after = call(|_: Item, _: Object<Crate>| {}, &[item, object()]);
+    let before = call(|_: Object<Crate>, _: Key| {}, &[object(), item]);
+    NO_ROOM.set(false);
+    for returned in [after, before] {
+        // SAFETY: a call has returned it.
+        let problem = unsafe { read(&returned) }.unwrap_err();
+        assert_eq!(problem, "not enough memory");
+        // SAFETY: nothing uses it after this.
+        unsafe { returned.free.map(|free| free(returned.owner)) };
+    }
+    assert_eq!(DROPPED.load(SeqCst), 2);
 }

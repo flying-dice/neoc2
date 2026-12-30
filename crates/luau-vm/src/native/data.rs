@@ -115,7 +115,7 @@ pub fn read(state: &State<'_>, argument: c_int, copies: &mut Copies) -> Result<P
         Ok(data) => Ok(Payload {
             data: copies.pointer_to(data)?,
         }),
-        Err(Problem::NoRoom) => Err(NoRoom),
+        Err(Problem::NoRoom(why)) => Err(why),
         Err(Problem::NoData(problem)) => state.refuse(
             argument,
             format_args!("plain data expected, without {problem}"),
@@ -277,7 +277,7 @@ struct ReadTable {
 enum Problem {
     /// What the script must leave out.
     NoData(String),
-    NoRoom,
+    NoRoom(NoRoom),
 }
 
 impl From<String> for Problem {
@@ -287,8 +287,8 @@ impl From<String> for Problem {
 }
 
 impl From<NoRoom> for Problem {
-    fn from(NoRoom: NoRoom) -> Self {
-        Self::NoRoom
+    fn from(why: NoRoom) -> Self {
+        Self::NoRoom(why)
     }
 }
 

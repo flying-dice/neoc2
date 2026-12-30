@@ -14,11 +14,12 @@ use std::{
 };
 
 use neoc_module::{
-    ErrorCode, Item, Key, Libraries, Methods, Object, ScriptObject,
+    Data, ErrorCode, Item, Key, Libraries, Methods, Object, ScriptObject,
     interface::{self, List, NamedData, Payload, Returned, kind},
 };
 
 use super::{
+    super::copies::NO_MEMORY_FOR_TEXTS,
     keep, keep_all, module_with,
     shop::{Load, NOTES, Shape, run, run_in, vm_with},
 };
@@ -833,6 +834,33 @@ fn a_text_without_memory_for_its_copy_is_an_error_and_the_result_is_freed() {
     .unwrap();
     assert_eq!(MADE.load(Ordering::Relaxed), 2000);
     assert_eq!(FREED.load(Ordering::Relaxed), 2000);
+}
+
+#[test]
+fn a_text_that_the_system_has_no_memory_for_is_an_error_before_the_call() {
+    static LIBRARIES: OnceLock<Libraries> = OnceLock::new();
+    let libraries = *LIBRARIES.get_or_init(|| {
+        neoc_module::Module::new()
+            .function("refuse", |refuses: bool| NO_MEMORY_FOR_TEXTS.set(refuses))
+            .function_on_thread("item", |value: Item| value)
+            .function_on_thread("text", |text: &str| text.len() as u32)
+            .function("data", |data: Data| data)
+            .into_libraries()
+    });
+    run(
+        libraries,
+        r#"
+        native.refuse(true)
+        for name, value in { item = "pears", text = "pears", data = { "pears" } } do
+            local ok, problem = pcall(native[name], value)
+            assert(not ok and problem == "not enough memory", `{name}: {problem}`)
+        end
+        assert(native.item(5) == 5)
+        native.refuse(false)
+        assert(native.item("pears") == "pears" and native.text("pears") == 5 and native.data({ "pears" })[1] == "pears")
+        "#,
+    )
+    .unwrap();
 }
 
 /// Why a native module has no function such as `Vec::with_capacity`: a library cannot turn a lack of memory into an error after the

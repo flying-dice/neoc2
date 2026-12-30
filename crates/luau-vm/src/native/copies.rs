@@ -5,6 +5,8 @@ use neoc_module::{
     interface::{Data, NamedData, Text},
 };
 
+use crate::state::try_copy;
+
 /// Copies, which take no more memory than there is room for. This is counted before anything is copied, but without what the allocator adds.
 pub struct Copies {
     kept: KeptData,
@@ -14,8 +16,18 @@ pub struct Copies {
     room: usize,
 }
 
-/// The copies would take more than that.
-pub struct NoRoom;
+pub enum NoRoom {
+    /// The copies would take more than that.
+    Limit,
+    /// The system has no memory for a text.
+    Memory,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// As if the system had no memory for a text.
+    pub static NO_MEMORY_FOR_TEXTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 impl Copies {
     pub fn new(room: usize) -> Self {
@@ -51,13 +63,22 @@ impl Copies {
 
     fn check(&self) -> Result<(), NoRoom> {
         let all = self.bytes.saturating_add(self.temporary_bytes);
-        if all > self.room { Err(NoRoom) } else { Ok(()) }
+        if all > self.room {
+            Err(NoRoom::Limit)
+        } else {
+            Ok(())
+        }
     }
 
     pub fn text(&mut self, text: &[u8]) -> Result<Text, NoRoom> {
         self.add_place::<Box<[u8]>>()?;
         self.add(text.len())?;
-        Ok(self.kept.text(text))
+        #[cfg(test)]
+        if NO_MEMORY_FOR_TEXTS.get() {
+            return Err(NoRoom::Memory);
+        }
+        let copy = try_copy(text).ok_or(NoRoom::Memory)?;
+        Ok(self.kept.own_text(copy.into_boxed_slice()))
     }
 
     /// Each of the items must have its [place](Self::add_place) already.

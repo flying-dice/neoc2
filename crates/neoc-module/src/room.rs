@@ -94,10 +94,20 @@ pub fn has_room_for_parts() -> bool {
     has_room(FOR_PARTS)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// As if there were no memory left.
+    pub(crate) static NO_ROOM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Whether the system gives this many bytes now. They are free again afterwards, for what needs them next.
 #[doc(hidden)]
 #[inline]
 pub fn has_room(bytes: usize) -> bool {
+    #[cfg(test)]
+    if NO_ROOM.get() {
+        return false;
+    }
     Vec::<u8>::new().try_reserve_exact(bytes).is_ok()
 }
 
