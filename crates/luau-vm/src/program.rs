@@ -15,7 +15,7 @@ use std::{
 };
 
 use luau_sys::lua_isyieldable;
-use neoc_module::interface::FlushEntry;
+use neoc_module::interface::{FlushEntry, ReleaseEntry};
 use tokio::sync::oneshot;
 
 use crate::{
@@ -166,16 +166,16 @@ static FLUSHES: Mutex<Vec<FlushEntry>> = Mutex::new(Vec::new());
 ///
 /// The library must never be unloaded.
 pub fn flush_library_at_the_end(hook: FlushEntry) {
-    add(&mut flushes(), hook);
+    add(&mut locked(&FLUSHES), hook, ptr::fn_addr_eq);
 }
 
-fn flushes() -> MutexGuard<'static, Vec<FlushEntry>> {
+fn locked<T>(hooks: &Mutex<Vec<T>>) -> MutexGuard<'_, Vec<T>> {
     // Nothing panics while it is locked.
-    FLUSHES.lock().unwrap_or_else(PoisonError::into_inner)
+    hooks.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn add(hooks: &mut Vec<FlushEntry>, hook: FlushEntry) {
-    if !hooks.iter().any(|known| ptr::fn_addr_eq(*known, hook)) {
+fn add<T: Copy>(hooks: &mut Vec<T>, hook: T, is_same: fn(T, T) -> bool) {
+    if !hooks.iter().any(|&known| is_same(known, hook)) {
         hooks.push(hook);
     }
 }
@@ -186,7 +186,7 @@ fn add(hooks: &mut Vec<FlushEntry>, hook: FlushEntry) {
 /// Without any hook, this returns at once and starts no thread.
 pub fn flush_native_libraries(limit: Duration) -> bool {
     // A copy, so that no hook runs while the list is locked.
-    let hooks = flushes().clone();
+    let hooks = locked(&FLUSHES).clone();
     run_hooks(&hooks, limit)
 }
 
@@ -218,8 +218,31 @@ fn run_hooks(hooks: &[FlushEntry], limit: Duration) -> bool {
     are_done
 }
 
-/// Ends the process with this status. First, what `print` and Rust's stdout have gets out, and then what native libraries have
-/// queued, for which they get [`FLUSH_LIMIT`].
+/// The release hooks of the libraries, each once.
+static RELEASES: Mutex<Vec<ReleaseEntry>> = Mutex::new(Vec::new());
+
+/// Has [`release_native_libraries`] call the hook of a library, as [`neoc_module::interface::ReleaseEntry`] says. For all VMs of
+/// the process. One that is here already counts once, so this can be called each time that a library is loaded.
+///
+/// The library must never be unloaded.
+pub fn release_library_at_exit(hook: ReleaseEntry) {
+    add(&mut locked(&RELEASES), hook, ptr::fn_addr_eq);
+}
+
+/// Has each library with a release hook let go of what it has open for the VM of this thread, one after another. Only for when
+/// that VM runs no more Luau because the program ends.
+pub fn release_native_libraries() {
+    // A copy, so that no hook runs while the list is locked.
+    let hooks = locked(&RELEASES).clone();
+    for hook in hooks {
+        hook();
+    }
+}
+
+/// Ends the process with this status. First, what `print` and Rust's stdout have gets out. Then native libraries let go of what
+/// they have open for the VM of this thread, and then they write out what they have queued, for which they get [`FLUSH_LIMIT`].
+///
+/// Call it on the thread of the VM that ends the program.
 ///
 /// Nothing else of the program runs any more: no destructor, and nothing that C or C++ has left for the end.
 pub fn end_program(status: i32) -> ! {
@@ -230,12 +253,15 @@ pub fn end_program(status: i32) -> ! {
     }
 
     flush_all_output();
+    release_native_libraries();
     flush_native_libraries(FLUSH_LIMIT);
     _exit(status)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
 
     extern "C" fn done(_: u32) -> u32 {
@@ -277,11 +303,29 @@ mod tests {
 
     #[test]
     fn a_hook_counts_once() {
-        let mut hooks = Vec::new();
+        let mut hooks: Vec<FlushEntry> = Vec::new();
         for hook in [done, not_done, done, not_done] {
-            add(&mut hooks, hook);
+            add(&mut hooks, hook, ptr::fn_addr_eq);
         }
         assert_eq!(hooks.len(), 2);
+    }
+
+    thread_local! {
+        static RELEASED: Cell<u32> = const { Cell::new(0) };
+    }
+
+    extern "C" fn release() {
+        RELEASED.set(RELEASED.get() + 1);
+    }
+
+    #[test]
+    fn a_release_hook_runs_once_each_time_on_the_calling_thread() {
+        release_library_at_exit(release);
+        release_library_at_exit(release);
+        release_native_libraries();
+        assert_eq!(RELEASED.get(), 1);
+        release_native_libraries();
+        assert_eq!(RELEASED.get(), 2);
     }
 
     #[test]

@@ -49,7 +49,7 @@ pub use memory::held;
 pub use memory::{Counting, CountingAllocator, hold_elsewhere};
 pub use module::Module;
 #[doc(hidden)]
-pub use module::{Libraries, flush_with, make_once};
+pub use module::{Libraries, flush_with, make_once, release_with};
 pub use neoc_function::NeocFunction;
 #[doc(hidden)]
 pub use object::TypeOf;

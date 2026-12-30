@@ -178,12 +178,13 @@ fn run_with(
         .unwrap()
 }
 
-/// The flush hook is a symbol of its own, which only a library that has one exports.
+/// Each hook is a symbol of its own, which only a library that has one exports.
 #[test]
-fn a_library_without_a_flush_hook_exports_no_symbol_for_it() {
+fn a_library_without_a_hook_exports_no_symbol_for_it() {
     let file = fs::read(library("nursery")).unwrap();
     assert!(has(&file, "neoc_module_v1"));
     assert!(!has(&file, "neoc_module_flush_v1"));
+    assert!(!has(&file, "neoc_module_release_v1"));
 }
 
 /// Where the library of this example of `neoc-module` is.

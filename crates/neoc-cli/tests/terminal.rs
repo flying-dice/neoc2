@@ -1,6 +1,7 @@
 //! The questions of neoc, answered at a terminal. The features run it without one.
 #![cfg(unix)]
 
+mod example_library;
 mod pseudo_terminal;
 
 use std::{
@@ -14,7 +15,6 @@ use std::{
 
 use pseudo_terminal::{SCREEN, open_terminal};
 use rustix::fs::OFlags;
-use serde_json::Value;
 use tempfile::TempDir;
 
 /// Runs `neoc main.luau` in the project `shop`.
@@ -626,40 +626,43 @@ fn native_module(folder: &Path) {
     fs::write(folder.join(neoc_module::files::library()), "").unwrap();
 }
 
-/// Builds the example `ledger` of `neoc-module` and returns where Cargo says that it is, which depends on its settings.
+/// The example `ledger` of `neoc-module`, built once.
 fn ledger() -> &'static Path {
     static LIBRARY: OnceLock<PathBuf> = OnceLock::new();
-    LIBRARY.get_or_init(|| {
-        let output = Command::new(env!("CARGO"))
-            .args(["build", "--package", "neoc-module", "--example", "ledger"])
-            .arg("--message-format=json-render-diagnostics")
-            .args(["--target-dir", concat!(env!("CARGO_TARGET_TMPDIR"), "/..")])
-            .current_dir(env!("CARGO_MANIFEST_DIR"))
-            .stderr(Stdio::inherit())
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "the library did not build");
-        let messages = serde_json::Deserializer::from_slice(&output.stdout).into_iter::<Value>();
-        let mut files = messages
-            .map(Result::unwrap)
-            .filter(|message| message["target"]["name"] == "ledger")
-            .filter_map(|message| message["filenames"][0].as_str().map(PathBuf::from));
-        files.next().expect("Cargo names the library")
-    })
+    LIBRARY.get_or_init(|| example_library::build("ledger"))
 }
 
 /// A project that has the example `ledger` as a package, which `neoc --allow ledger` loads without a question.
 fn shop_with_ledger(script: &str) -> (TempDir, Command) {
     let dir = shop(script);
-    let package = dir.path().join("shop/ledger");
-    fs::create_dir(&package).unwrap();
-    let init = include_str!("../../neoc-module/examples/ledger.luau");
-    fs::write(package.join("init.luau"), init).unwrap();
-    let types = include_str!("../../neoc-module/examples/ledger-native.luau");
-    fs::write(package.join("native.luau"), types).unwrap();
-    fs::copy(ledger(), package.join(neoc_module::files::library())).unwrap();
+    example_library::write_package(
+        &dir.path().join("shop/ledger"),
+        ledger(),
+        include_str!("../../neoc-module/examples/ledger.luau"),
+        include_str!("../../neoc-module/examples/ledger-native.luau"),
+    );
     let command = neoc(dir.path(), &["--allow", "ledger", "main.luau"]);
     (dir, command)
+}
+
+#[test]
+fn a_question_closes_nothing_that_a_package_has_open() {
+    let dir = shop(
+        "local gate = require('./sluice').open()
+        require('@lute/process')
+        gate:write('water')
+        print('written')",
+    );
+    example_library::write_package(
+        &dir.path().join("shop/sluice"),
+        &example_library::build("sluice"),
+        include_str!("../../neoc-module/examples/sluice.luau"),
+        include_str!("../../neoc-module/examples/sluice-native.luau"),
+    );
+    let command = neoc(dir.path(), &["--allow", "sluice", "main.luau"]);
+    let shown = answer_on(SCREEN, command, dir.path(), &["o\n"]);
+    assert!(shown.contains("A script wants"), "{shown}");
+    assert!(shown.ends_with("written\r\n"), "{shown}");
 }
 
 #[test]

@@ -388,6 +388,36 @@ neoc_module::export!(Module::new, flush: flush);
 - An older `neoc` loads a library with a hook and does not call it.
 - What ends the program from outside, such as a signal or a reader of stdout that is gone, calls no hook.
 
+What a library keeps open for a VM, such as a file or a pipe, must be closed before the program waits for anything, because somebody can wait for it: another VM, or who reads a program.
+
+- **Keep it in an [object](#objects).** `neoc` frees the object when the script has ended, also with an error, or when nothing has it any more, and `Drop` closes it then.
+- **`exit` frees no object.** If it matters then, add a release hook, which closes what the VM of the calling thread has. `neoc` calls it in `exit`, also when another package calls that. The hook cannot reach into an object. So keep the file itself in a `thread_local!`, and in the object only its number, whose `Drop` removes the file there:
+
+```rust
+use std::{cell::RefCell, collections::HashMap, fs::File};
+
+use neoc_module::Module;
+
+thread_local! {
+    /// What the VM of this thread has open, by the numbers in its objects.
+    static OPEN: RefCell<HashMap<u32, File>> = RefCell::default();
+}
+
+fn release() {
+    // It is gone already if the thread is ending.
+    let _ = OPEN.try_with(|open| open.borrow_mut().clear());
+}
+
+neoc_module::export!(Module::new, release: release);
+```
+
+- It runs on the thread of the VM, after what was printed is out. It can run several times, and on a thread that never used your library.
+- Do not wait in it, and do not touch what other threads have: their VMs still run. It cannot call `neoc`.
+- It is not called before a question, nor at the end of the script, where `neoc` frees the objects.
+- With a flush hook too: `export!(module, flush: flush, release: release)`.
+- [This example](../crates/neoc-module/examples/sluice.rs) keeps pipes open in this way.
+- An older `neoc` loads a library with this hook and does not call it.
+
 `neoc` only knows of who reads through it. **A library that reads stdin by itself, or a program that your library starts with the same stdin, can still get the answer to a question of `neoc`,** or take what another part of the script waits for.
 
 #### Without these functions

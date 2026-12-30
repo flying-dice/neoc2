@@ -12,6 +12,7 @@
 //! - `satchel`, which gets the arguments of the script from `full-host`.
 //! - `clock` and `timer`, two native packages whose `Duration`s are not the same type.
 //! - `sundial`, a facade in Luau alone over `clock` and `timer`, with a `Duration` of its own.
+//! - `sluice`, which keeps a pipe open for the VM that asked for it.
 //!
 //! `NATIVE_RELEASE` is the folder of a staged release of `orchard`, as for `generated_package`.
 
@@ -41,7 +42,7 @@ use packages::{
 const HOST: &str = "tasks-host";
 /// Every module that a test installs or asks for, so that a denial cannot pass for an absence.
 const ALL_ALLOWED: &str =
-    "orchard,hive,pears,nursery,bell,ledger,journal,satchel,clock,timer,sundial";
+    "orchard,hive,pears,nursery,bell,ledger,journal,satchel,clock,timer,sundial,sluice";
 /// Longer than any program here takes, so that nothing can hang.
 const MOST_TIME: Duration = Duration::from_secs(120);
 
@@ -248,6 +249,22 @@ fn release_satchel(github: &GitHub) {
     let needs = r#"needs = { "script_arguments" }"#;
     let library = example_library("satchel");
     release_library(github, &repository("satchel"), &files, library, needs);
+}
+
+fn release_sluice(github: &GitHub) {
+    let files = [
+        (
+            "init.luau",
+            include_str!("../../neoc-module/examples/sluice.luau"),
+        ),
+        (
+            "native.luau",
+            include_str!("../../neoc-module/examples/sluice-native.luau"),
+        ),
+    ];
+    let library = example_library("sluice");
+    let needs = r#"needs = { "flush_output", "objects" }"#;
+    release_library(github, &repository("sluice"), &files, library, needs);
 }
 
 /// Once, before anything runs one of them, so that none changes meanwhile.
@@ -1006,4 +1023,122 @@ fn a_package_behind_a_facade_keeps_its_own_permission_by_any_path() {
     assert_ne!(aliased, written, "{written}");
     fs::write(&luaurc, aliased).unwrap();
     assert_done(&published, project, "clock", ALIAS_CALLED_CLOCK);
+}
+
+/// A project with `sluice`, and with what gives it other VMs and ends the program.
+fn project_with_sluice() -> (Published, TempDir) {
+    let published = Published::new();
+    release_sluice(&published.github);
+    release_nursery(&published.github);
+    release_ledger_and_journal(&published.github);
+    let project = project();
+    for name in ["sluice", "nursery", "ledger"] {
+        published.install("full-host", project.path(), name);
+    }
+    fs::write(project.path().join("sluice_child.luau"), SLUICE_CHILD).unwrap();
+    (published, project)
+}
+
+/// What the module in `sluice_child.luau` of the project has for another VM.
+const SLUICE_CHILD: &str = r#"
+local nursery = require("nursery")
+local sluice = require("sluice")
+local ledger = require("ledger")
+return {
+    -- Nobody waits for what this starts.
+    start = function(number: number)
+        local own = sluice.open()
+        own:write("its own")
+        nursery.spawn(function()
+            print(`of main: {sluice.drain(number)}`)
+            own:write(" gate")
+            own:close()
+            print(`of the child: {sluice.drain(own:number())}`)
+        end)
+    end,
+    leave = function()
+        local gate = sluice.open()
+        gate:write("of the child")
+        sluice.report(gate:number())
+        ledger.exit(3)
+    end,
+}
+"#;
+
+/// Ends with its gate open, which another VM reads. The gate is a global, so that the collector does not get it first.
+const END_WITH_AN_OPEN_GATE: &str = r#"
+local child = require("nursery").create_vm("./sluice_child")
+KEPT = require("sluice").open()
+KEPT:write("water")
+child.start(KEPT:number())
+print("end of main")
+"#;
+
+/// The same, but the coroutine that opened the gate is closed while it waits. That closes no gate that the script still has.
+const END_AFTER_A_CANCEL: &str = r#"
+local child = require("nursery").create_vm("./sluice_child")
+local waiting = coroutine.create(function()
+    KEPT = require("sluice").open()
+    KEPT:write("wa")
+    coroutine.yield()
+end)
+assert(coroutine.resume(waiting))
+assert(coroutine.close(waiting))
+KEPT:write("ter")
+child.start(KEPT:number())
+print("end of main")
+"#;
+
+const EXIT_WITH_AN_OPEN_GATE: &str = r#"
+local sluice = require("sluice")
+print("printed")
+local gate = sluice.open()
+gate:write("water")
+sluice.report(gate:number())
+require("ledger").exit(7)
+print("never")
+"#;
+
+const EXIT_IN_ANOTHER_VM: &str = r#"
+local sluice = require("sluice")
+local child = require("nursery").create_vm("./sluice_child")
+local gate = sluice.open()
+gate:write("of main")
+sluice.report(gate:number())
+print("main")
+child.leave()
+print("never")
+"#;
+
+#[test]
+fn what_a_package_has_open_is_closed_before_the_host_waits_for_other_vms() {
+    let (published, project) = project_with_sluice();
+    let project = project.path();
+    let expected = "end of main\nof main: water\nof the child: its own gate\n";
+    for script in [END_WITH_AN_OPEN_GATE, END_AFTER_A_CANCEL] {
+        let printed = published.script_output("full-host", project, script);
+        assert_eq!(printed, expected, "{script}");
+    }
+
+    let script = format!("{END_WITH_AN_OPEN_GATE}error('on purpose')");
+    fs::write(project.join("main.luau"), script).unwrap();
+    let output = published.run("full-host", project, ALL_ALLOWED, &["main.luau"]);
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(text_of(&output.stdout), expected, "{output:?}");
+}
+
+#[test]
+fn exit_from_another_package_closes_what_the_vm_that_calls_it_has_open() {
+    let (published, project) = project_with_sluice();
+    let project = project.path();
+    for (script, status, printed) in [
+        (EXIT_WITH_AN_OPEN_GATE, 7, "printed\ndrained: water\n"),
+        // The gate of main is in another VM, which still runs.
+        (EXIT_IN_ANOTHER_VM, 3, "main\ndrained: of the child\n"),
+    ] {
+        fs::write(project.join("main.luau"), script).unwrap();
+        let output = published.run("full-host", project, ALL_ALLOWED, &["main.luau"]);
+        assert_eq!(output.status.code(), Some(status), "{output:?}");
+        assert_eq!(text_of(&output.stdout), printed, "{output:?}");
+    }
 }

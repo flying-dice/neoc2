@@ -72,6 +72,11 @@ crate-type = ["cdylib"]
 name = "ledger"
 crate-type = ["cdylib"]
 
+# It keeps a pipe open for the VM that asked, and closes it before the program waits, also on `exit`.
+[[example]]
+name = "sluice"
+crate-type = ["cdylib"]
+
 [features]
 # For `block_on`, which what `module-bindgen --native` writes uses for each `async fn`.
 async = ["dep:tokio"]
