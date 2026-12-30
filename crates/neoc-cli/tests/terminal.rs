@@ -131,7 +131,7 @@ fn a_question_about_a_list_shows_all_of_it_and_the_folder() {
     let folder = folder.display();
     for line in [
         "A script wants to load @rust/std/process\r\n".to_owned(),
-        format!("  {folder}/neoc.json asks for: @rust/std/process, @rust/std/env\r\n"),
+        format!("  {folder}/neoc.json asks for: @rust/std/env, @rust/std/process\r\n"),
         format!("  always is for whatever is in {folder}, now or later, until neoc --forget\r\n"),
         "Allow these 2? [n]o / allow [o]nce / allow [a]lways > ".to_owned(),
     ] {

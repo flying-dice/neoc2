@@ -185,9 +185,10 @@ Feature: Query PostgreSQL from a script
     Then stdout is "3000000000"
 
   Scenario: A query that waits holds nothing else up
+    Given the folder `nursery` has the example `nursery` as a package
     When I run a script with:
       """
-      local task = require("@lute/task")
+      local task = require("./nursery")
       local waits = task.spawn(function()
           sqlx.query("SELECT pg_sleep(1)::text"):fetch_all(pool)
           print("slow")
@@ -197,9 +198,10 @@ Feature: Query PostgreSQL from a script
     Then stdout is "fast\nslow"
 
   Scenario: Many queries at once
+    Given the folder `nursery` has the example `nursery` as a package
     When I run a script with:
       """
-      local task = require("@lute/task")
+      local task = require("./nursery")
       local sum, script, left = 0, coroutine.running(), 100
       for i = 1, 100 do
           task.spawn(function()

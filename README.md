@@ -42,7 +42,8 @@ A script needs your permission for each module of `@rust/std` that reaches somet
 `neoc --allow @rust/std/fs main.luau`, and for each native module, by the name of its folder, as in `--allow pears`. For an installed package that is the name of its repository in
 lower case, whatever name your scripts use for it. So a script that loads `@lute/fs` needs `--allow lute-fs`, the native package that does the work.
 At a terminal, neoc asks for it, and with the answer `always` it does not ask again in that project: the nearest folder
-with a `neoc.json`, or else only that script. A project can list what it needs there, as `{ "allow": ["@rust/std/fs", "lute-fs"] }`, and neoc asks for all of it at once.
+with a `neoc.json`, or else only that script. A project can list what it needs there, as `{ "allow": ["@rust/std/fs", "lute-fs"] }`, and neoc asks for all its modules of
+`@rust/std` at once. For each native module it asks separately, when a script loads it, and shows where that is from.
 `neoc --forget main.luau` takes your answers back. Do that before you put another project in the same folder, because it would have them too.
 [What a permission means](requirements/features/017-decide-what-a-script-may-reach.feature), and what it cannot promise.
 

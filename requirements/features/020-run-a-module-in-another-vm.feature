@@ -56,7 +56,7 @@ Feature: Run a module in another VM
       """
       local Duration = require("@rust/std").time.Duration
       return {
-        bake = function(seconds) return Duration.from_secs(seconds):as_millis() end,
+        bake = function(minutes) return Duration.from_secs(minutes * 60):as_secs_f64() end,
         time_left = function() return Duration.from_secs(300) end,
         take = function() end,
       }
@@ -64,14 +64,14 @@ Feature: Run a module in another VM
     And a file `main.luau` containing:
       """
       local kitchen = require("./nursery").create_vm("./kitchen")
-      print(kitchen.bake(2) == 2000)
+      print(kitchen.bake(2))
       print(pcall(kitchen.time_left))
       print(pcall(kitchen.take, require("@rust/std").time.Duration.from_secs(1)))
       """
     When I run `neoc --allow nursery,@rust/std/time main.luau`
     Then stdout is:
       """
-      true
+      120
       false	Failed to copy arguments between VMs
       false	Failed to copy arguments between VMs
       """
