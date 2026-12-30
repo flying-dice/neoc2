@@ -30,6 +30,8 @@ impl NativeOffer {
     pub const LOAD: Self = Self::new(NeocFunction::Load, luau::LOAD);
     pub const RESOLVE_MODULE: Self = Self::new(NeocFunction::ResolveModule, luau::RESOLVE_MODULE);
     pub const TYPE_OF_MODULE: Self = Self::new(NeocFunction::TypeOfModule, luau::TYPEOF_MODULE);
+    pub const SCRIPT_ARGUMENTS: Self =
+        Self::new(NeocFunction::ScriptArguments, tasks::SCRIPT_ARGUMENTS);
 
     /// Those that only schedule.
     pub const TASKS: &'static [Self] = &[Self::SPAWN, Self::DEFER, Self::DELAY, Self::WAIT];
@@ -45,6 +47,7 @@ impl NativeOffer {
         Self::LOAD,
         Self::RESOLVE_MODULE,
         Self::TYPE_OF_MODULE,
+        Self::SCRIPT_ARGUMENTS,
     ];
 
     /// The [names](neoc_module::needs) of what a VM with these offers has for native modules.

@@ -790,7 +790,7 @@ mod tests {
         unsafe {
             let v1 = library.v1.modules.items()[0].functions.items();
             let v2 = library.v2.module.modules.items()[0].functions.items();
-            assert_eq!((v1.len(), v2.len()), (9, 9));
+            assert_eq!((v1.len(), v2.len()), (10, 10));
             for ((v1, v2), function) in v1.iter().zip(v2).zip(NeocFunction::ALL) {
                 let name = function.name().as_bytes();
                 assert_eq!((v1.name.items(), v2.name.items()), (name, name));

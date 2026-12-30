@@ -48,7 +48,7 @@ use crate::{
     schedule::Finish,
     state::{
         NO_MEMORY, NativeFunction, abort_on_panic, bytes_at, push_text, raise, raise_text,
-        set_function, text_of_error,
+        set_function, text_of_error, try_copy,
     },
     tags::userdata::CALL,
     tasks::{drop_turns, spawn, wait_for_call, with_tasks},
@@ -234,9 +234,13 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
         let handle = lua_newuserdatadtor(l, size_of::<Rc<Child>>(), Some(release_child));
         let child = Rc::new(Child::default());
         handle.cast::<Rc<Child>>().write(child.clone());
-        with_tasks(l, |tasks| tasks.children.add(child.clone()));
+        let script_arguments = with_tasks(l, |tasks| {
+            tasks.children.add(child.clone());
+            tasks.script_arguments
+        });
 
-        match start(new_vm, script, path, &child) {
+        // The run that they are for is not over, because this is a call of it.
+        match start(new_vm, script, path, &*script_arguments, &child) {
             Ok(names) => push(l, &names),
             Err(failure) => {
                 // Now, and not when Luau collects it.
@@ -290,7 +294,15 @@ unsafe fn script_of_caller(l: *mut lua_State) -> CString {
 }
 
 /// Returns the names of the module's functions once it is loaded. Whenever there is a thread then, `child` has it.
-fn start(new_vm: NewVm, script: CString, path: Vec<u8>, child: &Child) -> Result<Values, Failure> {
+fn start(
+    new_vm: NewVm,
+    script: CString,
+    path: Vec<u8>,
+    script_arguments: &[&[u8]],
+    child: &Child,
+) -> Result<Values, Failure> {
+    // The other VM can go on after the script that has them.
+    let script_arguments = try_copy_all(script_arguments).ok_or(NO_MEMORY)?;
     let requests = Arc::new(Queue::new());
     let requests_of_thread = requests.clone();
     let (ready, names) = mpsc::channel();
@@ -307,7 +319,8 @@ fn start(new_vm: NewVm, script: CString, path: Vec<u8>, child: &Child) -> Result
         let refuse = |error: Error| drop(ready.send(Err(error.into())));
         match new_vm() {
             Ok(mut vm) => {
-                vm.run_as_child(&script, &path, parent)
+                let script_arguments: Vec<_> = script_arguments.iter().map(Vec::as_slice).collect();
+                vm.run_as_child(&script, &path, &script_arguments, parent)
                     .unwrap_or_else(refuse);
                 vm.close()
             }
@@ -322,6 +335,16 @@ fn start(new_vm: NewVm, script: CString, path: Vec<u8>, child: &Child) -> Result
     child.0.replace(Some(Running { requests, thread }));
     let names = names.recv();
     names.unwrap_or_else(|_| Err("the other VM has ended".into()))
+}
+
+/// Nothing if there is no memory for it.
+fn try_copy_all(texts: &[&[u8]]) -> Option<Vec<Vec<u8>>> {
+    let mut copies = Vec::new();
+    copies.try_reserve_exact(texts.len()).ok()?;
+    for text in texts {
+        copies.push(try_copy(text)?);
+    }
+    Some(copies)
 }
 
 /// Runs this on a thread with the stack that a VM needs. The result is the handle of another thread, which joins that one.

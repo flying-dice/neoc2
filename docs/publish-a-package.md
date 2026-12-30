@@ -324,7 +324,7 @@ script's thread, as [this example](../crates/neoc-module/examples/hive.rs) and [
 
 ### Use functions of neoc
 
-Some things only `neoc` can do: give a function a turn of its own, create a VM, or compile Luau. A library names the functions that it needs, and `neoc` puts its own there:
+Some things only `neoc` can do: give a function a turn of its own, create a VM, compile Luau, or say what the script's arguments are. A library names the functions that it needs, and `neoc` puts its own there:
 
 ```rust
 use neoc_module::{Module, NeocFunction};
@@ -343,9 +343,10 @@ The Luau files of the package then have `native.spawn` and `native.wait`. The li
 - **Cancel when the script's coroutine is closed:** the package's own sees by `coroutine.status` that it is dead. `coroutine.finally` is quicker, but an error of a script that has called it no longer
   decides the exit status. Once a host stops a request, no Luau runs at all. So keep a time limit for each operation, and [let a function that waits ask](#stop-when-nobody-waits).
 - **Let an object own what runs,** so that it ends with the VM too: no Luau runs then.
+- **`script_arguments` returns the script's name and what is behind it,** as whoever runs the script gave them: `neoc run.luau pears` gives `run.luau` and `pears`, and no flags of `neoc`. They are bytes, which need not be UTF-8, in a new list on each call. Another VM has those of the script, and a program that hosts scripts may give none.
 - **`load` gives a source the script's globals,** not those of the package. Pass a table as the third argument to keep them apart.
 - **`create_vm` finds a path from the file that calls it,** as `require` does. Offer it as it is, `create = native.create_vm`, and your users' paths start at their files. In a function of your own, they start at yours, and `pcall(create, path)` has no file to start from.
-- Whoever allows your module allows this too, and `neoc` does not ask again. Another VM has the permissions of the script.
+- Whoever allows your module allows this too, and `neoc` does not ask again, also to see the script's arguments. Another VM has the permissions of the script.
 - A `neoc` that does not know a function refuses the whole module: "'spawn' needs a newer version of neoc".
 - `neoc` has all of them. Another program that runs scripts with `luau-vm` chooses what it offers, and refuses the whole module if one is missing: "'type_of_module' is not offered by this program".
 
@@ -355,7 +356,7 @@ A library runs inside the program of the script, so it can do some things that t
 
 - **Write behind what `print` has printed.** `print` queues its text in the C library. Call `fflush` with a null pointer first, then write to Rust's stdout and flush it.
 - **End the program.** Call `fflush` in the same way, then `_exit` with the status. No VM is closed, and nothing that waits goes on.
-- **Get the script's arguments.** A library cannot find them. Let the script pass its own, such as with `bell.open(...)`.
+- **Get the script's arguments.** A library only sees those of the whole program. [`script_arguments`](#use-functions-of-neoc) gives the script's. For a program that does not offer it, let the script pass its own, such as with `bell.open(...)`.
 
 This has limits:
 

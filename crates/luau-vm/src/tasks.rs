@@ -27,7 +27,8 @@ use crate::{
     requests::{LateRequest, ON_STOPPED_IN_TABLE, Stopped},
     schedule::{Coroutine, EndedWait, ResumeWith, Schedule, Turn, WaitResult},
     state::{
-        NO_MEMORY, NativeFunction, abort_on_panic, push_text, raise, raise_text, text_of_error,
+        NO_MEMORY, NativeFunction, Returned, State, abort_on_panic, c_function, push_text, raise,
+        raise_text, text_of_error,
     },
     tags::userdata::HASH,
     time::seconds_of_duration,
@@ -65,6 +66,9 @@ pub(crate) struct Tasks {
     pub shared_threads: Option<SharedThreads>,
     /// The functions of neoc that native modules can have.
     pub native_offers: &'static [NativeOffer],
+    /// The arguments that the host gave the script that runs. Its own list, which is there until the run is over, and no copy, for which no limit of
+    /// the VM would count. Only `Vm` changes this, before and after a run.
+    pub script_arguments: *const [&'static [u8]],
     /// Luau's own `coroutine.resume`.
     coroutine_resume: Option<lua_CFunction>,
 }
@@ -86,6 +90,7 @@ impl Tasks {
             kept: None,
             shared_threads: None,
             native_offers: &[],
+            script_arguments: &[],
             coroutine_resume: None,
         }
     }
@@ -137,6 +142,15 @@ pub(crate) const WAIT: NativeFunction = NativeFunction {
     call: wait,
     resume: None,
 };
+
+/// Only native modules get this one.
+pub(crate) const SCRIPT_ARGUMENTS: NativeFunction = c_function(script_arguments);
+
+fn script_arguments(state: State<'_>) -> Returned<'_> {
+    // SAFETY: the call is running, in a VM with installed tasks. So its run is not over, and the arguments are still there.
+    let arguments = unsafe { &*with_tasks(state.as_raw(), |tasks| tasks.script_arguments) };
+    state.return_texts(arguments)
+}
 
 /// # Safety
 /// `l` must be running a protected call in a VM with Luau's libraries where nothing has run, and `tasks` must live as long as the VM. From now on,
