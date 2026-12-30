@@ -9,6 +9,7 @@
 //! - `nursery`, which needs more than the host offers.
 //! - `bell`, which acts on the program that runs it.
 //! - `ledger` and `journal`, two packages with a queue each, which share output, input and the end of the program with `program-host`.
+//! - `satchel`, which gets the arguments of the script from `full-host`.
 //!
 //! `NATIVE_RELEASE` is the folder of a staged release of `orchard`, as for `generated_package`.
 
@@ -37,7 +38,7 @@ use packages::{
 
 const HOST: &str = "tasks-host";
 /// Every module that a test installs or asks for, so that a denial cannot pass for an absence.
-const ALL_ALLOWED: &str = "orchard,hive,pears,nursery,bell,ledger,journal";
+const ALL_ALLOWED: &str = "orchard,hive,pears,nursery,bell,ledger,journal,satchel";
 /// Longer than any program here takes, so that nothing can hang.
 const MOST_TIME: Duration = Duration::from_secs(120);
 
@@ -233,6 +234,17 @@ fn release_ledger_and_journal(github: &GitHub) {
     for name in ["ledger", "journal"] {
         release_library(github, &repository(name), &files, library.clone(), needs);
     }
+}
+
+fn release_satchel(github: &GitHub) {
+    let types = "return (nil :: any) :: { script_arguments: () -> { string } }";
+    let files = [
+        ("init.luau", r#"return require("@self/native")"#),
+        ("native.luau", types),
+    ];
+    let needs = r#"needs = { "script_arguments" }"#;
+    let library = example_library("satchel");
+    release_library(github, &repository("satchel"), &files, library, needs);
 }
 
 /// Once, before anything runs one of them, so that none changes meanwhile.
@@ -735,4 +747,46 @@ fn installed_packages_share_the_program_only_with_a_host_that_offers_it() {
     // The other library has written what it held back.
     assert_eq!(text_of(&output.stdout), "first\nsecond\nthird\nfourth\n");
     published.assert_refused(HOST, project, "require('ledger')", ALL_ALLOWED, REFUSAL);
+}
+
+/// One package gets the arguments, a second one ends the program with them, and a third one still has a line to write.
+const ALL_OF_THE_PROGRAM: &str = r#"
+local arguments = require("satchel").script_arguments()
+local ledger = require("ledger")
+local journal = require("journal")
+print(#arguments)
+for _, argument in arguments do
+    ledger.say(`<{argument}>`)
+end
+print("last")
+assert(ledger.read_input() == nil, "there is no input")
+journal.hold(60000)
+journal.queue("queued")
+ledger.exit(tonumber(arguments[2]))
+print("never")
+"#;
+
+#[test]
+fn installed_packages_get_the_arguments_and_share_the_program_at_once() {
+    const REFUSAL: &str = "it needs what is not offered by this program: `script_arguments`";
+    let published = Published::new();
+    release_ledger_and_journal(&published.github);
+    release_satchel(&published.github);
+    let project = published.project_with(&["orchard", "hive"]);
+    let project = project.path();
+    for name in ["ledger", "journal", "satchel"] {
+        published.install("full-host", project, name);
+    }
+    fs::write(project.join("main.luau"), ALL_OF_THE_PROGRAM).unwrap();
+    let arguments = ["main.luau", "7", "", "--allow", "pêche"];
+    let output = published.run("full-host", project, "satchel,ledger,journal", &arguments);
+    assert_eq!(output.status.code(), Some(7), "{output:?}");
+    let expected = "5\n<main.luau>\n<7>\n<>\n<--allow>\n<pêche>\nlast\nqueued\n";
+    assert_eq!(text_of(&output.stdout), expected);
+
+    // The other packages of the project still work with a host that offers less.
+    let names = ["orchard", "hive"];
+    let printed = published.script_output(HOST, project, &script_for(&names));
+    assert_eq!(printed, printed_for(&names));
+    published.assert_refused(HOST, project, "require('satchel')", ALL_ALLOWED, REFUSAL);
 }
