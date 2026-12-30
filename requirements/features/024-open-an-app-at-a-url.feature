@@ -17,6 +17,10 @@ Feature: Open an app at a URL
   It gets no other module: nothing for files, programs, other servers or Rust's std, and no native module. The password functions of `@lute/crypto`
   are refused too, because each call takes 1 GiB.
 
+  The aliases `@lute`, `@std`, `@sqlx`, `@neoc` and `@rust` belong to NeoCloud, in upper or lower case. An app cannot give them another meaning in its `.luaurc`. That is so
+  for `@std` also if NeoCloud was built without it: then `@std/fs` still says which module is refused, and `@std/json` is not found, whatever the app has by that name. So an
+  app that brings its own copy of `@std` needs another alias for it, such as `@mystd`. All others are the app's, but for Luau's `@self`.
+
   Each VM of an app may hold 64 MiB. One that needs more is stopped with all of its requests, and NeoCloud starts a new one. A VM whose app ends starts again too, at most
   once a second. A request has 10 seconds to get its answer, and the time that it waits for a VM counts. Then the client gets a 504, and the request is stopped, also
   while it waits. One that no VM has started by then never starts. The others of its VM go on. Its URL may have 4 KiB, its head has 10 seconds to come, and its body
@@ -176,10 +180,10 @@ Feature: Open an app at a URL
       | require("../hello/pages")                                  | ../hello/pages                                             |
       | require("@lute/vm").create("./main")                       | a script with limits cannot create a VM                    |
 
-  Scenario: The aliases of an app do not replace `@lute` or `@sqlx`
+  Scenario: The aliases of an app do not replace `@lute`, `@std` or `@sqlx`
     Given a file `alias/.luaurc` containing:
       """
-      { "aliases": { "lute": "./mine", "sqlx": "./mine" } }
+      { "aliases": { "lute": "./mine", "std": "./mine", "sqlx": "./mine", "mystd": "./mine" } }
       """
     And a file `alias/mine/init.luau` containing:
       """
@@ -189,10 +193,16 @@ Feature: Open an app at a URL
       """
       return {}
       """
+    And a file `alias/mine/pears.luau` containing:
+      """
+      return "mine"
+      """
     And a file `alias/main.luau` containing:
       """
       assert(require("@lute/time").duration)
       assert(require("@sqlx").PgPool)
+      assert(not pcall(require, "@std/pears"))
+      assert(require("@mystd/pears") == "mine")
       require("@lute/net/server").serve(function() return "not mine" end)
       """
     When I run `neocloud dev alias`

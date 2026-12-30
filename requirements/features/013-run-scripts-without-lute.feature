@@ -27,8 +27,7 @@ Feature: Run scripts without Lute
     When I run `neoc <flags> main.luau`
     Then it exits with status 1
     And stdout is "open"
-    And stderr contains "main.luau:2: "
-    And stderr contains "<alias> is not a valid alias"
+    And stderr contains "error requiring module "<module>": <alias> is not a valid alias"
     And stderr does not contain "permission denied"
 
     Examples:

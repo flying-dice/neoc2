@@ -55,6 +55,11 @@ The other 18 need a module of `@lute` that apps do not get. `NEED_REFUSED` in `s
 | `@std` modules that need a refused module, such as `@std/fs` | An error that names the refused module | The same error |
 | Other `@std` modules, such as `@std/json` | An error, because there is no such module | The module |
 
+The alias `@std` belongs to NeoCloud in both builds. `NEED_REFUSED` puts files there in a standalone build too, so an alias `std` in the `.luaurc` of an app has no
+effect, and `@std/json` stays an error also if the app has a `json.luau` there. This is on purpose: `@std/fs` always names the refused module, and no name means the app's
+own file in one build and Lute's in the other. An app that brings its own copy of `@std` gives it another alias, such as `@mystd`.
+[The spec](../../requirements/features/024-open-an-app-at-a-url.feature) lists all aliases that belong to NeoCloud.
+
 NeoCloud's own files for `@lute` and `@internal` are in `luau/`, and are in every build. `src/library.rs` lists them and the refused modules.
 
 ## Checks
