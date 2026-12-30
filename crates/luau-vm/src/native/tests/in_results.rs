@@ -605,8 +605,23 @@ fn what_this_program_does_not_take_among_results_is_refused() {
     assert!(refused_v2(&[object, value(kind::F64, 1)], pair, 0).contains(newer));
     assert!(refused_v2(&[object, object], value(PAIR, 1), 0).contains(newer));
     // What only an argument can be.
-    for kind in [kind::OBJECT_TO_CHANGE, kind::OBJECT_TO_TAKE] {
-        assert!(refused_v2(&[object, plain(kind)], pair, 0).contains(newer));
+    for kind in [
+        kind::OBJECT_TO_CHANGE,
+        kind::OBJECT_TO_TAKE,
+        kind::KEY,
+        kind::ANYTHING,
+    ] {
+        for values in [[object, plain(kind)], [plain(kind), object]] {
+            assert!(refused_v2(&values, pair, 0).contains(newer), "{kind}");
+        }
+        let four = [object, number, number, plain(kind)];
+        assert!(
+            refused_v2(&four, plain(LISTED | 4), 0).contains(newer),
+            "{kind}"
+        );
+        for compact in [kind | kind::F64 << 8, kind::F64 | kind << 8] {
+            assert!(refused_v2(&[], plain(compact), 0).contains(newer), "{kind}");
+        }
     }
     let error = refused_v2(&[object, object], pair, flag::ON_THREAD);
     assert!(
