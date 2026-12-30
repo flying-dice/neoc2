@@ -116,6 +116,16 @@ pub fn parse(file: &str) -> Result<Table, Error> {
     })
 }
 
+/// The names in `systems` of the table `native` of a manifest: what the native modules are for. There is at least one.
+pub fn systems(native: &Table) -> Result<BTreeSet<String>, Error> {
+    let systems = native.get("systems").and_then(names_in);
+    systems
+        .filter(|systems| !systems.is_empty())
+        .ok_or_else(|| {
+            "`native` needs a list `systems`, such as { \"x86_64-unknown-linux-gnu\" }".to_owned()
+        })
+}
+
 /// The names in `needs` of the table `native` of a manifest: what the native modules need. Empty without it.
 pub fn needs(native: &Table) -> Result<BTreeSet<String>, Error> {
     let Some(needs) = native.get("needs") else {
@@ -123,10 +133,14 @@ pub fn needs(native: &Table) -> Result<BTreeSet<String>, Error> {
     };
     let mistake =
         || "`needs` in `native` is not a list of names, such as { \"objects\" }".to_owned();
-    let list = needs.table().filter(|list| list.fields.is_empty());
-    let names = list.ok_or_else(mistake)?.items.iter();
-    let names: Option<_> = names.map(|name| name.text().map(str::to_owned)).collect();
-    names.ok_or_else(mistake)
+    names_in(needs).ok_or_else(mistake)
+}
+
+/// `None` if this is not a list of only texts.
+fn names_in(list: &Value) -> Option<BTreeSet<String>> {
+    let list = list.table().filter(|list| list.fields.is_empty())?;
+    let names = list.items.iter();
+    names.map(|name| name.text().map(str::to_owned)).collect()
 }
 
 struct Mistake {
