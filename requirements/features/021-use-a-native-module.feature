@@ -148,7 +148,7 @@ Feature: Use a native module
     And stderr says what the system has against it
 
   Scenario Outline: A library is loaded if neoc has what its package needs
-    A package says it in its `loom.config.luau`. A manifest that neoc cannot read says nothing.
+    A package says it in its `loom.config.luau`. A folder that is not from `neoc install` needs none, so there one that neoc cannot read says nothing.
 
     Given a file `main.luau` containing:
       """
@@ -193,6 +193,36 @@ Feature: Use a native module
       | { "futures" }          | it needs a newer version of neoc, for `futures`     |
       | { "spawn", "teleport" } | it needs a newer version of neoc, for `teleport`   |
       | "objects"              | loom.config.luau: `needs` in `native` is not a list |
+
+  Scenario Outline: A package from `neoc install` whose manifest is broken is not opened
+    The library is damaged, so to open it would be another error. `neoc install` leaves a file `.installed` with each package.
+
+    Given a file `neoc_packages/github.com/example/plums@v1.0.0/.installed` containing:
+      """
+      """
+    And a file `neoc_packages/github.com/example/plums@v1.0.0/plums/native.luau` containing:
+      """
+      return nil
+      """
+    And a file `neoc_packages/github.com/example/plums@v1.0.0/plums/<file>` containing:
+      """
+      <manifest>
+      """
+    And the library `neoc_packages/github.com/example/plums@v1.0.0/plums/native` is damaged
+    And a file `main.luau` containing:
+      """
+      require("./neoc_packages/github.com/example/plums@v1.0.0/plums/native")
+      """
+    When I run `neoc --allow plums main.luau`
+    Then it exits with status 1
+    And stderr contains "plums/native.luau': loom.config.luau: "
+    And stderr contains "<advice>"
+
+    Examples:
+      | file             | manifest                                | advice                                                  |
+      | loom.config.luau | return { native = { needs = { "spawn" } | Delete the folder neoc_packages and run `neoc install`  |
+      | other.luau       | return {}                               | Delete the folder neoc_packages and run `neoc install`  |
+      | loom.config.luau | return { native = { needs = 1 } }       | `needs` in `native` is not a list of names              |
 
   Scenario: The permission comes before what a package needs
     Given a file `plums/native.luau` containing:

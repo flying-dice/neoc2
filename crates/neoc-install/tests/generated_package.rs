@@ -69,6 +69,9 @@ fn the_generated_package_installs_and_runs() {
     }
 }
 
+const HIVE: &str = "example/hive";
+const HIVE_NEEDS: &str = r#"needs = { "defer", "objects", "optional_objects", "spawn" }"#;
+
 /// Its `async fn`s have futures that are not `Send`.
 const HIVE_SCRIPT: &str = r#"
 local hive = require("@hive").open("clover")
@@ -81,6 +84,135 @@ print(native.opened(), native.closed(), native.unfinished(), native.strays())
 #[test]
 fn the_hive_package_installs_and_runs() {
     build_programs();
+    let github = GitHub::start();
+    release_hive(&github, HIVE_NEEDS);
+
+    let project = project();
+    let output = neoc(&github, project.path(), &["install", HIVE]);
+    assert!(output.status.success(), "{output:?}");
+    fs::write(project.path().join("main.luau"), HIVE_SCRIPT).unwrap();
+    let output = neoc(&github, project.path(), &["--allow", "hive", "main.luau"]);
+    assert_hive_ran(&output);
+}
+
+/// One installer serves both hosts, which are beside it. `tasks-host` offers `spawn` and `defer`, and `minimal-host` offers nothing.
+#[test]
+fn each_host_beside_the_installer_gets_what_fits_its_own_offers() {
+    const REFUSAL: &str = "it needs what is not offered by this program: `defer`, `spawn`";
+    build_programs();
+    let github = GitHub::start();
+    release_hive(&github, HIVE_NEEDS);
+    let run = |host: &str, project: &Path, allowed: &str, arguments: &[&str]| {
+        let mut command = program(host, project, arguments);
+        command.env("NEOC_GITHUB_URL", &github.url);
+        command.env("NEOC_ALLOW", allowed).output().unwrap()
+    };
+    let refuses = |output: &Output, reason: &str| {
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{output:?}");
+        assert!(error.contains(reason), "{error}");
+    };
+
+    let project = project();
+    let project = project.path();
+    fs::write(project.join("main.luau"), HIVE_SCRIPT).unwrap();
+    let empty = files_in(project);
+    // An installation needs no permission, and one for the module does not make up for what the host lacks.
+    refuses(
+        &run("minimal-host", project, "hive", &["install", HIVE]),
+        REFUSAL,
+    );
+    assert_eq!(files_in(project), empty);
+    let output = run("tasks-host", project, "", &["install", HIVE]);
+    assert!(output.status.success(), "{output:?}");
+
+    // The installed packages stay, and only the host is another.
+    let installed = files_in(project);
+    let script = ["main.luau"];
+    let denied = "permission denied for hive";
+    assert_hive_ran(&run("tasks-host", project, "hive", &script));
+    refuses(&run("tasks-host", project, "", &script), denied);
+    refuses(&run("minimal-host", project, "hive", &script), REFUSAL);
+    refuses(&run("minimal-host", project, "", &script), denied);
+    refuses(
+        &run("minimal-host", project, "hive", &["install", "--locked"]),
+        REFUSAL,
+    );
+    assert_eq!(files_in(project), installed);
+
+    fs::remove_dir_all(project.join("neoc_packages")).unwrap();
+    let locked = files_in(project);
+    refuses(
+        &run("minimal-host", project, "hive", &["install", "--locked"]),
+        REFUSAL,
+    );
+    assert_eq!(files_in(project), locked);
+    let output = run("tasks-host", project, "", &["install", "--locked"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_hive_ran(&run("tasks-host", project, "hive", &script));
+
+    // To open it would be another error.
+    let library = format!("neoc_packages/github.com/example/hive@v1.0.0/hive/native{DLL_SUFFIX}");
+    fs::write(project.join(library), "damaged").unwrap();
+    refuses(&run("minimal-host", project, "hive", &script), REFUSAL);
+    refuses(&run("minimal-host", project, "", &script), denied);
+
+    // Also for a host that has all of it, if the package cannot say so any more.
+    let manifest =
+        project.join("neoc_packages/github.com/example/hive@v1.0.0/hive/loom.config.luau");
+    let broken: [&[u8]; 3] = [b"return {", b"\xff", b""];
+    for content in broken {
+        fs::write(&manifest, content).unwrap();
+        refuses(
+            &run("tasks-host", project, "hive", &script),
+            "loom.config.luau: ",
+        );
+    }
+    fs::remove_file(&manifest).unwrap();
+    fs::create_dir(&manifest).unwrap();
+    refuses(
+        &run("tasks-host", project, "hive", &script),
+        "loom.config.luau: ",
+    );
+    fs::remove_dir(&manifest).unwrap();
+    refuses(
+        &run("tasks-host", project, "hive", &script),
+        "loom.config.luau: ",
+    );
+}
+
+/// As before there was `needs`: each host installs it, and finds out what is missing once it has opened the library.
+#[test]
+fn a_package_that_does_not_say_what_it_needs_installs_with_each_host() {
+    build_programs();
+    let github = GitHub::start();
+    release_hive(&github, "");
+    for (host, runs) in [("tasks-host", true), ("minimal-host", false)] {
+        let project = project();
+        fs::write(project.path().join("main.luau"), HIVE_SCRIPT).unwrap();
+        let run = |arguments: &[&str]| {
+            let mut command = program(host, project.path(), arguments);
+            command.env("NEOC_GITHUB_URL", &github.url);
+            command.env("NEOC_ALLOW", "hive").output().unwrap()
+        };
+        let output = run(&["install", HIVE]);
+        assert!(output.status.success(), "{output:?}");
+        let output = run(&["main.luau"]);
+        if runs {
+            assert_hive_ran(&output);
+        } else {
+            let error = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success(), "{output:?}");
+            assert!(
+                error.contains("' is not offered by this program"),
+                "{error}"
+            );
+        }
+    }
+}
+
+/// Builds the example, and releases it with this in the table `native` of its manifest.
+fn release_hive(github: &GitHub, needs: &str) {
     let mut cargo = Command::new(env!("CARGO"));
     cargo.args(["build", "--package", "neoc-module", "--example", "hive"]);
     cargo.args(["--target-dir", TARGET]);
@@ -89,10 +221,8 @@ fn the_hive_package_installs_and_runs() {
     let library = format!("debug/examples/{DLL_PREFIX}hive{DLL_SUFFIX}");
     let library = fs::read(Path::new(TARGET).join(library)).unwrap();
 
-    let repository = "example/hive";
-    let needs = r#""defer", "objects", "optional_objects", "spawn""#;
     let manifest = format!(
-        "return {{ package = {{ name = \"hive\" }}, native = {{ systems = {{ \"{THIS}\" }}, needs = {{ {needs} }} }} }}"
+        "return {{ package = {{ name = \"hive\" }}, native = {{ systems = {{ \"{THIS}\" }}, {needs} }} }}"
     );
     let files = [
         (
@@ -105,21 +235,17 @@ fn the_hive_package_installs_and_runs() {
         ),
         ("loom.config.luau", &manifest),
     ];
-    let github = GitHub::start();
     github.release(
-        repository,
+        HIVE,
         TAG,
         &files.map(|(name, text)| (name.to_owned(), text.to_owned())),
     );
-    github.add_assets(repository, TAG, &[(asset(THIS), library)], <[u8]>::to_vec);
+    github.add_assets(HIVE, TAG, &[(asset(THIS), library)], <[u8]>::to_vec);
+}
 
-    let project = project();
-    let output = neoc(&github, project.path(), &["install", repository]);
+fn assert_hive_ran(output: &Output) {
     assert!(output.status.success(), "{output:?}");
-    fs::write(project.path().join("main.luau"), HIVE_SCRIPT).unwrap();
-    let output = neoc(&github, project.path(), &["--allow", "hive", "main.luau"]);
-    assert!(output.status.success(), "{output:?}");
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stdout = str::from_utf8(&output.stdout).unwrap();
     let lines: Vec<_> = stdout.lines().collect();
     assert_eq!(lines, ["clover load 1 in hive 1", "1\t1\t0\t0"]);
 }
@@ -178,7 +304,7 @@ fn source_of(release: &Path) -> String {
 fn build_programs() {
     let mut cargo = Command::new(env!("CARGO"));
     cargo.arg("build");
-    for package in ["neoc-cli", "neoc-install", "luau-analyze"] {
+    for package in ["neoc-cli", "neoc-install", "luau-analyze", "minimal-host"] {
         cargo.args(["--package", package]);
     }
     cargo.args(["--bins", "--target-dir", TARGET]);

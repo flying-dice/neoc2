@@ -13,6 +13,10 @@ pub const PACKAGES: &str = "neoc_packages";
 /// How many folders are around a package in [`PACKAGES`], with its own: the host, the owner, and the name with the version.
 pub const DEPTH: usize = 3;
 
+/// In the folder for a package, has what `neoc.lock` said about it when it was installed. `neoc install` writes it once everything is there, so
+/// a folder without it is not from there.
+pub const RECORD: &str = ".installed";
+
 const HOST: &str = "github.com";
 /// In the place of the host, for packages from anywhere else.
 const OTHER: &str = "other";

@@ -29,6 +29,8 @@ a script that fails, after an installation that went well. [The ticket](https://
 - **A name never changes its meaning.** A new kind of object is not part of `objects`.
 - **The installer checks it before it downloads the library.** That holds for a new package, for one from `neoc.lock`, and for one that is there already. The host says what it has when it starts the installer.
 - **The loader checks it again before it opens the library,** but after the permission. The host that runs a project need not be the one that installed it.
+- **An installed package must have a manifest that `neoc` can read,** or the loader refuses it before it opens the library. The record that `neoc install` leaves tells such a package from a folder that somebody
+  has made. That one never needed a manifest, and Lute may take one that is a whole program, so there one that `neoc` cannot read counts as no list.
 - **It is an error, and no warning.** It names the package, what is missing, and whether a newer `neoc` helps or the program leaves it out on purpose.
 - **Without `needs`, all is as before.** What `neoc` finds in the library itself stays the last word, also if the list is wrong.
 - **`native-release` compares the list with the libraries,** and says what to write. So a release that it has staged has the right one.

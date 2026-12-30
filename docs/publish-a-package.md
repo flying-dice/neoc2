@@ -362,6 +362,7 @@ native = {
 
 - **`neoc install` refuses the package before it downloads the library,** also with `--locked`, and if the package is there already: "it needs a newer version of neoc, for `objects`".
 - **A script that loads the module gets the same error before the library is opened,** so none of its code has run. That happens if another `neoc` has installed the package.
+- **In an installed package, a `loom.config.luau` that is missing or broken is an error too,** before the library is opened. In any other folder, `neoc` never needed one, so there it counts as no list.
 - **A program that hosts scripts can leave out functions of `neoc`.** Then the error is "it needs what is not offered by this program: `spawn`", and an update does not help.
 - **Without `needs`, a package works as before:** `neoc` finds out what the library needs once it has opened it.
 - **A name that is missing in the list brings back that late error, and one too many locks out users for nothing.** [`native-release`](../crates/native-release/src/main.rs), which is in this repository, compares the list with the libraries that you have built, and says what to write.
