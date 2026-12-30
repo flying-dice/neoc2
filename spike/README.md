@@ -1,8 +1,8 @@
 # One host, independently installed libraries
 
 Disposable Linux x86-64 experiment. The shipping CLI stays available for comparison.
-The spike host shares the CLI loader, installer dispatch and VM. It passes an empty list to `add_require`.
-It only implements the script, install and `NEOC_ALLOW` paths needed by this experiment.
+The experiment uses the same `tasks-host` executable as the [composition tests](../crates/neoc-install/tests/composition.rs).
+It shares the CLI loader, installer dispatch and VM. No libraries are embedded.
 
 ## Reproduce in the dev container
 
@@ -10,12 +10,14 @@ It only implements the script, install and `NEOC_ALLOW` paths needed by this exp
 cargo build -p module-bindgen --bins
 (cd spike && "$CARGO_TARGET_DIR/debug/module-bindgen" --native std --release std)
 cargo build --release --manifest-path spike/std/Cargo.toml
-cargo build --release -p neoc-cli -p neoc-install -p neoc-spike -p spike-lute -p spike-counter
+cargo build --release -p neoc-cli -p neoc-install -p minimal-host -p spike-lute -p spike-counter
+cargo test -p minimal-host --test linked
+cargo test -p neoc-install --test composition
 python3 spike/check.py
 cargo test -p neoc-spike --doc
 cargo test -p neocloud --bin neocloud sandbox::tests
-cargo tree -p neoc-spike --edges normal
-stat -c '%n %s' "$CARGO_TARGET_DIR"/release/neoc*
+cargo tree -p minimal-host --edges normal
+stat -c '%n %s' "$CARGO_TARGET_DIR"/release/{neoc,tasks-host}
 ```
 
 The fixture serves release tarballs, SHA256SUMS and native assets over loopback.
@@ -39,26 +41,25 @@ The SHA-256 of the executable was unchanged across cases. Rebuilds may have a di
 The original Lute file was large for one function. Split its Rust dependencies by capability and inspect linked symbols before shipping.
 These are release-profile file sizes as produced by Cargo, without the separate installer.
 
-The host depends directly on neoc-disk, luau-vm, neoc-module and neoc-packages. It uses the shared disk resolver from !127, including the open-directory fallback.
+The original host used the shared disk resolver from !127, including the open-directory fallback.
 The shipping CLI includes lute, lute-library, rust-std and a direct Tokio dependency. Tokio remains transitive through luau-vm.
 The spike has no dynamic libz dependency. Symbol inspection still finds task scheduling, request stopping and the VM's worker completion path.
 After !142 the loader referenced all nine operations and the Linux release host grew from 3,994,760 to 9,878,040 bytes.
-After !145 the host offers only `NativeOffer::TASKS` and measures 4,035,784 bytes on Linux x86-64. The matrix runs `nm -C` on the unstripped release executable
-and checks for unwanted type checker and child VM symbols. This complements the dependency check and the
-[host selection tests](../crates/minimal-host/tests/linked.rs).
+After !145 the host offered only `NativeOffer::TASKS` and measured 4,035,784 bytes on Linux x86-64.
+Since !158 the [host selection tests](../crates/minimal-host/tests/linked.rs) check the dependency tree and linked symbols.
 Binary sizes include differences in CLI features and cannot isolate a library's cost.
 
-The installer reserved `std` and `lute` even for the empty host. The host now uses `neoc_packages::installer::run(args, "")` from !126.
+The shared host passes an empty reserved-name list and its supported operations to the installer.
 Standalone installation keeps the shipping defaults, and Luau always owns `self`.
 The project alias `@std` is also used by Lute's support library today. Keep Lute's internal dependencies package-local before expanding either package.
 
 ## What crosses the native interface
 
-- The host project supplies the dependencies for !132's native generator. Build the resulting Linux std module separately. Its Rust source, Luau declarations and omission report are local outputs in spike/std. The matrix exercises borrowed string min and max, optional Duration results and both outcomes of checked byte addition. See the [std](../crates/rust-std/generated/native-gaps.md) and [Lute](../crates/lute-library/native-gaps.md) reports for signatures missing across targets.
+- The compile-fail fixture supplies the dependencies for !132's native generator. Build the resulting Linux std module separately. Its Rust source, Luau declarations and omission report are local outputs in spike/std. The matrix exercises borrowed string min and max, optional Duration results and both outcomes of checked byte addition. See the [std](../crates/rust-std/generated/native-gaps.md) and [Lute](../crates/lute-library/native-gaps.md) reports for signatures missing across targets.
 - `@lute/task` uses !142 to request four scheduling operations. The matrix checks deferred execution and verifies that the alias disappears without Lute.
 - `@lute/fs` calls the existing Rust async implementation of `exists`. The [shared async helper](../crates/neoc-module/src/block_on.rs) checks whether anyone still waits for the result. If Tokio fails to start, the module boundary reports the system message without the old fixture’s `io` code. A later call retries startup.
 - The counter uses !134's native objects. Closing one invalidates it while the second still advances. Callbacks stay in Luau. The compile-fail tests cover four unsupported direct signatures.
-- The host uses the VM’s opt-in Files::has_bare_packages from !125. Existing hosts stay unchanged. With !129 the test analyser can use the same aliases via `--bare-packages`, and typeofModule follows the host setting.
+- The shared test host uses the VM’s opt-in Files::has_bare_packages from !125. Existing hosts stay unchanged. With !129 the test analyser can use the same aliases via `--bare-packages`, and typeofModule follows the host setting.
 - NeoCloud uses Packages::DEPLOYED from !135 to provision its restricted Lute and SQLx providers at VM creation. They remain linked. This step tests selection and isolation, not dynamic provisioning of tenant code.
 
 ## Implementation sequence from a fresh main

@@ -3,6 +3,7 @@
 #![cfg(target_os = "linux")]
 
 use std::{
+    collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
@@ -25,6 +26,9 @@ const LEFT_OUT: [&str; 5] = [
     // Other VMs.
     "7luau_vm5child6create",
 ];
+
+/// The members of the workspace that no host may have anything of. `neoc` has them.
+const OF_NEOC: [&str; 3] = ["lute", "lute-library", "rust-std"];
 
 /// The names of the symbols of a 64-bit little-endian ELF file, one after the other. Not the whole file: the debug information also names
 /// functions that the linker has dropped.
@@ -63,6 +67,81 @@ fn a_host_links_only_what_it_offers() {
     }
 }
 
+/// Whether a symbol is from this crate. Rust mangles the start of its path as `Cs`, a hash in letters and digits, `_`, and the length and
+/// the name of the crate. The C++ functions whose names start with `lute_` do not look like that.
+fn is_from(names: &[u8], name: &str) -> bool {
+    let name = name.replace('-', "_");
+    let start = format!("_{}{name}", name.len());
+    let mut places = names.windows(start.len()).enumerate();
+    places.any(|(place, window)| window == start.as_bytes() && ends_with_hash(&names[..place]))
+}
+
+fn ends_with_hash(before: &[u8]) -> bool {
+    // With the letters before the `Cs`, which say what the path is of.
+    let mut runs = before.rsplit(|byte| !byte.is_ascii_alphanumeric());
+    runs.next().is_some_and(|run| has(run, "Cs"))
+}
+
+/// Builds the program or the example, and returns where Cargo says that it is, which depends on its settings.
+fn built(package: &str, kind: &str, name: &str) -> PathBuf {
+    let output = Command::new(env!("CARGO"))
+        .args(["build", "--package", package, kind, name])
+        .arg("--message-format=json-render-diagnostics")
+        .args(["--target-dir", concat!(env!("CARGO_TARGET_TMPDIR"), "/..")])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .stderr(Stdio::inherit())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{name} did not build");
+    let messages = serde_json::Deserializer::from_slice(&output.stdout).into_iter::<Value>();
+    let mut files = messages
+        .map(Result::unwrap)
+        .filter(|message| message["target"]["name"] == name)
+        .filter_map(|message| message["filenames"][0].as_str().map(PathBuf::from));
+    files.next().expect("Cargo names what it built")
+}
+
+#[test]
+fn no_host_has_anything_of_lute_or_of_rusts_standard_library() {
+    let neoc = built("neoc-cli", "--bin", "neoc");
+    let neoc = symbol_names(neoc.to_str().unwrap());
+    let hosts = [MINIMAL, TASKS, FULL].map(|host| (host, symbol_names(host)));
+    for name in OF_NEOC {
+        // Else the search would find nothing anywhere.
+        assert!(is_from(&neoc, name), "neoc has no {name}");
+        for (host, names) in &hosts {
+            assert!(!is_from(names, name), "{host} has {name}");
+        }
+    }
+}
+
+/// The names of the crates that the package is built from.
+fn dependencies_of(package: &str) -> BTreeSet<String> {
+    let output = Command::new(env!("CARGO"))
+        .args(["tree", "--locked", "--package", package])
+        .args(["--edges", "normal", "--prefix", "none", "--no-dedupe"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .stderr(Stdio::inherit())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "cargo tree failed");
+    let lines = String::from_utf8(output.stdout).unwrap();
+    let names = lines.lines().filter_map(|line| line.split(' ').next());
+    names.map(str::to_owned).collect()
+}
+
+#[test]
+fn neither_the_host_nor_the_installer_depends_on_what_neoc_gives_scripts() {
+    let [host, installer, neoc] = ["minimal-host", "neoc-install", "neoc-cli"].map(dependencies_of);
+    for name in OF_NEOC.into_iter().chain(["sqlx-module"]) {
+        assert!(!host.contains(name), "minimal-host has {name}");
+        assert!(!installer.contains(name), "neoc-install has {name}");
+    }
+    for name in OF_NEOC {
+        assert!(neoc.contains(name), "neoc-cli has no {name}");
+    }
+}
+
 /// Runs `main.luau` with this content, in a folder that also has the example `nursery` of `neoc-module` as a native module.
 fn run(program: &str, script: &str) -> Output {
     run_with(program, script, None)
@@ -91,26 +170,9 @@ fn run_with(program: &str, script: &str, manifest: Option<&str>) -> Output {
         .unwrap()
 }
 
-/// Builds the library and returns where Cargo says that it is, which depends on its settings.
 fn nursery() -> &'static Path {
     static LIBRARY: OnceLock<PathBuf> = OnceLock::new();
-    LIBRARY.get_or_init(|| {
-        let output = Command::new(env!("CARGO"))
-            .args(["build", "--package", "neoc-module", "--example", "nursery"])
-            .arg("--message-format=json-render-diagnostics")
-            .args(["--target-dir", concat!(env!("CARGO_TARGET_TMPDIR"), "/..")])
-            .current_dir(env!("CARGO_MANIFEST_DIR"))
-            .stderr(Stdio::inherit())
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "the library did not build");
-        let messages = serde_json::Deserializer::from_slice(&output.stdout).into_iter::<Value>();
-        let mut files = messages
-            .map(Result::unwrap)
-            .filter(|message| message["target"]["name"] == "nursery")
-            .filter_map(|message| message["filenames"][0].as_str().map(PathBuf::from));
-        files.next().expect("Cargo names the library")
-    })
+    LIBRARY.get_or_init(|| built("neoc-module", "--example", "nursery"))
 }
 
 #[test]

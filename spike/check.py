@@ -14,7 +14,7 @@ if not __debug__:
     raise SystemExit("Run the matrix with Python assertions enabled")
 
 release = Path(os.environ["CARGO_TARGET_DIR"]) / "release"
-host = release / "neoc-spike"
+host = release / "tasks-host"
 system = "x86_64-unknown-linux-gnu"
 
 
@@ -64,7 +64,7 @@ def check(root, mirror, packages):
         script.write_text(f'require("{imports[name]}")')
         run(script, denied=True)
     # Permit even the absent packages so a denial cannot masquerade as absence.
-    env["NEOC_ALLOW"] = ", ".join(imports)
+    env["NEOC_ALLOW"] = ",".join(imports)
     tests = ['assert(1 + 1 == 2)']
     for name, path in imports.items():
         if name not in packages:
@@ -150,17 +150,6 @@ def check_detach(root, project, script, run):
 
 
 imports = {"std": "std", "lute": "@lute/fs", "counter": "counter"}
-graph = subprocess.check_output(
-    ["cargo", "tree", "--locked", "-p", "neoc-spike", "--edges", "normal",
-     "--prefix", "none", "--no-dedupe"], text=True
-)
-linked = {line.split()[0] for line in graph.splitlines()}
-assert not linked.intersection({"lute", "lute-library", "rust-std"}), linked
-symbols = subprocess.check_output(["nm", "-C", "--defined-only", host], text=True)
-assert symbols.strip(), "the host must have symbols for the link check"
-for omitted in ("lute_type_of_module", "Luau::TypeChecker", "Luau::ConstraintGenerator",
-                "luau_vm::child::create"):
-    assert omitted not in symbols, f"unexpected host symbol: {omitted}"
 before = digest(host)
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)

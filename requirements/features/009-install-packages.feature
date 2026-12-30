@@ -358,6 +358,23 @@ Feature: Install packages
       When I run `neoc main.luau`
       Then stdout is "5"
 
+    Scenario: A package's own alias counts only inside it, also when my project has a package of that name
+      Given `example/plums` has released `v1.0.0` with the files:
+        | init.luau | return { from = "my project" } |
+      And `example/pears` has released `v1.0.0` with the files:
+        | init.luau         | return require("@self/shop")    |
+        | shop.luau         | return require("@plums/name")   |
+        | .luaurc           | { "aliases": { "plums": "./private" } } |
+        | private/name.luau | return "the package's own"      |
+      And a file `main.luau` containing:
+        """
+        print(require("@pears"), require("@plums").from, (pcall(require, "@plums/name")))
+        """
+      When I run `neoc install example/plums`
+      And I run `neoc install example/pears`
+      And I run `neoc main.luau`
+      Then stdout is "the package's own	my project	false"
+
     Scenario: A package that came with another one was changed later, and I add it myself
       Given `example/plums` has released `v1.0.0` with the files:
         | init.luau | return 5 |

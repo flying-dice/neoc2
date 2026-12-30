@@ -1,0 +1,676 @@
+//! One neutral host executable, with nothing of Lute's or Rust's standard library in it, works with any set of installed packages.
+//!
+//! The host is `tasks-host`. The packages come from a GitHub of the test's own, and its installer installs them:
+//!
+//! - `orchard`, which `module-bindgen` has made. It stands for a standard library.
+//! - `hive`, a hand-written facade over `async fn`s that needs `spawn` and `defer`. It stands for a runtime. It has an alias of its
+//!   own that is called like `orchard`.
+//! - `pears`, an older package of somebody else: a library with only the first interface, and no `needs`.
+//! - `nursery`, which needs more than the host offers.
+//! - `bell`, which acts on the program that runs it.
+//!
+//! `NATIVE_RELEASE` is the folder of a staged release of `orchard`, as for `generated_package`.
+
+mod packages;
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env::{self, consts::DLL_SUFFIX},
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
+    sync::OnceLock,
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
+};
+
+use native_release::{THIS, asset};
+use tempfile::TempDir;
+
+use packages::{
+    HIVE_LUAU, HIVE_NEEDS, HIVE_TYPES, ORCHARD, TAG, asset_path, example_library, files_in,
+    github::GitHub, locked_copy, program, program_path, project, release_library, serve_release,
+    stage_of_this_build,
+};
+
+const HOST: &str = "tasks-host";
+/// Every module that a test installs or asks for, so that a denial cannot pass for an absence.
+const ALL_ALLOWED: &str = "orchard,hive,pears,nursery,bell";
+/// Longer than any program here takes, so that nothing can hang.
+const MOST_TIME: Duration = Duration::from_secs(120);
+
+struct Package {
+    name: &'static str,
+    /// Releases it, and returns its library.
+    release: fn(&GitHub) -> Vec<u8>,
+    /// Luau that uses it as a script does, and fails if something is wrong.
+    uses: &'static str,
+    /// A line with a mistake that only the types of the package show.
+    wrong: &'static str,
+}
+
+const ORCHARD_PACKAGE: Package = Package {
+    name: "orchard",
+    release: release_orchard,
+    uses: r#"
+local orchard = require("orchard")
+assert(orchard == require("@orchard"))
+local greeting: string = orchard.greeting("Ann")
+assert(greeting == "Hello, Ann!", greeting)
+local name: string, loud: string, is_empty: boolean, words: {string} = orchard.sorted_fruit("ripe pear")
+assert(name == "ripe pear" and loud == "RIPE PEAR" and not is_empty and #words == 2)
+local stone = orchard.Stone.new()
+orchard.weed(stone)
+orchard.weed({ "pear" })
+orchard.preserve(orchard.Stone.new())
+assert(orchard.Stone.dropped() == 1 and not pcall(orchard.weed, stone))
+local basket = orchard.packed("pear")
+basket:put("plum")
+assert(basket:count() == 2 and basket:top() == "plum")
+local fruits = {}
+for fruit in basket do
+    table.insert(fruits, fruit)
+end
+assert(table.concat(fruits, " ") == "pear plum", table.concat(fruits, " "))
+"#,
+    wrong: r#"local wrong_orchard: number = require("orchard").greeting("Ann")"#,
+};
+
+const HIVE_PACKAGE: Package = Package {
+    name: "hive",
+    release: release_hive,
+    uses: r#"
+local hive = require("hive")
+assert(hive == require("@hive"))
+local opened = hive.open("clover")
+assert(opened:gather(2) == "clover load 1 in hive 1")
+opened:close()
+assert(not pcall(function() return opened:gather(1) end))
+local marker: string = hive.marker
+assert(marker == "the hive's own marker", marker)
+"#,
+    wrong: r#"local wrong_hive: number = require("hive").marker"#,
+};
+
+const PEARS_PACKAGE: Package = Package {
+    name: "pears",
+    release: release_pears,
+    uses: r#"
+local pears = require("pears")
+assert(pears == require("@pears"))
+local word: string = pears.first_word("ripe pear")
+assert(word == "ripe" and pears.count() == 3)
+"#,
+    wrong: r#"local wrong_pears: number = require("pears").first_word("ripe pear")"#,
+};
+
+/// Those that each set of packages is made of.
+const PACKAGES: [&Package; 3] = [&ORCHARD_PACKAGE, &HIVE_PACKAGE, &PEARS_PACKAGE];
+
+/// In the order in which they get installed.
+const CASES: [&[&str]; 7] = [
+    &[],
+    &["orchard"],
+    &["hive"],
+    &["orchard", "hive"],
+    &["hive", "orchard"],
+    &["pears"],
+    &["orchard", "hive", "pears"],
+];
+
+fn package(name: &str) -> &'static Package {
+    let mut known = PACKAGES.into_iter();
+    known.find(|package| package.name == name).unwrap()
+}
+
+fn repository(name: &str) -> String {
+    format!("example/{name}")
+}
+
+/// What is staged in `NATIVE_RELEASE`, or else what cargo builds here.
+fn release_orchard(github: &GitHub) -> Vec<u8> {
+    let local = TempDir::new().unwrap();
+    let staged = env::var_os("NATIVE_RELEASE").map(PathBuf::from);
+    let release =
+        staged.unwrap_or_else(|| stage_of_this_build(Path::new(ORCHARD), local.path(), "local"));
+    serve_release(github, &repository("orchard"), &release);
+    fs::read(release.join(asset(THIS))).unwrap()
+}
+
+/// With an alias of its own that has the name of another package, which only its files see.
+fn release_hive(github: &GitHub) -> Vec<u8> {
+    let facade = HIVE_LUAU.replace(
+        "return table.freeze({",
+        r#"return table.freeze({ marker = require("@self/secret"),"#,
+    );
+    assert_ne!(facade, HIVE_LUAU);
+    let files = [
+        ("init.luau", facade.as_str()),
+        ("native.luau", HIVE_TYPES),
+        // Luau does not look at a `.luaurc` next to an `init.luau`, so another file uses the alias.
+        ("secret.luau", r#"return require("@orchard/marker")"#),
+        (".luaurc", r#"{ "aliases": { "orchard": "./private" } }"#),
+        ("private/marker.luau", r#"return "the hive's own marker""#),
+    ];
+    let library = example_library("hive");
+    release_library(
+        github,
+        &repository("hive"),
+        &files,
+        library.clone(),
+        HIVE_NEEDS,
+    );
+    library
+}
+
+fn release_pears(github: &GitHub) -> Vec<u8> {
+    let types =
+        "return (nil :: any) :: { count: () -> number, first_word: (text: string) -> string }";
+    let files = [
+        ("init.luau", r#"return require("@self/native")"#),
+        ("native.luau", types),
+    ];
+    let library = example_library("old_pears");
+    release_library(github, &repository("pears"), &files, library.clone(), "");
+    library
+}
+
+fn release_nursery(github: &GitHub) -> Vec<u8> {
+    let files = [
+        (
+            "init.luau",
+            include_str!("../../neoc-module/examples/nursery.luau"),
+        ),
+        (
+            "native.luau",
+            include_str!("../../neoc-module/examples/nursery-native.luau"),
+        ),
+    ];
+    let needs = r#"needs = { "can_ask", "compile", "create_vm", "defer", "delay", "load", "objects", "resolve_module", "spawn", "type_of_module", "wait" }"#;
+    let library = example_library("nursery");
+    release_library(
+        github,
+        &repository("nursery"),
+        &files,
+        library.clone(),
+        needs,
+    );
+    library
+}
+
+fn release_bell(github: &GitHub) -> Vec<u8> {
+    let files = [
+        (
+            "init.luau",
+            include_str!("../../neoc-module/examples/bell.luau"),
+        ),
+        (
+            "native.luau",
+            include_str!("../../neoc-module/examples/bell-native.luau"),
+        ),
+    ];
+    let library = example_library("bell");
+    release_library(github, &repository("bell"), &files, library.clone(), "");
+    library
+}
+
+/// Once, before anything runs one of them, so that none changes meanwhile.
+fn build_programs() {
+    static BUILT: OnceLock<()> = OnceLock::new();
+    BUILT.get_or_init(|| {
+        packages::build_programs(&["neoc-install", "luau-analyze", "minimal-host"]);
+    });
+}
+
+fn read_on_thread(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut content = Vec::new();
+        pipe.read_to_end(&mut content).unwrap();
+        content
+    })
+}
+
+/// What the program prints, into pipes. It is killed if it does not end in time.
+fn output_in_time(command: &mut Command) -> Output {
+    command.stdin(Stdio::null());
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let stdout = read_on_thread(child.stdout.take().unwrap());
+    let stderr = read_on_thread(child.stderr.take().unwrap());
+    let deadline = Instant::now() + MOST_TIME;
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() > deadline {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("{command:?} did not end in time");
+        }
+        thread::sleep(Duration::from_millis(10));
+    };
+    Output {
+        status,
+        stdout: stdout.join().unwrap(),
+        stderr: stderr.join().unwrap(),
+    }
+}
+
+/// A GitHub with releases, and the libraries of those.
+struct Published {
+    github: GitHub,
+    libraries: BTreeMap<&'static str, Vec<u8>>,
+}
+
+impl Published {
+    fn new() -> Self {
+        build_programs();
+        let github = GitHub::start();
+        let libraries = PACKAGES.map(|package| (package.name, (package.release)(&github)));
+        Self {
+            github,
+            libraries: libraries.into(),
+        }
+    }
+
+    fn run(&self, host: &str, project: &Path, allowed: &str, arguments: &[&str]) -> Output {
+        let mut command = program(host, project, arguments);
+        command.env("NEOC_GITHUB_URL", &self.github.url);
+        command.env("NEOC_ALLOW", allowed);
+        output_in_time(&mut command)
+    }
+
+    fn install(&self, host: &str, project: &Path, name: &str) {
+        let output = self.run(host, project, "", &["install", &repository(name)]);
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    /// A project with these packages, which `tasks-host` has installed.
+    fn project_with(&self, names: &[&str]) -> TempDir {
+        let project = project();
+        for name in names {
+            self.install(HOST, project.path(), name);
+        }
+        project
+    }
+
+    /// Runs the script with everything allowed, and returns what it prints.
+    fn script_output(&self, host: &str, project: &Path, script: &str) -> String {
+        fs::write(project.join("main.luau"), script).unwrap();
+        let output = self.run(host, project, ALL_ALLOWED, &["main.luau"]);
+        assert!(output.status.success(), "{script}\n{output:?}");
+        text_of(&output.stdout)
+    }
+
+    fn assert_refused(&self, host: &str, project: &Path, script: &str, allowed: &str, why: &str) {
+        fs::write(project.join("main.luau"), script).unwrap();
+        let output = self.run(host, project, allowed, &["main.luau"]);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{script}\n{output:?}");
+        assert!(error.contains(why), "{error}");
+    }
+}
+
+/// With the line ends of all systems alike.
+fn text_of(printed: &[u8]) -> String {
+    String::from_utf8(printed.to_vec())
+        .unwrap()
+        .replace("\r\n", "\n")
+}
+
+/// A script that uses these packages, and finds no other one.
+fn script_for(present: &[&str]) -> String {
+    let mut script = "--!strict\n".to_owned();
+    for name in present {
+        let uses = package(name).uses;
+        script += &format!("do\n{uses}\nprint(\"{name}\")\nend\n");
+    }
+    for package in PACKAGES {
+        let name = package.name;
+        if !present.contains(&name) {
+            script += &format!(
+                "assert(not pcall(require, \"{name}\") and not pcall(require, \"@{name}\"))\n"
+            );
+        }
+    }
+    // The alias of the hive's own is for its files only.
+    script += "assert(not pcall(require, \"@orchard/marker\") and not pcall(require, \"orchard/marker\"))\n";
+    script + "print(\"done\")\n"
+}
+
+fn printed_for(present: &[&str]) -> String {
+    let lines = present.iter().chain([&"done"]);
+    lines.map(|line| format!("{line}\n")).collect()
+}
+
+/// The packages in the folder of the project, as `NAME@TAG`.
+fn installed_in(project: &Path) -> BTreeSet<String> {
+    let folder = project.join("neoc_packages/github.com/example");
+    let Ok(entries) = fs::read_dir(folder) else {
+        return BTreeSet::new();
+    };
+    let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    names.collect()
+}
+
+fn assert_installed(project: &Path, names: &[&str]) {
+    let expected = names.iter().map(|name| format!("{name}@{TAG}"));
+    assert_eq!(installed_in(project), expected.collect(), "{names:?}");
+}
+
+/// All files and folders from the project on, with their contents.
+fn relative_files(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let files = files_in(folder).into_iter();
+    let relative =
+        |(path, content): (PathBuf, _)| (path.strip_prefix(folder).unwrap().to_owned(), content);
+    files.map(relative).collect()
+}
+
+/// Each package that is there is refused until it is allowed.
+fn assert_each_needs_permission(published: &Published, project: &Path, names: &[&str]) {
+    for name in names {
+        let script = format!("require(\"{name}\")");
+        let denied = format!("permission denied for {name}");
+        published.assert_refused(HOST, project, &script, "", &denied);
+    }
+}
+
+/// The checker knows what the script knows: it takes the script, and refuses a wrong type and the private alias.
+fn assert_checker_agrees(project: &Path, names: &[&str]) {
+    let analyze = |file: &str, script: &str| {
+        fs::write(project.join(file), script).unwrap();
+        let mut command = program("luau-analyze", project, &["--bare-packages", file]);
+        let output = output_in_time(&mut command);
+        fs::remove_file(project.join(file)).unwrap();
+        output
+    };
+    let output = analyze("right.luau", &script_for(names));
+    assert!(output.status.success(), "{names:?}: {output:?}");
+
+    let mut wrong = vec!["--!strict"];
+    wrong.extend(names.iter().map(|name| package(name).wrong));
+    wrong.push(r#"local private = require("@orchard/marker")"#);
+    let output = analyze("wrong.luau", &wrong.join("\n"));
+    assert_eq!(output.status.code(), Some(1), "{names:?}: {output:?}");
+    let printed = [output.stdout, output.stderr].concat();
+    let printed = String::from_utf8_lossy(&printed);
+    let lines = printed.lines().filter(|line| line.contains("Error"));
+    let lines = lines.filter_map(|line| line.split_once("wrong.luau(")?.1.split(',').next());
+    let lines: BTreeSet<usize> = lines.map(|line| line.parse().unwrap()).collect();
+    assert_eq!(lines, (2..=wrong.len()).collect(), "{names:?}: {printed}");
+}
+
+/// Somebody else gets the same from the lock file, and the script does the same there.
+fn assert_locked_install_is_the_same(published: &Published, project: &Path, printed: &str) {
+    let copy = locked_copy(project);
+    fs::copy(project.join("main.luau"), copy.path().join("main.luau")).unwrap();
+    let output = published.run(HOST, copy.path(), "", &["install", "--locked"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(relative_files(copy.path()), relative_files(project));
+    let output = published.run(HOST, copy.path(), ALL_ALLOWED, &["main.luau"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(text_of(&output.stdout), printed);
+}
+
+/// Nothing comes of an installation if the library of any package has changed on the server.
+fn assert_changed_libraries_are_refused(published: &Published, project: &Path, names: &[&str]) {
+    for name in names {
+        let library = &published.libraries[name];
+        let path = asset_path(&repository(name), &asset(THIS));
+        published
+            .github
+            .serve(&path, [library, &b"changed"[..]].concat());
+        let copy = locked_copy(project);
+        let before = files_in(copy.path());
+        let output = published.run(HOST, copy.path(), "", &["install", "--locked"]);
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{name}: {output:?}");
+        assert!(error.contains("is not what it should be"), "{error}");
+        assert_eq!(files_in(copy.path()), before, "{name}");
+        published.github.serve(&path, library.clone());
+    }
+}
+
+fn assert_case_works(published: &Published, names: &[&str]) {
+    let project = published.project_with(names);
+    let project = project.path();
+    assert_installed(project, names);
+    assert_each_needs_permission(published, project, names);
+    let printed = published.script_output(HOST, project, &script_for(names));
+    assert_eq!(printed, printed_for(names), "{names:?}");
+    assert_checker_agrees(project, names);
+    // Without packages there is no lock file.
+    if !names.is_empty() {
+        assert_locked_install_is_the_same(published, project, &printed);
+        assert_changed_libraries_are_refused(published, project, names);
+    }
+}
+
+#[test]
+fn one_host_executable_works_with_each_set_of_packages() {
+    let published = Published::new();
+    let host = fs::read(program_path(HOST)).unwrap();
+    for names in CASES {
+        println!("packages: {names:?}");
+        assert_case_works(&published, names);
+    }
+    assert!(fs::read(program_path(HOST)).unwrap() == host);
+}
+
+/// Else `old_pears` would not stand for a library of an older kind.
+#[test]
+fn the_older_library_has_only_the_first_interface() {
+    let has = |library: &[u8], name: &str| {
+        let name = name.as_bytes();
+        library.windows(name.len()).any(|window| window == name)
+    };
+    let older = example_library("old_pears");
+    assert!(has(&older, "neoc_module_v1"));
+    assert!(!has(&older, "neoc_module_v2"));
+    // Else the search would find nothing in any library.
+    assert!(has(&example_library("hive"), "neoc_module_v2"));
+}
+
+/// Installs both, and then takes `removed` out of the manifest.
+fn assert_removal(published: &Published, kept: &str, removed: &str) {
+    let project = published.project_with(&[kept]);
+    let project = project.path();
+    let manifest = project.join("loom.config.luau");
+    let without = fs::read(&manifest).unwrap();
+    published.install(HOST, project, removed);
+    assert_installed(project, &[kept, removed]);
+
+    fs::write(&manifest, without).unwrap();
+    let output = published.run(HOST, project, "", &["install"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_installed(project, &[kept]);
+    for file in ["neoc.lock", ".luaurc"] {
+        let content = fs::read_to_string(project.join(file)).unwrap();
+        assert!(!content.contains(&repository(removed)), "{content}");
+        assert!(content.contains(kept), "{content}");
+    }
+    let printed = published.script_output(HOST, project, &script_for(&[kept]));
+    assert_eq!(printed, printed_for(&[kept]));
+}
+
+#[test]
+fn a_removed_package_is_gone_and_the_other_one_works() {
+    let published = Published::new();
+    assert_removal(&published, "orchard", "hive");
+    assert_removal(&published, "hive", "orchard");
+}
+
+/// What the module in `child.luau` of the project has for another VM.
+const CHILD: &str = r#"
+local count = 0
+return {
+    bump = function()
+        count += 1
+        return count
+    end,
+    first_word = function()
+        return require("pears").first_word("ripe pear")
+    end,
+    other_pears = function()
+        return tostring(select(2, pcall(require, "./other/pears/native")))
+    end,
+}
+"#;
+
+const NURSERY_SCRIPT: &str = r#"
+local nursery = require("nursery")
+assert(nursery.grow("pear", 1) == "pear tree")
+assert(require("pears").count() == 3)
+local vm = nursery.create_vm("./child")
+assert(vm.bump() == 1 and vm.bump() == 2)
+assert(require("./child").bump() == 1)
+assert(nursery.create_vm("./child").bump() == 1)
+-- The other VM has the same packages and permissions, and each name means the same module in all of them.
+assert(vm.first_word() == "ripe")
+local problem = vm.other_pears()
+assert(string.find(problem, "there is another native module `pears` already", 1, true), problem)
+print("grown")
+"#;
+
+/// A module that is not from the package `pears`, but has its name.
+fn write_other_pears(project: &Path, library: &[u8]) {
+    let folder = project.join("other/pears");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("native.luau"), "").unwrap();
+    fs::write(folder.join(format!("native{DLL_SUFFIX}")), library).unwrap();
+}
+
+#[test]
+fn a_package_that_needs_more_than_the_host_offers_is_refused_before_its_download() {
+    const REFUSAL: &str = "it needs what is not offered by this program: `compile`, `create_vm`, `load`, `resolve_module`, `type_of_module`";
+    let published = Published::new();
+    release_nursery(&published.github);
+    let names = ["orchard", "hive", "pears"];
+    let project = published.project_with(&names);
+    let project = project.path();
+    fs::write(project.join("main.luau"), script_for(&names)).unwrap();
+    let before = files_in(project);
+
+    published.github.forget_requests();
+    let output = published.run(HOST, project, "", &["install", "example/nursery"]);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(error.contains(REFUSAL), "{error}");
+    let library = asset_path(&repository("nursery"), &asset(THIS));
+    assert!(!published.github.was_asked_for(&library));
+    assert_eq!(files_in(project), before);
+    let script = script_for(&names);
+    assert_eq!(
+        published.script_output(HOST, project, &script),
+        printed_for(&names)
+    );
+
+    published.install("full-host", project, "nursery");
+    // The search would else prove nothing.
+    assert!(published.github.was_asked_for(&library));
+    fs::write(project.join("child.luau"), CHILD).unwrap();
+    write_other_pears(project, &published.libraries["pears"]);
+    let printed = published.script_output("full-host", project, NURSERY_SCRIPT);
+    assert_eq!(printed, "grown\n");
+
+    let script = "require('nursery')";
+    published.assert_refused(HOST, project, script, ALL_ALLOWED, REFUSAL);
+    fs::write(project.join("main.luau"), script_for(&names)).unwrap();
+    let output = published.run(HOST, project, ALL_ALLOWED, &["main.luau"]);
+    assert!(output.status.success(), "{output:?}");
+}
+
+/// The same bound as in `orchard-native`'s `collecting`: each basket holds 1 MB, and Luau sees little of it.
+const FORGOTTEN_BASKETS: &str = r#"
+local orchard = require("orchard")
+local alive = setmetatable({}, { __mode = "k" })
+local fruit, most = string.rep("x", 2 ^ 20), 0
+for _ = 1, 300 do
+    local basket = orchard.packed("pear")
+    basket:put(fruit)
+    alive[basket] = true
+    local count = 0
+    for _ in alive do
+        count += 1
+    end
+    most = math.max(most, count)
+end
+assert(most < 140, `{most} of 300 baskets alive at once`)
+print("collected")
+"#;
+
+/// The hive notices soon that nobody waits any more, and goes on.
+const CLOSED_WAIT: &str = r#"
+local hive = require("hive")
+local native = require("./neoc_packages/github.com/example/hive@v1.0.0/hive/native")
+local opened = hive.open("clover")
+local waiting = coroutine.create(function()
+    opened:gather(100000000)
+end)
+assert(coroutine.resume(waiting))
+assert(coroutine.status(waiting) == "suspended" and native.unfinished() == 0)
+coroutine.close(waiting)
+local loads = 0
+repeat
+    loads += 1
+    assert(opened:gather(10) == `clover load {loads} in hive 1`)
+until native.unfinished() > 0 or loads == 100
+assert(native.unfinished() == 1 and native.closed() == 0, native.unfinished())
+print("dropped")
+"#;
+
+/// Ends with the hive open, while the call that nobody waits for still runs.
+const OPEN_AT_THE_END: &str = r#"
+local opened = require("hive").open("clover")
+local waiting = coroutine.create(function()
+    opened:gather(100000000)
+end)
+assert(coroutine.resume(waiting))
+coroutine.close(waiting)
+print("end")
+"#;
+
+#[test]
+fn collection_cancellation_and_shutdown_work_through_installed_packages() {
+    let published = Published::new();
+    let project = published.project_with(&["orchard", "hive"]);
+    let project = project.path();
+    for (script, printed) in [
+        (FORGOTTEN_BASKETS, "collected\n"),
+        (CLOSED_WAIT, "dropped\n"),
+        (OPEN_AT_THE_END, "end\n"),
+    ] {
+        assert_eq!(published.script_output(HOST, project, script), printed);
+    }
+}
+
+const PRINT_AND_LEAVE: &str = r#"--!strict
+local bell = require("bell").open(...)
+print("first")
+bell.ring("second\n")
+print("third")
+print(#bell.arguments)
+for _, argument in bell.arguments do
+    print(`<{argument}>`)
+end
+print("last")
+bell.leave(3)
+print("never")
+"#;
+
+#[test]
+fn a_package_writes_behind_print_ends_the_program_and_takes_the_arguments() {
+    let published = Published::new();
+    release_bell(&published.github);
+    let project = published.project_with(&["bell"]);
+    let project = project.path();
+    fs::write(project.join("main.luau"), PRINT_AND_LEAVE).unwrap();
+    let arguments = ["main.luau", "", "--allow", "two words", "pêche"];
+    let output = published.run(HOST, project, "bell", &arguments);
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    // As with `neoc`, the script itself is the first.
+    let expected =
+        "first\nsecond\nthird\n5\n<main.luau>\n<>\n<--allow>\n<two words>\n<pêche>\nlast\n";
+    assert_eq!(text_of(&output.stdout), expected);
+}
