@@ -45,7 +45,9 @@ impl NativeOffer {
     pub const SHARE_INPUT: Self = Self::new(NeocFunction::ShareInput, program::SHARE_INPUT);
 
     /// As [`Self::EXIT`], for a host that has something of its own to do first: `before` gets the status that the script gives. It
-    /// cannot capture anything, and any VM can call it on its thread. If it returns, [`end_program`] ends the process.
+    /// cannot capture anything, and any VM can call it on its thread. If it returns, [`end_program`] ends the process. A `before`
+    /// that waits for somebody calls [`release_native_libraries`](crate::release_native_libraries) first: who it waits for can be
+    /// waiting for the end of something that a library has open.
     ///
     /// ```
     /// use luau_vm::NativeOffer;

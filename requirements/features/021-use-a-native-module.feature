@@ -1603,6 +1603,8 @@ Feature: Use a native module
     Once it has said that another program gets the input, `neoc` asks nothing for the rest of the run, so that program gets no answer. A library
     with output of its own on the way can say how to write it out, which `neoc` asks of it before the end and before a question, and waits for
     2 seconds at most.
+    What a library keeps open for a VM is closed before `neoc` waits for anything: its objects are freed when the script ends, and on `exit` it can
+    say how to let go of the rest.
 
     Limit: a library that reads stdin by itself, or that starts a program with the same stdin without saying so, is not seen.
 
@@ -1690,6 +1692,60 @@ Feature: Use a native module
       When I run `neoc --allow ledger,journal main.luau`
       Then it exits with status 3
       And stdout is "pears"
+
+    Scenario: What a package has open is closed when another package ends the script
+      Given the folder `sluice` has the example `sluice` as a package, with this in it:
+        """
+        -- init.luau, which builds on `native`, a library with a flush hook and a release hook
+        function open(): Gate            // a pipe, whose writing end the gate keeps
+        function report(number: number)  // a thread of the library reads that gate to its end, and writes what came
+        function drain(number): string   // the same for another VM, which gets it back
+        """
+      And a file `main.luau` containing:
+        """
+        local ledger, sluice = require("./ledger"), require("./sluice")
+        print("apples")
+        local gate = sluice.open()
+        gate:write("pears")
+        sluice.report(gate:number())
+        ledger.exit(7)
+        """
+      When I run `neoc --allow ledger,sluice main.luau`
+      Then it exits with status 7
+      And stdout is:
+        """
+        apples
+        drained: pears
+        """
+
+    Scenario: What a package has open is closed before the script waits for other VMs
+      Given the folder `sluice` has the example `sluice` as a package, with this in it:
+        """
+        -- as above
+        """
+      And a file `main.luau` containing:
+        """
+        KEPT = require("./sluice").open()  -- a global is not collected before the end
+        KEPT:write("pears")
+        require("@lute/vm").create("./other").start(KEPT:number())
+        print("apples")
+        """
+      And a file `other.luau` containing:
+        """
+        local task = require("@lute/task")
+        local sluice = require("./sluice")
+        return {
+          start = function(number: number)
+            task.spawn(function() print(sluice.drain(number)) end)
+          end,
+        }
+        """
+      When I run `neoc -A main.luau`
+      Then stdout is:
+        """
+        apples
+        pears
+        """
 
     Scenario: A package reads what comes in while the script goes on
       Given a file `main.luau` containing:

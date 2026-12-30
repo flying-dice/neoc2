@@ -9,6 +9,7 @@ use std::{
 
 use luau_vm::{
     Coded, Item, Module, Named, ObjectType, Offer, Refused, TextError, end_program, flush_output,
+    release_native_libraries,
 };
 use lute_library::nothing_in;
 
@@ -173,6 +174,7 @@ pub fn exit(status: i32) {
     let _ = io::stdout().flush();
     // Who reads the errors can be waiting for the end of one of these. Other files only end with the process.
     lute::fs::close_all();
+    release_native_libraries();
     errors::finish_or_give_up();
     end_program(status)
 }

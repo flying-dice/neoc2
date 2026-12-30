@@ -536,6 +536,14 @@ pub fn flush_with(flush: fn(Duration) -> bool, milliseconds: u32) -> u32 {
     is_done.map_err(drop_panic).unwrap_or(false).into()
 }
 
+/// For [`export`](crate::export): calls the release hook of the author. A panic does not leave it.
+#[doc(hidden)]
+pub fn release_with(release: fn()) {
+    // Unwind safe: nothing here is used after a panic.
+    let released = panic::catch_unwind(AssertUnwindSafe(release));
+    let _ = released.map_err(drop_panic);
+}
+
 /// Makes this library a native module: `export!(function)`, with a function that returns the [`Module`]. Once in a library.
 ///
 /// A library that has output of its own on the way, such as in a queue for a thread that writes it, can add a flush hook:
@@ -555,8 +563,47 @@ pub fn flush_with(flush: fn(Duration) -> bool, milliseconds: u32) -> u32 {
 /// neoc_module::export!(Module::new, flush: flush);
 /// # assert_eq!(neoc_module_flush_v1(1), 1);
 /// ```
+///
+/// A library that keeps something open for the VM that asked for it, such as a file in a `thread_local!`, can add a release hook:
+/// `export!(function, release: hook)`, or `export!(function, flush: hook, release: other)`, where the release hook is a `fn()`. It
+/// lets go of what the VM of the calling thread has. `neoc` calls it when the program ends by `exit`, as
+/// [`interface::ReleaseEntry`](crate::interface::ReleaseEntry) says.
+///
+/// ```
+/// use std::{cell::RefCell, fs::File};
+///
+/// use neoc_module::Module;
+///
+/// thread_local! {
+///     static OPEN: RefCell<Vec<File>> = RefCell::default();
+/// }
+///
+/// fn release() {
+///     // It is gone already if the thread is ending.
+///     let _ = OPEN.try_with(|open| open.borrow_mut().clear());
+/// }
+///
+/// neoc_module::export!(Module::new, release: release);
+/// # neoc_module_release_v1();
+/// ```
 #[macro_export]
 macro_rules! export {
+    // Only the arms below use this one.
+    (@release $release:expr) => {
+        // The name is `interface::RELEASE_ENTRY`.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn neoc_module_release_v1() {
+            $crate::release_with($release)
+        }
+    };
+    ($module:expr, release: $release:expr) => {
+        $crate::export!($module);
+        $crate::export!(@release $release);
+    };
+    ($module:expr, flush: $flush:expr, release: $release:expr) => {
+        $crate::export!($module, flush: $flush);
+        $crate::export!(@release $release);
+    };
     ($module:expr, flush: $flush:expr) => {
         $crate::export!($module);
 
