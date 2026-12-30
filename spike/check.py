@@ -71,6 +71,16 @@ def check(root, mirror, packages):
             tests.append(f'assert(not pcall(require, "{path}"))')
     if "std" in packages:
         tests += ['local s = require("std")', 'assert(s == require("@std"))',
+                  'local stock = s.collections.BTreeMap.new()',
+                  'stock:insert("pears", 3)',
+                  'stock:insert("apples", 5)',
+                  'local entries = {}',
+                  'for key, value in stock do table.insert(entries, key .. "=" .. value) end',
+                  'assert(table.concat(entries, ",") == "apples=5,pears=3")',
+                  'local values = s.vec.Vec.new()',
+                  'values:push(false)',
+                  'values:push("007")',
+                  'assert(values:pop() == "007" and values:pop() == false and values:pop() == nil)',
                   'local add = s.primitive.u8.checked_add',
                   'assert(add(254, 1) == 255 and add(255, 1) == nil)',
                   'local duration = s.time.Duration.from_secs_f64(1.25)',

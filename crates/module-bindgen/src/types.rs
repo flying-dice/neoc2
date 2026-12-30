@@ -105,7 +105,14 @@ impl Plan {
         let functions = self.functions_of(of, held_on, root);
         let printer = &printer.at(of);
         if !of.parameters.is_empty() {
-            self.write_held_type_with_parameters(text, of, held_on, functions.as_ref(), printer);
+            self.write_held_type_with_parameters(
+                text,
+                of,
+                held_on,
+                functions.as_ref(),
+                printer,
+                host,
+            );
             return;
         }
         if let Some(functions) = &functions {
@@ -114,22 +121,34 @@ impl Plan {
             text.push('\n');
         }
         if let Host::Native { .. } = host {
-            self.write_object_of_library(text, of, held_on, functions.as_ref(), printer);
+            self.write_object_of_library(text, of, held_on, functions.as_ref(), printer, host);
             return;
         }
         let index = self.index_field(of, functions.is_some(), printer);
-        let loops = self.loop_field(of, name, functions.as_ref(), printer);
+        let loops = self.loop_field(of, name, functions.as_ref(), printer, host);
         let loops = loops.map_or(String::new(), |field| format!(", {field}"));
-        let brand = brand(&of.identity());
+        let brand = self.brand_in(of, host);
         // Luau has a type with a metatable only as that of a value. Its checker prints the short name of it.
         *text += &format!(
             "export type {name} = typeof(setmetatable({{}} :: {{}}, {{}} :: {{ {brand}{index}{loops} }}))\n\n"
         );
     }
 
-    /// An object of a native module has only its methods and its loop. It is another type than a value of the same type in
-    /// bindings, or in the library of another crate, since neither takes it. Two packages that are made from one crate give the
-    /// same types, although their libraries do not take each other's objects: the checker cannot tell them apart.
+    /// What tells the type from others. An object of a native module is another type than a value of the same type in bindings, or in
+    /// the library of another crate, since neither takes it. Two packages that are made from one crate give the same types, although
+    /// their libraries do not take each other's objects: the checker cannot tell them apart.
+    fn brand_in(&self, of: &HeldType, host: Host) -> String {
+        match host {
+            Host::Embedded => brand(&of.identity()),
+            Host::Native { .. } => brand(&format!(
+                "{} in the native module of {}",
+                of.identity(),
+                self.crate_name
+            )),
+        }
+    }
+
+    /// An object of a native module has only its methods and its loop.
     fn write_object_of_library(
         &self,
         text: &mut String,
@@ -137,16 +156,12 @@ impl Plan {
         held_on: &Systems,
         functions: Option<&Entry<'_>>,
         printer: &SignaturePrinter<'_>,
+        host: Host,
     ) {
         let name = &printer.names[of];
-        let identity = format!(
-            "{} in the native module of {}",
-            of.identity(),
-            self.crate_name
-        );
         *text += &format!(
             "export type {name} = typeof(setmetatable({{}} :: {{}}, {{}} :: {{\n{INDENTATION}{},\n",
-            brand(&identity)
+            self.brand_in(of, host)
         );
         // The loop of the library only, so no other module can give the type one.
         if let Some(field) = functions.and_then(|functions| entries_field(name, functions, printer))
@@ -174,6 +189,7 @@ impl Plan {
         held_on: &Systems,
         functions: Option<&Entry<'_>>,
         printer: &SignaturePrinter<'_>,
+        host: Host,
     ) {
         let name = &printer.names[of];
         let parameters: Vec<_> = of
@@ -185,17 +201,17 @@ impl Plan {
             "export type {name}<{}> = typeof(setmetatable({{}} :: {{}}, {{}} :: {{\n",
             parameters.join(", ")
         );
-        *text += &format!("{INDENTATION}{},\n", brand(&of.identity()));
+        *text += &format!("{INDENTATION}{},\n", self.brand_in(of, host));
         for (in_rust, parameter) in of.parameters.iter().zip(&parameters) {
             // Otherwise the types for two choices would be the same without a method that has the parameter. The field has the
             // name of Rust, which is the same in the files of all crates.
             *text += &format!("{INDENTATION}[\"@{in_rust}\"]: {parameter},\n");
         }
         let itself = format!("{name}<{}>", parameters.join(", "));
-        if let Some(field) = self.loop_field(of, &itself, functions, printer) {
+        if let Some(field) = self.loop_field(of, &itself, functions, printer, host) {
             *text += &format!("{INDENTATION}{field},\n");
         }
-        if !self.knows_all_methods_of(of) {
+        if !self.knows_all_methods_of(of, host) {
             *text += &format!("{INDENTATION}__index: any,\n");
         } else if let Some(functions) = functions {
             let methods = functions_with(functions, |binding| as_method(of, binding));
@@ -214,8 +230,9 @@ impl Plan {
         itself: &str,
         functions: Option<&Entry<'_>>,
         printer: &SignaturePrinter<'_>,
+        host: Host,
     ) -> Option<String> {
-        if !self.knows_all_methods_of(of) {
+        if !self.knows_all_methods_of(of, host) {
             return Some("__iter: any".to_owned());
         }
         entries_field(itself, functions?, printer)
@@ -228,7 +245,7 @@ impl Plan {
         has_functions: bool,
         printer: &SignaturePrinter<'_>,
     ) -> String {
-        if !self.knows_all_methods_of(of) {
+        if !self.knows_all_methods_of(of, Host::Embedded) {
             // The module of the other crate gives it more methods, which this file does not know. With `any`, Luau also takes
             // the type for the one in the file of that crate. With the functions above, it does not: their first parameter is
             // another type.
@@ -240,9 +257,12 @@ impl Plan {
         }
     }
 
-    /// Whether no other module can give the type more methods. That of `std` also has the methods of the types that it passes on
+    /// Whether no other module can give the type more methods, as none can for an object of a native module. That of `std` also has the methods of the types that it passes on
     /// from `core` and `alloc`.
-    fn knows_all_methods_of(&self, of: &HeldType) -> bool {
+    fn knows_all_methods_of(&self, of: &HeldType, host: Host) -> bool {
+        if let Host::Native { .. } = host {
+            return true;
+        }
         let crates = match &*self.crate_name {
             "std" => &["std", "core", "alloc"][..],
             other => &[other],

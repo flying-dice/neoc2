@@ -11,9 +11,9 @@ use heck::ToSnakeCase;
 
 use crate::{
     ErrorCode,
-    room::has_room_for_parts,
     state::{NO_MEMORY, try_copy_text, try_text},
 };
+use neoc_module::has_room_for_parts;
 
 /// An error of another crate, with a code. Your crate cannot implement [`ErrorCode`] for its type,
 /// so a function around it wraps the error, written by hand or generated:

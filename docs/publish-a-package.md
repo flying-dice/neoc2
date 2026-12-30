@@ -228,6 +228,62 @@ So a library that hands over a type that others have too should offer a function
 
 `==` compares which object it is, not its value: two `Duration`s of 2 seconds are not equal, and `a:as_secs_f64() == b:as_secs_f64()` compares what they hold.
 
+#### Containers
+
+A module is compiled before anybody has written a script, so a map or a list cannot have a type of its own for each script. For what the script chooses, take and return
+[`neoc_module::Item`](../crates/neoc-module/src/item.rs): a boolean, a number, a text, a `u64` or an `i64`, which comes back as it went in. Take a `Key` for what you compare or hash,
+as a key of a map: it refuses NaN. [This example](../crates/neoc-module/examples/stock.rs) has a map of prices:
+
+```rust
+use std::collections::BTreeMap;
+
+use neoc_module::{CountingAllocator, Item, Key, Methods, Module, Object, ScriptObject};
+
+/// So that forgotten maps with much in them are collected in time.
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+struct Prices(BTreeMap<Item, Item>);
+
+impl ScriptObject for Prices {
+    const NAME: &'static str = "Prices";
+
+    fn methods(methods: Methods<Self>) -> Methods<Self> {
+        methods.add("set", set).add("get", get)
+    }
+}
+
+fn open() -> Object<Prices> {
+    Object::new(Prices(BTreeMap::new()))
+}
+
+fn set(prices: &mut Prices, item: Key, price: Item) -> Option<Item> {
+    // So that a script gets an error where Rust would end the program without memory.
+    neoc_module::room_for_parts();
+    prices.0.insert(item.0, price)
+}
+
+fn get(prices: &Prices, item: Key) -> Option<Item> {
+    prices.0.get(&item.0).cloned()
+}
+
+neoc_module::export!(|| Module::new().function("open", open));
+```
+
+To let scripts [loop over](#loops) the keys, implement `IntoIterator` for `&Prices` with `btree_map::Keys`, and name `methods.iterable(Item::clone)`.
+For `for item, price in prices do`, take `btree_map::Iter`, and name `methods.iterable(|(item, price): (&Item, &Item)| (item.clone(), price.clone()))`.
+
+- Items are ordered and hashed as in `@rust/std`: booleans, numbers, texts by their bytes. `5` and the `u64` 5 are one key.
+- A function returns an `Item`, or an `Option<Item>` for one that need not be there, also as one of several results. It cannot take an `Option`.
+- The first value of an entry of a loop cannot be an `Option`, since Luau ends a loop at `nil`. The others can be.
+- **No tables, functions or objects.** A script gets an error that says so.
+- **`neoc` does not count what a container holds for the memory limit of the script.** A script that fills one without end can fill the memory of the process.
+  The allocator above says [how much memory the library holds](#say-how-much-memory-the-library-holds), so that forgotten containers are collected in time.
+  Rust ends the program when a container needs memory and there is none. Call `neoc_module::room_for_one(&mut list)` before a `push`, or
+  `neoc_module::room_for_parts()` before an insertion into a tree, and the script gets the error `not enough memory` instead.
+- A text that a function returns as an item can have 256 MB at most.
+- A `neoc` that does not know items refuses the whole module: "'set' needs a newer version of neoc".
+
 ### Wait for something that stays open
 
 A connection stays open, and each of its operations can take long. An object cannot go to another thread, and a function there cannot have one. So split each operation in two,
@@ -358,6 +414,8 @@ native = {
 | `optional_integers` | an `Option<u64>` or `Option<i64>` as an argument or a result |
 | `several_results` | a function that returns 2 or 3 values, as a tuple or as pairs in a pair |
 | `listed_results` | a function that returns 4 to 8 values, in the same way |
+| `several_in_loops` | a type whose [loop](#loops) gives a tuple for each entry. Name `loops` and `several_results` too |
+| `items` | a [`neoc_module::Item` or `Key`](#containers) as an argument, a result or an entry |
 | `can_ask` | a function that [asks whether anybody waits](#stop-when-nobody-waits), also each `async fn` of a generated module |
 | `spawn`, `wait`, `create_vm` and so on | this [function of neoc](#use-functions-of-neoc), by the name that it has in scripts |
 
@@ -406,13 +464,19 @@ The command sees the crate as a debug build has it. If a crate has its [global a
 only in release builds, use `--release`: `module-bindgen --native . --release shop`. The sign is that `cargo build --release` fails, and rustc says
 that there are two global allocators.
 
-Scripts hold values of the crate's types as [objects](#objects), if the crate has a public name for the type and each of its type
-parameters has a default. Their methods are the functions in the table of the type that take such a value first, so `shop.Basket.count(basket)` and
+Scripts hold values of the crate's types as [objects](#objects), if the crate has a public name for the type. A type parameter without a default is
+what the script chooses, as in [a container](#containers): a map of the crate, or one of Rust that the crate passes on with `pub use`, takes booleans,
+numbers, texts, `u64` and `i64`. A function cannot take an `Option` of such a value, or one that can be anything, as Rust's `drop` does. Before a
+call that makes one of Rust's own containers grow, the module asks for the memory, and a script gets the error `not enough memory` if there is none.
+It cannot know how much a container of the crate itself needs, and only asks for a few kilobytes. So let its methods call `try_reserve` before they grow, and
+return the error: without memory, Rust ends the program.
+
+The methods of an object are the functions in the table of its type that take such a value first, so `shop.Basket.count(basket)` and
 `basket:count()` are the same. A function can return an `Option` of one, which `native.luau` types as `Basket?`.
 
 Scripts can [loop over](#loops) such a value if Rust can loop over a reference to it, and `native.luau` says what each entry is. The entries are what the
-bindings give, so a text or a value that Rust copies is a copy, and an object is the script's own. An entry has to be one value that the library can give:
-`native.md` says why a type has no loop, such as for the pairs of a map. A system can have another loop than the next, or none. A `for` there
+bindings give, so a text or a value that Rust copies is a copy, and an object is the script's own. An entry is one value or a pair of them, as for the
+keys and values of a map: `native.md` says why a type has no loop, such as for a pair with an object in it. A system can have another loop than the next, or none. A `for` there
 is Luau's own error then.
 
 Once one function takes or returns an object, the module needs a `neoc` that knows objects: an older one refuses

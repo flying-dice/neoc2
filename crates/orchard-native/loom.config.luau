@@ -12,11 +12,13 @@ return {
 		},
 		needs = {
 			"can_ask",
+			"items",
 			"listed_results",
 			"loops",
 			"objects",
 			"optional_integers",
 			"optional_objects",
+			"several_in_loops",
 			"several_results",
 		},
 	},

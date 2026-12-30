@@ -574,6 +574,107 @@ Feature: Use a native module
         """
       And it exits with status 0
 
+  Rule: A module can keep what a script chooses
+
+    A module can have a map, a list or another container whose keys and values the script chooses. Each is a boolean, a number, a text, a `u64` or an `i64`, and comes back as it went in. Tables, functions and objects cannot be in one.
+
+    Background:
+      Given the folder `stock` has the example `stock`, with this type and these functions:
+        """
+        struct Prices(BTreeMap<Item, Item>)               // prices by item, both of which the script chooses
+        fn open() -> Prices
+        impl Prices {
+            fn set(&mut self, item: Key, price: Item) -> Option<Item>   // returns the price that the item had
+            fn get(&self, item: Key) -> Option<Item>
+            fn remove(&mut self, item: Key) -> Option<Item>
+            fn count(&self) -> u64
+            // A script can loop over its items.
+        }
+        """
+
+    Scenario: A script fills a map and loops over its keys
+      Given a file `main.luau` containing:
+        """
+        local stock = require("./stock/native")
+        local prices = stock.open()
+        print(prices:set("plums", 3), prices:set("pears", 2), prices:set("plums", 4))
+        for item in prices do
+            print(item, prices:get(item))
+        end
+        print(prices:remove("pears"), prices:get("pears"), prices:count())
+        """
+      When I run `neoc --allow stock main.luau`
+      Then stdout is:
+        """
+        nil	nil	3
+        pears	2
+        plums	4
+        2	nil	1
+        """
+
+    Scenario: Keys can be of different types
+      Given a file `main.luau` containing:
+        """
+        local stock = require("./stock/native")
+        local prices = stock.open()
+        for _, item in { "pears", 10, true, 2.5, "apples" } do
+            prices:set(item, 1)
+        end
+        for item in prices do
+            print(typeof(item), item)
+        end
+        """
+      When I run `neoc --allow stock main.luau`
+      Then stdout is:
+        """
+        boolean	true
+        number	2.5
+        number	10
+        string	apples
+        string	pears
+        """
+
+    Scenario: What comes back is what went in
+      Given a file `main.luau` containing:
+        """
+        local stock = require("./stock/native")
+        local prices = stock.open()
+        prices:set("plums", 3)
+        local u64 = prices:count()
+        for _, value in { false, -1.5, "a\0b", "\255", u64 } do
+            prices:set(value, value)
+            local back = prices:get(value)
+            print(typeof(back), back == value)
+        end
+        """
+      When I run `neoc --allow stock main.luau`
+      Then stdout is:
+        """
+        boolean	true
+        number	true
+        string	true
+        string	true
+        u64	true
+        """
+
+    Scenario Outline: What cannot be in a map is refused
+      Given a file `main.luau` containing:
+        """
+        local stock = require("./stock/native")
+        local prices = stock.open()
+        print(pcall(function() <use> end))
+        print(prices:count())
+        """
+      When I run `neoc --allow stock main.luau`
+      Then it prints a line containing "<error>"
+      And it prints a line containing "0"
+
+      Examples:
+        | use                  | error                                                                                            |
+        | prices:set(0 / 0, 1) | invalid argument #2 to 'set' (NaN cannot be compared)                                            |
+        | prices:set({}, 1)    | invalid argument #2 to 'set' (boolean, number, string, u64 or i64 expected, got table)           |
+        | prices:set(1, {})    | invalid argument #3 to 'set' (boolean, number, string, u64 or i64 expected, got table)           |
+
   Rule: Two modules never share a type
 
     Each was built apart, so what one hands over is no object to the other, also if both call its type the same.

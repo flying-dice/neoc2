@@ -1,5 +1,5 @@
-//! Rust ends the program when something of it needs memory and there is none, such as a container. Bindings ask for that memory before the call,
-//! so that a script gets an error instead, as it does for a table.
+//! Rust ends the program when something of it needs memory and there is none, such as a container. Bindings and native modules ask for that
+//! memory before the call, so that a script gets an error instead, as it does for a table. `luau-vm` has these functions from here.
 
 use std::{
     any::Any,
@@ -8,7 +8,9 @@ use std::{
     panic::resume_unwind,
 };
 
-use crate::state::NO_MEMORY;
+/// What a script gets as its error without memory.
+#[doc(hidden)]
+pub const NO_MEMORY: &str = "not enough memory";
 
 /// More than a call needs that makes an `Rc`, or adds one value to a tree, a list or a channel. With two [`Item`](crate::Item)s for
 /// each entry, a part of a tree takes less than a kilobyte, and one insertion makes at most one part for each level. A channel has 31
@@ -31,15 +33,14 @@ pub trait Container {
 /// gets as its error, and nothing is shown.
 ///
 /// ```
-/// let mut vm = luau_vm::Vm::new()?;
-/// vm.offer(c"list", || luau_vm::Object::new(Vec::<f64>::new()))?;
-/// vm.offer(c"push", |list: &mut Vec<f64>, number: f64| {
-///     luau_vm::room_for_one(list);
+/// fn push(list: &mut Vec<f64>, number: f64) {
+///     neoc_module::room_for_one(list);
 ///     list.push(number);
-/// })?;
-/// vm.run(c"=example", b"push(list(), 5)")?;
-/// # Ok::<(), luau_vm::Error>(())
+/// }
+/// # let mut list = Vec::new();
+/// # push(&mut list, 5.0);
 /// ```
+#[inline]
 pub fn room_for_one(container: &mut impl Container) {
     if !container.has_room_for_one() {
         raise_no_memory();
@@ -47,6 +48,7 @@ pub fn room_for_one(container: &mut impl Container) {
 }
 
 /// The same for a function that needs a few small parts at most, such as `Rc::new` or `Sender::send`.
+#[inline]
 pub fn room_for_parts() {
     if !has_room_for_parts() {
         raise_no_memory();
@@ -54,6 +56,7 @@ pub fn room_for_parts() {
 }
 
 /// The same for a function that moves all of the other container into this one, such as `append`.
+#[inline]
 pub fn room_to_append<C: Container>(container: &mut C, other: &mut C) {
     if !container.has_room_to_append(other) {
         raise_no_memory();
@@ -61,6 +64,7 @@ pub fn room_to_append<C: Container>(container: &mut C, other: &mut C) {
 }
 
 /// The same for a function that moves the values from this place on into a new container, as `split_off` does.
+#[inline]
 pub fn room_to_split(container: &impl Container, at: usize) {
     if !container.has_room_to_split(at) {
         raise_no_memory();
@@ -68,26 +72,91 @@ pub fn room_to_split(container: &impl Container, at: usize) {
 }
 
 /// The same for `shrink_to`, or for `shrink_to_fit` with 0.
+#[inline]
 pub fn room_to_shrink(container: &impl Container, to: usize) {
     if !container.has_room_to_shrink(to) {
         raise_no_memory();
     }
 }
 
+/// A copy of a text, for a function that returns one that it only borrows. Without memory for it, the script gets an error, where `to_owned`
+/// would end the program.
+///
+/// ```
+/// use neoc_module::{Module, copied};
+///
+/// static LONGEST: &str = "pears";
+/// Module::new().function("longest", || copied(LONGEST));
+/// ```
+pub fn copied<T: TextToCopy + ?Sized>(text: &T) -> T::Owned {
+    text.try_copy().unwrap_or_else(|| raise_no_memory())
+}
+
+/// A text or bytes, for [`copied`].
+pub trait TextToCopy: ToOwned {
+    /// Nothing if there is no memory for it.
+    fn try_copy(&self) -> Option<Self::Owned>;
+}
+
+impl TextToCopy for str {
+    fn try_copy(&self) -> Option<String> {
+        let mut copy = String::new();
+        copy.try_reserve_exact(self.len()).ok()?;
+        copy.push_str(self);
+        Some(copy)
+    }
+}
+
+impl TextToCopy for String {
+    fn try_copy(&self) -> Option<String> {
+        self.as_str().try_copy()
+    }
+}
+
+impl TextToCopy for [u8] {
+    fn try_copy(&self) -> Option<Vec<u8>> {
+        let mut copy = Vec::new();
+        copy.try_reserve_exact(self.len()).ok()?;
+        copy.extend_from_slice(self);
+        Some(copy)
+    }
+}
+
+impl TextToCopy for Vec<u8> {
+    fn try_copy(&self) -> Option<Vec<u8>> {
+        self.as_slice().try_copy()
+    }
+}
+
 /// Unlike a panic, this shows nothing on stderr. Every function from Rust is called where it is caught.
+#[doc(hidden)]
 #[cold]
-pub(crate) fn raise_no_memory() -> ! {
+pub fn raise_no_memory() -> ! {
     let message: Box<dyn Any + Send> = Box::new(NO_MEMORY);
     resume_unwind(message)
 }
 
 /// For what needs a few small parts at most, such as the text of an error.
-pub(crate) fn has_room_for_parts() -> bool {
+#[doc(hidden)]
+#[inline]
+pub fn has_room_for_parts() -> bool {
     has_room(FOR_PARTS)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// As if there were no memory left.
+    pub(crate) static NO_ROOM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Whether the system gives this many bytes now. They are free again afterwards, for what needs them next.
-pub(crate) fn has_room(bytes: usize) -> bool {
+#[doc(hidden)]
+#[inline]
+pub fn has_room(bytes: usize) -> bool {
+    #[cfg(test)]
+    if NO_ROOM.get() {
+        return false;
+    }
     Vec::<u8>::new().try_reserve_exact(bytes).is_ok()
 }
 

@@ -16,7 +16,7 @@ use crate::interface::{self, DEEPEST_DATA, List, NamedData, Payload, kind};
 /// neoc_module::export!(|| Module::new().function("find", find));
 /// ```
 ///
-/// Scripts pass it by value. Functions, objects and whole numbers of 64 bits cannot be in it, nor can a table with both items and
+/// Scripts pass it by value. Functions, objects and whole numbers of 64 bits cannot be in it (an [`Item`](crate::Item) alone can be one), nor can a table with both items and
 /// names. More than 100 tables inside each other are an error in the script. To copy, compare or drop a value takes a stack as deep as its
 /// tables are in each other, as for any such type.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -231,7 +231,12 @@ impl KeptData {
 
     /// A copy, for a text that may not stay as long as this.
     pub fn text(&mut self, text: &[u8]) -> interface::Text {
-        self.texts.push(text.into());
+        self.own_text(text.into())
+    }
+
+    /// As [`Self::text`], for a copy that is made already.
+    pub fn own_text(&mut self, text: Box<[u8]>) -> interface::Text {
+        self.texts.push(text);
         List::new(&self.texts[self.texts.len() - 1])
     }
 
