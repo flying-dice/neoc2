@@ -66,6 +66,10 @@ pub struct Calls<'tcx> {
 struct NativeTraits {
     argument: DefId,
     value: DefId,
+    /// Rust's `Send`, which says whether a future can run on another thread.
+    send: DefId,
+    /// Whether it has `block_on`, which it only does with its feature `async`.
+    has_block_on: bool,
 }
 
 /// Functions of Rust itself that abort the program: a type by whose name rustc knows the crate, and the path in that crate.
@@ -136,6 +140,13 @@ impl<'tcx> Calls<'tcx> {
             Ok::<_, String>(NativeTraits {
                 argument: find_in(krate, "Argument")?,
                 value: find_in(krate, "Value")?,
+                send: tcx
+                    .get_diagnostic_item(sym::Send)
+                    .ok_or("this Rust has no trait `Send`")?,
+                has_block_on: tcx.module_children(krate.as_def_id()).iter().any(|child| {
+                    matches!(child.res, Res::Def(DefKind::Fn, _))
+                        && child.ident.as_str() == "block_on"
+                }),
             })
         });
         let find_struct = |name: &str| {
@@ -549,21 +560,48 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let [(value, error), (written_value, written_error)] =
             outputs.map(|output| self.calls.value_and_error(output));
         let parameters = self.parameters(signature, written, arguments)?;
+        let takes_object = parameters.iter().any(|(_, passed)| {
+            matches!(
+                passed,
+                Passed::Borrowed { .. } | Passed::Copied(_) | Passed::Taken(_)
+            )
+        });
+        if is_async && takes_object {
+            // rustc refuses the binding too, but does not say why.
+            let reason =
+                "it is async, and takes an object, which other tasks could use while it waits";
+            return refused(reason.to_owned());
+        }
         if value.is_ty_var() || error.is_some_and(|error| error.has_non_region_infer()) {
             self.check_inferred(arguments)?;
         }
         let (result, result_in_source) = self.result(value, written_value)?;
         let room = self.room(signature.inputs(), &parameters, value);
         let native = self.calls.native.as_ref().map(|traits| {
-            if is_async {
-                let reason = "a native module cannot run an `async` function";
-                return Err(NotNative::new(reason));
+            // First, as nothing else would help. A future that is not `Send` can use what belongs to the thread that has made it,
+            // and `neoc` runs it on another one. It is what an `async fn` returns, before anything waits for it.
+            if is_async && !self.implements(traits.send, signature.output()) {
+                let reason = "the future of an `async` function is not `Send`, so it stays on its thread, and a native module runs \
+                              it on another";
+                return Err(NotNative::for_async(reason));
+            }
+            // Before the other reasons, which would not help: without `async`, it could give the object. One that takes an object
+            // has been refused above, for the bindings too.
+            if is_async && result_in_source.has_object() {
+                let reason = "a native module cannot give an object from an `async` function: objects stay on the thread of the script, \
+                              and the function runs on another";
+                return Err(NotNative::for_async(reason));
             }
             self.native_arguments(traits, signature, written, &parameters)?;
             self.native_result(traits, value, written_value, &result_in_source)?;
             if room.is_some() {
                 let reason = "a native module cannot ask for the memory that the call needs";
                 return Err(NotNative::new(reason));
+            }
+            // Last, so that the feature is only named for what it would add.
+            if is_async && !traits.has_block_on {
+                let reason = "a native module only runs an `async` function with the feature `async` of `neoc-module`";
+                return Err(NotNative::for_async(reason));
             }
             Ok(())
         });

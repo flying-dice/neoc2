@@ -642,11 +642,14 @@ Feature: Install packages
       Given `example/orchard` has released `v1.0.0` with the native module that `module-bindgen` has made of a crate
       And a file `main.luau` containing:
         """
-        print(require("@orchard").greeting("Ann"))
+        local orchard = require("@orchard")
+        print(orchard.greeting("Ann"))
+        -- `async` in the crate, so the library waits for it.
+        print(orchard.ripening.wait(1))
         """
       When I run `neoc install example/orchard`
       And I run `neoc --allow orchard main.luau`
-      Then stdout is "Hello, Ann!"
+      Then stdout is "Hello, Ann!\nripe"
 
     @unix
     Scenario: A function of such a module that my system does not have says where it is

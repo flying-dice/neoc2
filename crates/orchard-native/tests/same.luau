@@ -95,6 +95,21 @@ local calls = {
     function(m) return m.next_u64(-1) end,
     function(m) return m.next_i64(true) end,
     function(m) return m.head("pears", nil) end,
+    -- What is async.
+    function(m) return m.ripen(3) end,
+    function(m) return m.soaked("pear", "\xff\0") end,
+    function(m) return m.pitted("plum stone") end,
+    function(m) return m.pitted("é \0") end,
+    function(m) return m.blossom("fig") end,
+    function(m) return m.blossom("") end,
+    function(m) return m.count_later("12") end,
+    function(m) return m.count_later("twelve") end,
+    function(m) return m.weigh_later(1.5) end,
+    function(m) return m.weigh_later(0) end,
+    function(m) return m.compost("core") end,
+    function(m) return m.spoil("plum") end,
+    function(m) return m.soaked("pear") end,
+    function(m) return m.pitted("\xff") end,
     -- Windows has another signature, so one of these is wrong on each system.
     function(m) return m.store(1) end,
     function(m) return m.store("top") end,
@@ -524,7 +539,12 @@ assert(not pcall(function()
 end))
 
 -- What a native module cannot carry is not there, and the bindings have it.
-for _, name in { "halves", "seconds", "ripen", "worm", "Stock" } do
+for _, name in { "halves", "seconds", "gather", "pruned", "worm", "Stock" } do
     assert(bound[name] ~= nil, name)
     assert(native[name] == nil, name)
 end
+
+-- What stays on the thread of the script only the bindings have, and there it sees what that thread has done.
+bound.prune(3)
+native.prune(3)
+assert(bound.pruned() == 3)

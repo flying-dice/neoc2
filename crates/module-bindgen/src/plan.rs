@@ -55,6 +55,8 @@ pub(crate) struct NotNative {
     pub reason: String,
     /// Whether it is because of what the signature does with an object.
     pub for_object: bool,
+    /// Whether it is because the function is async.
+    pub for_async: bool,
 }
 
 impl NotNative {
@@ -62,12 +64,20 @@ impl NotNative {
         Self {
             reason: reason.into(),
             for_object: false,
+            for_async: false,
         }
     }
 
     pub fn for_object(reason: impl Into<String>) -> Self {
         Self {
             for_object: true,
+            ..Self::new(reason)
+        }
+    }
+
+    pub fn for_async(reason: impl Into<String>) -> Self {
+        Self {
+            for_async: true,
             ..Self::new(reason)
         }
     }

@@ -2068,6 +2068,9 @@ dependencies = [
 [[package]]
 name = "orchard"
 version = "0.0.1"
+dependencies = [
+ "tokio",
+]
 
 [[package]]
 name = "orchard-native"

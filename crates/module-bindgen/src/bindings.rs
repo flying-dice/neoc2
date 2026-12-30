@@ -121,8 +121,9 @@ impl Plan {
             let signatures = signatures.iter();
             let signatures = signatures.map(|(systems, bindings)| (systems.clone(), &bindings[..]));
             let refusals = with_reasons.members[name].refusals(held_on);
-            let call = format!(".add({name:?}, ");
-            calls_of_name(&call, signatures, refusals, &stub)
+            // Never async: that cannot have the object.
+            let call = |_| format!(".add({name:?}, ");
+            calls_of_name(call, signatures, refusals, &stub)
         });
         let mut calls: Vec<_> = calls.collect();
         // Where a system has another loop, or none, the source has only what that system has, as the bindings do.
@@ -211,8 +212,8 @@ fn native_calls(indentation: &str, entry: &Entry<'_>, on: &Systems) -> Vec<(Syst
         }
         let signatures = member.functions.iter();
         let signatures = signatures.map(|(systems, bindings)| (here(systems), *bindings));
-        let call = format!(".function({name:?}, ");
-        calls.extend(calls_of_name(&call, signatures, member.refusals(on), "||"));
+        let call = |is_async| format!(".{}({name:?}, ", adding_method(is_async));
+        calls.extend(calls_of_name(call, signatures, member.refusals(on), "||"));
     }
     for (name, table) in entry.offered().filter(|(_, entry)| entry.is_table()) {
         let systems = if functions_on(table).is_empty() {
@@ -231,29 +232,40 @@ fn native_calls(indentation: &str, entry: &Entry<'_>, on: &Systems) -> Vec<(Syst
     calls
 }
 
-/// The calls that add one name. `call` is the start of each, and `stub` the parameters of the closure that stands in on the
-/// systems of the `refusals`.
+/// What of `neoc_module::Module` adds a function of a table. One that is async on a system waits there for its future, and stops
+/// once nobody waits for it.
+pub(crate) fn adding_method(is_async: bool) -> &'static str {
+    if is_async {
+        "function_that_can_ask"
+    } else {
+        "function"
+    }
+}
+
+/// The calls that add one name. `call` gives the start of each, by whether its source is async, and `stub` is the parameters of the
+/// closure that stands in on the systems of the `refusals`.
 fn calls_of_name<'a>(
-    call: &str,
+    call: impl Fn(bool) -> String,
     signatures: impl Iterator<Item = (Systems, &'a [Binding])>,
     refusals: BTreeMap<String, Systems>,
     stub: &str,
 ) -> Vec<(Systems, String)> {
     // Systems can have the same source for bindings that the plan tells apart.
-    let mut sources: BTreeMap<String, Systems> = BTreeMap::new();
+    let mut sources: BTreeMap<(String, bool), Systems> = BTreeMap::new();
     for (systems, bindings) in signatures {
         if !systems.is_empty() {
-            let source = nest_native(bindings);
+            let is_async = bindings.iter().any(|binding| binding.is_async);
+            let source = (nest_native(bindings), is_async);
             sources.entry(source).or_default().extend(systems);
         }
     }
     for (reason, systems) in refusals {
         let source = format!("{stub} ::neoc_module::Refusal({reason:?})");
-        sources.entry(source).or_default().extend(systems);
+        sources.entry((source, false)).or_default().extend(systems);
     }
     sources
         .into_iter()
-        .map(|(source, systems)| (systems, format!("{call}{source})")))
+        .map(|((source, is_async), systems)| (systems, format!("{}{source})", call(is_async))))
         .collect()
 }
 

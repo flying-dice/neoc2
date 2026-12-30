@@ -35,6 +35,7 @@ use crate::{
     error::Error,
     handles::next_number,
     order::{Kind, let_others_first},
+    thread_bound::OnItsThread,
 };
 
 /// So many wait for the script. Then those who send more wait too.
@@ -218,6 +219,7 @@ pub fn close(server: usize) -> bool {
 /// - `close`: a WebSocket is closed, with the code and the reason.
 /// - `end`: the server is closed.
 pub async fn next_event(server: usize) -> Result<((String, usize), (Vec<u8>, u16)), Error> {
+    let _on_its_thread = OnItsThread::new();
     let take = |servers: &mut BTreeMap<_, Server>| servers.get_mut(&server)?.events.take();
     let events = SERVERS.with_borrow_mut(take);
     let mut events = events.ok_or(Error::Closed)?;

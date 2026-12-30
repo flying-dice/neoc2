@@ -10,6 +10,9 @@ Feature: Make a native module from a crate
   module carries less than bindings do, and the report says for each item why it is not there. Nothing gets the type
   `any` in its place.
 
+  For an `async fn`, the library waits for the future on a thread of `neoc`, so the coroutine that calls it waits and the others go
+  on. That needs the feature `async` of `neoc-module`. Objects stay on the thread of the script, so such a function cannot give one.
+
   Scripts hold values of the crate's types as objects, as with bindings, if the crate has a public name for the type and each of its
   type parameters has a default. Their methods are the functions in the table of the type that take such a value first. A function
   can return an `Option` of one, and a script gets `nil` for a `None`. Where scripts can loop over such a value with bindings,
@@ -52,7 +55,7 @@ Feature: Make a native module from a crate
     And `out/native.rs` has the line "::neoc_module::export!(|| ::neoc_module::Module::new()"
 
   Scenario: The report says why a native module does not have an item
-    Given a package that uses `shop`, `luau-vm` and `neoc-module`
+    Given a package that uses `shop`, `luau-vm` and `neoc-module` with its feature `async`
     And the package has a folder `out`
     When I run `module-bindgen --native out shop` in this folder
     Then `out/native.md` has the line "- function `shop::label`: offered as `(&str) -> &str`"
@@ -61,7 +64,61 @@ Feature: Make a native module from a crate
     And `out/native.md` has the line "- method `shop::Basket::count`: offered as `(&Basket) -> usize`"
     And `out/native.md` has the line "- function `shop::halves`: not available: a native module cannot return `(&str, &str)`"
     And `out/native.md` has the line "- function `shop::seconds`: not available: a native module cannot return `Option<u64>`"
-    And `out/native.md` has the line "- function `shop::ripen`: not available: a native module cannot run an `async` function"
+    And `out/native.md` has the line "- function `shop::ripen`: offered as `(u32) -> u32`"
+
+  Scenario: A native module waits for an `async` function
+    Given a package that uses `shop`, `luau-vm` and `neoc-module` with its feature `async`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.rs` has the line "    .function_that_can_ask("ripen", |waiting: &::neoc_module::Waiting, a0: u32| -> u32 { ::neoc_module::block_on(waiting, ::shop::ripen(a0)) })"
+    And the package builds with `out/native.rs` as its library
+
+  Scenario: An `async` function needs the feature `async` of `neoc-module`
+    Given a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has the line "- function `shop::ripen`: not available: a native module only runs an `async` function with the feature `async` of `neoc-module`"
+    And `out/native.md` has the line "| not in it, for `async` | 1 |"
+
+  Scenario: An `async` function cannot give or take an object
+    Given a Rust crate `shop` containing:
+      """
+      pub struct Basket;
+      impl Basket { pub fn count(&self) -> usize { 0 } }
+      pub async fn restock() -> Basket { Basket }
+      pub async fn inspect(basket: &Basket) -> usize { basket.count() }
+      """
+    And a package that uses `shop`, `luau-vm` and `neoc-module` with its feature `async`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has a line that begins with "- function `shop::restock`: not available: a native module cannot give an object from an `async` function: "
+    And `out/native.md` has the line "- function `shop::inspect`: not available: it is async, and takes an object, which other tasks could use while it waits"
+    And `out/native.md` has the line "| not in it, for `async` | 1 |"
+
+  Scenario: An `async` function whose future stays on its thread is left out
+    A native module runs a future on another thread than the script's. A function that uses state of its thread says so with a value
+    that is not `Send`, which it holds across an `await`. The bindgen reads this from the compiled crate.
+
+    Given a Rust crate `shop` containing:
+      """
+      use std::{cell::Cell, marker::PhantomData};
+      thread_local! { static SOLD: Cell<u32> = const { Cell::new(0) }; }
+      pub fn sell() { SOLD.set(SOLD.get() + 1); }
+      struct OnItsThread(PhantomData<*const ()>);
+      impl Drop for OnItsThread { fn drop(&mut self) {} }
+      pub async fn sold() -> u32 {
+          let _on_its_thread = OnItsThread(PhantomData);
+          std::future::ready(()).await;
+          SOLD.get()
+      }
+      pub async fn price() -> u32 { std::future::ready(2).await }
+      """
+    And a package that uses `shop`, `luau-vm` and `neoc-module` with its feature `async`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has a line that begins with "- function `shop::sold`: not available: the future of an `async` function is not `Send`, "
+    And `out/native.md` has the line "- function `shop::price`: offered as `() -> u32`"
+    And `out/native.md` has the line "| not in it, for `async` | 1 |"
 
   Scenario: What a script chooses, can leave out or passes as a list is in a native module
     Given a package that uses `shop`, `luau-vm` and `neoc-module`
