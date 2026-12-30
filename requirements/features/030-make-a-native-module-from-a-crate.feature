@@ -10,11 +10,12 @@ Feature: Make a native module from a crate
   module carries less than bindings do, and the report says for each item why it is not there. Nothing gets the type
   `any` in its place.
 
-  Several results are a pair of single values, which can be missing together. A 64-bit integer can be missing as an argument,
-  as a result, or in a pair. A pair with an object in it, or with a pair in it, is not in a native module.
+  Several results are the values of a pair, and of pairs in it, up to 8, which can be missing together. A 64-bit integer can be
+  missing as an argument, as a result, or in a pair. A pair with an object in it is not in a native module, nor is one that ends
+  with an `Option` of a pair.
 
   A native module cannot combine every signature of a function with several results, or a 64-bit integer that can be missing, with
-  the others of that name. It then has the signatures without these, and the report names the rest. It cannot combine several
+  the others of that name. It then leaves out those with a pair in a pair, and if that is not enough, all of these. The report names them. It cannot combine several
   signatures if one has an object. It then leaves out those with such results, and if that is not enough, those that give an
   object that can be missing. It keeps what is left if that is one signature, or several without objects. Otherwise it has none.
 

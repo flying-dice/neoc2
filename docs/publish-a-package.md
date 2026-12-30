@@ -406,9 +406,9 @@ The command builds no library. What is still yours to do:
   [above](#write-a-native-module).
 - Run the command again with the same `--target`s after an update of the crate.
 
-A generated module has functions with up to two results, also ones that are missing together, and with 64-bit integers that can be missing. A pair with
-an object or another pair in it is not there, nor is a loop with a pair for each entry, and `native.md` says at its end what else is not. A module with several results or an optional
-64-bit integer needs a `neoc` that knows them: an older one refuses the whole module with "needs a newer version of neoc".
+A generated module has functions with up to 8 results, also ones that are missing together, and with 64-bit integers that can be missing. Each value of a pair in another pair is a result of its own.
+A pair with an object in it is not there, nor is one that ends with an `Option` of a pair, such as `(u32, Option<(u32, u32)>)`, nor a loop with a pair for each entry, and `native.md` says at its end what else is not. A module with several results or an optional
+64-bit integer needs a `neoc` that knows them, and 4 results or more need a newer one than 2 or 3: an older one refuses the whole module with "needs a newer version of neoc".
 
 A generated module converts no number to a text, and no text to a number, where Rust's caller could pass either. So `max(10, 9)` of std is an
 error and not `"9"`. A function that takes only a text in Rust takes a number too, as Luau's own functions do. For this it uses
