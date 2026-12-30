@@ -226,6 +226,12 @@ The library of a native module has an allocator of its own. `native.rs` installs
 [says how much it holds](../decisions/2026-12-30-count-what-native-libraries-hold.md), so `neoc` collects its values in time too. A program has one global allocator, so
 if the crate or one that it uses installs one itself, `native.rs` leaves this out, and `native.md` says so. To count all the same, that crate wraps its own in `neoc_module::Counting`.
 
+The tool sees the crates as a debug build has them. If a crate has its allocator, or other items, only in release builds, use `--release`:
+
+    module-bindgen --native generated --release shop
+
+Without it, the release build of such a library can fail, because rustc finds two global allocators.
+
 - What the type has inside are its methods: `basket:count()` is `shop.Basket.count(basket)`. The bindings of a crate bring them for its own
   types and for those that it passes on with `pub use`. If `shop` has functions with `Duration` but does not pass it on, a `Duration` from it has
   no methods until a script has `require("@rust/std")`.

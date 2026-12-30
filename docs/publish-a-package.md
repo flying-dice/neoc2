@@ -347,6 +347,10 @@ in the module, and the report says so.
 It writes `native.rs`, `native.luau`, which is then where a release needs it, and the report `native.md`. Commit the three. After an update of the
 crate, run it again. The diff then shows each function that has come, changed or been lost, and `native.md` says why one is not there.
 
+The command sees the crate as a debug build has it. If a crate has its [global allocator](#say-how-much-memory-the-library-holds), or other items,
+only in release builds, use `--release`: `module-bindgen --native . --release shop`. The sign is that `cargo build --release` fails, and rustc says
+that there are two global allocators.
+
 Scripts hold values of the crate's types as [objects](#objects), if the crate has a public name for the type and each of its type
 parameters has a default. Their methods are the functions in the table of the type that take such a value first, so `shop.Basket.count(basket)` and
 `basket:count()` are the same. A function can return an `Option` of one, which `native.luau` types as `Basket?`.

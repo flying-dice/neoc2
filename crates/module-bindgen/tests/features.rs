@@ -284,8 +284,8 @@ fn a_file_has_a_line_that_begins_with(world: &mut World, file: String, start: St
     assert!(text.lines().any(|line| line.starts_with(&start)), "{text}");
 }
 
-#[then(regex = "^the package builds with `(.+)` as its library$")]
-fn the_package_builds(world: &mut World, source: String) {
+#[then(regex = "^the package builds with `([^`]+)` as its library( for a release)?$")]
+fn the_package_builds(world: &mut World, source: String, release: String) {
     let library = format!("[lib]\ncrate-type = ['cdylib']\npath = '{source}'\n");
     world.append("package/Cargo.toml", &library);
     let mut cargo = Command::new(env::var_os("CARGO").unwrap());
@@ -297,6 +297,7 @@ fn the_package_builds(world: &mut World, source: String) {
         "--target-dir",
         TARGET,
     ]);
+    cargo.args((!release.is_empty()).then_some("--release"));
     let output = cargo.current_dir(world.dir.path().join("package")).output();
     let output = output.unwrap();
     assert!(output.status.success(), "{output:?}");
@@ -308,7 +309,7 @@ fn run_with_native_module(world: &mut World, step: &Step, source: String) {
     let neoc_disk = format!("{REPOSITORY}/crates/neoc-disk");
     let dependency = format!("neoc-disk = {{ path = {neoc_disk:?} }}\n");
     world.append("package/Cargo.toml", &dependency);
-    the_package_builds(world, source);
+    the_package_builds(world, source, String::new());
 
     let script = step.docstring().expect("the step has no text");
     world.write("package/main.luau", script.trim_start());
@@ -781,7 +782,9 @@ fn remove_results_of_earlier_runs() {
     for name in packages {
         world.write_package(name, &manifest(name));
     }
-    for system in [&[][..], &["--target", env!("SYSTEM")]] {
+    let for_system = ["--target", env!("SYSTEM")];
+    let for_release = ["--release", "--target", env!("SYSTEM")];
+    for system in [&[][..], &for_system, &for_release] {
         let mut cargo = Command::new(env::var_os("CARGO").unwrap());
         cargo.args(["clean", "--quiet", "--offline", "--target-dir", TARGET]);
         cargo.args(packages.map(|name| format!("--package={name}")));

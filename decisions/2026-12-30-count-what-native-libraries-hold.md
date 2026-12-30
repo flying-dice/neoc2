@@ -31,6 +31,7 @@ linked and installed, makes 300 objects of 1 MB and forgets them: linked, at mos
   objects too, so an installed object that is gone delays no collection of theirs. Other calls pay nothing.
 - **`neoc-module` has the allocator that keeps the number,** the same one that `neoc` uses. `export!` makes the symbol, and the author installs the allocator, because a
   program can have only one. Generated libraries install it, unless the crate or one that it uses has a global allocator already. Such a crate can wrap its own in `neoc_module::Counting`.
+  `module-bindgen` looks for that allocator in a debug build. If a crate has it only in release builds, the author uses `--release`.
 - **An author can add bytes that the allocator does not see,** such as those of C code or a memory map. [Four of the six consultants](../.journal/2026-12-30-consult-memory-of-native-libraries.md) named that gap first.
 - **It says when to collect, and is no limit.** No script is stopped for it. The limit for the memory of a script does not count it, as it does not count what linked objects hold.
 
