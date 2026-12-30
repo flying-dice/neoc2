@@ -84,7 +84,8 @@ fn run_command_line() -> Outcome<ExitCode> {
     // A script with this name runs as `./install`.
     let mut arguments = env::args_os().skip(1);
     if arguments.next().is_some_and(|first| first == INSTALL) {
-        match installer::run(arguments, installer::NEOC_ALIASES)? {}
+        let capabilities = NativeOffer::names(NativeOffer::ALL).join(",");
+        match installer::run(arguments, installer::NEOC_ALIASES, &capabilities)? {}
     }
     let with_usage = |problem: &str| format!("{problem}\n{USAGE}");
     let arguments = Arguments::get().map_err(with_usage)?;

@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeSet,
     io,
     path::{Path, PathBuf},
 };
@@ -102,6 +103,10 @@ impl Files for FilesAndLibrary {
             return Ok(None);
         }
         self.disk.native_library(file)
+    }
+
+    fn native_needs(&self, library: &Path) -> Result<BTreeSet<String>, String> {
+        self.disk.native_needs(library)
     }
 
     fn load_native(&self, library: &Path) -> Result<NativeModule, String> {

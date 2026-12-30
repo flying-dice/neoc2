@@ -1,0 +1,163 @@
+//! The names of what a library needs of the [interface](crate::interface), which a package lists as `needs` in the `native` of its
+//! `loom.config.luau`, for programs that install and load it. What the first interface had needs no name. A later addition that makes an older
+//! `neoc` refuse a library gets one here, and a name never changes its meaning: a new kind of object is not part of [`OBJECTS`]. A function of
+//! `neoc` has the name that it has in scripts.
+
+use std::collections::BTreeSet;
+
+use crate::{
+    NeocFunction,
+    interface::{flag, kind},
+};
+
+/// Types of objects, and the kinds that pass them.
+pub const OBJECTS: &str = "objects";
+/// [`kind::OPTIONAL_OBJECT`]
+pub const OPTIONAL_OBJECTS: &str = "optional_objects";
+/// [`flag::STARTS_LOOP`] and [`flag::NEXT`]
+pub const LOOPS: &str = "loops";
+/// [`kind::OPTIONAL_U64`] and [`kind::OPTIONAL_I64`]
+pub const OPTIONAL_INTEGERS: &str = "optional_integers";
+/// [`kind::several`]
+pub const SEVERAL_RESULTS: &str = "several_results";
+/// [`flag::CAN_ASK`]
+pub const CAN_ASK: &str = "can_ask";
+
+/// The names of what is in the interface. Those of the functions of `neoc` are apart from them.
+pub const INTERFACE: [&str; 6] = [
+    OBJECTS,
+    OPTIONAL_OBJECTS,
+    LOOPS,
+    OPTIONAL_INTEGERS,
+    SEVERAL_RESULTS,
+    CAN_ASK,
+];
+
+/// The flags with names. [`flag::FROM_NEOC`] needs the name of its function, and [`flag::ON_THREAD`] none.
+const FLAGS: [(u32, &str); 3] = [
+    (flag::STARTS_LOOP, LOOPS),
+    (flag::NEXT, LOOPS),
+    (flag::CAN_ASK, CAN_ASK),
+];
+
+/// All names that this version of the crate knows.
+pub fn all() -> Vec<&'static str> {
+    let functions = NeocFunction::ALL.iter().map(|function| function.name());
+    INTERFACE.into_iter().chain(functions).collect()
+}
+
+/// What a value of this kind needs. `None` for a kind that this version does not know.
+pub fn of_kind(kind: u32) -> Option<Vec<&'static str>> {
+    if kind::is_several(kind) {
+        return of_several(kind);
+    }
+    Some(match kind {
+        kind::NOTHING..=kind::MAP => Vec::new(),
+        kind::OBJECT | kind::OBJECT_TO_CHANGE | kind::OBJECT_TO_TAKE => vec![OBJECTS],
+        kind::OPTIONAL_U64 | kind::OPTIONAL_I64 => vec![OPTIONAL_INTEGERS],
+        kind::OPTIONAL_OBJECT => vec![OPTIONAL_OBJECTS],
+        _ => return None,
+    })
+}
+
+fn of_several(several: u32) -> Option<Vec<&'static str>> {
+    // The three lowest bytes have the items.
+    if several & !(0x00ff_ffff | kind::ALL_CAN_BE_MISSING) != 0 {
+        return None;
+    }
+    let mut needs = vec![SEVERAL_RESULTS];
+    for item in kind::items_of(several) {
+        needs.extend(of_kind(item)?);
+    }
+    Some(needs)
+}
+
+/// What a function with these flags needs. `None` if one of them is not known to this version.
+pub fn of_flags(flags: u32) -> Option<Vec<&'static str>> {
+    let unnamed = flag::ON_THREAD | flag::FROM_NEOC;
+    let known = FLAGS.iter().fold(unnamed, |known, (flag, _)| known | flag);
+    let named = FLAGS.iter().filter(|(flag, _)| flags & flag != 0);
+    (flags & !known == 0).then(|| named.map(|(_, name)| *name).collect())
+}
+
+/// Why a host that has `offered` cannot have a library that needs `needs`. `None` if it can. A host can leave out functions of `neoc`, but
+/// nothing of the interface: without that, it is too old.
+pub fn refusal<'a>(needs: impl IntoIterator<Item = &'a str>, offered: &[&str]) -> Option<String> {
+    let missing = needs.into_iter().filter(|name| !offered.contains(name));
+    let missing: BTreeSet<_> = missing.collect();
+    let is_function = |name: &&str| NeocFunction::from_name(name).is_some();
+    let (left_out, too_new): (Vec<_>, Vec<_>) = missing.into_iter().partition(is_function);
+    let reasons = [
+        ("it needs a newer version of neoc, for", too_new),
+        ("it needs what is not offered by this program:", left_out),
+    ];
+    let reasons = reasons.into_iter().filter(|(_, names)| !names.is_empty());
+    let reasons: Vec<_> = reasons
+        .map(|(reason, names)| format!("{reason} {}", listed(&names)))
+        .collect();
+    (!reasons.is_empty()).then(|| reasons.join("; "))
+}
+
+/// The names come from a file of a package, so they can have anything in them.
+fn listed(names: &[&str]) -> String {
+    let names = names.iter();
+    let names: Vec<_> = names
+        .map(|name| format!("`{}`", name.escape_debug()))
+        .collect();
+    names.join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The highest kind and all flags. A new one goes in here, and needs a name unless this list has it.
+    #[test]
+    fn each_kind_and_flag_is_of_the_first_interface_or_has_a_name() {
+        for value in 0..=kind::OPTIONAL_OBJECT {
+            let needs = of_kind(value).unwrap();
+            assert_eq!(needs.is_empty(), value <= kind::MAP, "{value}");
+        }
+        assert_eq!(of_kind(kind::OPTIONAL_OBJECT + 1), None);
+        let flags = [
+            flag::ON_THREAD,
+            flag::FROM_NEOC,
+            flag::STARTS_LOOP,
+            flag::NEXT,
+            flag::CAN_ASK,
+        ];
+        for value in flags {
+            let has_name = !of_flags(value).unwrap().is_empty();
+            assert_eq!(has_name, value > flag::FROM_NEOC, "{value}");
+        }
+        assert_eq!(of_flags(flag::CAN_ASK << 1), None);
+    }
+
+    #[test]
+    fn several_results_need_what_their_items_need() {
+        let several = kind::several(&[kind::TEXT, kind::OPTIONAL_U64], true);
+        assert_eq!(
+            of_kind(several),
+            Some(vec![SEVERAL_RESULTS, OPTIONAL_INTEGERS])
+        );
+        assert_eq!(of_kind(several | 1 << 25), None);
+        assert_eq!(of_kind(kind::several(&[kind::TEXT, 200], false)), None);
+    }
+
+    #[test]
+    fn no_function_of_neoc_has_the_name_of_something_else() {
+        let names = all();
+        let distinct: BTreeSet<_> = names.iter().collect();
+        assert_eq!(distinct.len(), names.len(), "{names:?}");
+    }
+
+    #[test]
+    fn a_refusal_tells_an_old_program_from_one_that_leaves_something_out() {
+        assert_eq!(refusal([OBJECTS, "spawn"], &all()), None);
+        assert_eq!(
+            refusal(["futures", "spawn", LOOPS, OBJECTS, "a\u{1b}"], &[LOOPS]).unwrap(),
+            "it needs a newer version of neoc, for `a\\u{1b}`, `futures`, `objects`; \
+             it needs what is not offered by this program: `spawn`"
+        );
+    }
+}

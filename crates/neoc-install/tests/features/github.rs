@@ -19,6 +19,8 @@ use tar::{Builder, Header};
 pub struct GitHub {
     pub url: String,
     pages: Arc<Mutex<HashMap<String, Page>>>,
+    /// The paths that were asked for.
+    requests: Arc<Mutex<Vec<String>>>,
     ends: Arc<AtomicBool>,
     server: Option<JoinHandle<()>>,
 }
@@ -49,6 +51,8 @@ impl GitHub {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let pages = Arc::new(Mutex::new(HashMap::new()));
         let served = Arc::clone(&pages);
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let asked = Arc::clone(&requests);
         let ends = Arc::new(AtomicBool::new(false));
         let ended = Arc::clone(&ends);
         let server = thread::spawn(move || {
@@ -56,15 +60,26 @@ impl GitHub {
                 if ended.load(Ordering::Relaxed) {
                     break;
                 }
-                answer(&connection.unwrap(), &served.lock().unwrap());
+                answer(&connection.unwrap(), &served.lock().unwrap(), &asked);
             }
         });
         Self {
             url,
             pages,
+            requests,
             ends,
             server: Some(server),
         }
+    }
+
+    pub fn forget_requests(&self) {
+        self.requests.lock().unwrap().clear();
+    }
+
+    /// Whether a path with this in it was asked for, since the last time that the requests were forgotten.
+    pub fn was_asked_for(&self, part: &str) -> bool {
+        let requests = self.requests.lock().unwrap();
+        requests.iter().any(|path| path.contains(part))
     }
 
     /// An archive or a file of a Git repository at any path.
@@ -114,12 +129,18 @@ impl GitHub {
     }
 }
 
-fn answer(mut connection: &TcpStream, pages: &HashMap<String, Page>) {
+fn answer(
+    mut connection: &TcpStream,
+    pages: &HashMap<String, Page>,
+    requests: &Mutex<Vec<String>>,
+) {
     let mut lines = BufReader::new(connection).lines().map_while(Result::ok);
     let request = lines.next().unwrap_or_default();
     lines.take_while(|line| !line.is_empty()).for_each(drop);
     let path = request.split(' ').nth(1).unwrap_or_default();
     let path = path.split('?').next().unwrap_or_default();
+    // Before the answer, so that whoever has that finds the request.
+    requests.lock().unwrap().push(path.to_owned());
     let (status, header, content) = match pages.get(path) {
         Some(Page::Content(content)) => ("200 OK", String::new(), content.as_slice()),
         Some(Page::Redirect(to)) => ("302 Found", format!("Location: {to}\r\n"), &b""[..]),

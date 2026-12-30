@@ -5,13 +5,9 @@ use jsonc_parser::{
     cst::{CstInputValue, CstObjectProp, CstRootNode},
 };
 
-use crate::{
-    Error,
-    luau_data::{self, Field, Table},
-    manifest,
-    names::ReservedAliases,
-    rust_types,
-};
+use neoc_packages::luau_data::{self, Field, Table};
+
+use crate::{Error, manifest, names::ReservedAliases, rust_types};
 
 /// Where Luau looks for aliases. It takes no folder that has both.
 #[derive(Clone, Copy, PartialEq)]

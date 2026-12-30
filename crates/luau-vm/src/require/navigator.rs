@@ -631,13 +631,18 @@ impl Navigator {
         library.map_err(|error| could_not_load(&self.name(file), &error))
     }
 
-    /// Only for a library that scripts are allowed to load. Fails if it wants a function of neoc that is not in `offers`.
+    /// Only for a library that scripts are allowed to load. Fails if its package needs what this program does not have, or if it
+    /// wants a function of neoc that is not in `offers`.
     pub(super) fn load_native(
         &self,
         library: &NativeLibrary,
         offers: &[NativeOffer],
     ) -> Result<NativeModule, String> {
-        let module = self.files.load_native(&library.path);
+        // Before the library is opened, which runs code of it.
+        let needs = self.files.native_needs(&library.path);
+        let module = needs
+            .and_then(|needs| NativeOffer::expect_met(offers, &needs))
+            .and_then(|()| self.files.load_native(&library.path));
         let module = module.and_then(|module| module.expect_offered(offers).map(|()| module));
         module.map_err(|error| {
             let name = match &self.found {

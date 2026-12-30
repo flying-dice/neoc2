@@ -1,6 +1,8 @@
 //! The functions of neoc that a host gives to native modules.
 
-use neoc_module::NeocFunction;
+use std::collections::BTreeSet;
+
+use neoc_module::{NeocFunction, needs};
 
 use crate::{child, luau, state::NativeFunction, tasks};
 
@@ -44,4 +46,17 @@ impl NativeOffer {
         Self::RESOLVE_MODULE,
         Self::TYPE_OF_MODULE,
     ];
+
+    /// The [names](neoc_module::needs) of what a VM with these offers has for native modules.
+    #[doc(hidden)]
+    pub fn names(offers: &[Self]) -> Vec<&'static str> {
+        let functions = offers.iter().map(|offer| offer.function.name());
+        needs::INTERFACE.into_iter().chain(functions).collect()
+    }
+
+    /// Fails if a library with these needs is not for a VM with these offers.
+    pub(crate) fn expect_met(offers: &[Self], needs: &BTreeSet<String>) -> Result<(), String> {
+        let needs = needs.iter().map(String::as_str);
+        needs::refusal(needs, &Self::names(offers)).map_or(Ok(()), Err)
+    }
 }

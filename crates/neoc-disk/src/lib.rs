@@ -4,6 +4,7 @@ mod native;
 mod start_directory;
 
 use std::{
+    collections::BTreeSet,
     env, io,
     path::{Component, Path, PathBuf, is_separator},
 };
@@ -144,6 +145,10 @@ impl Files for Disk {
             &self.start_directory,
             &self.native_origins,
         )
+    }
+
+    fn native_needs(&self, library: &Path) -> Result<BTreeSet<String>, String> {
+        native::needs_of(library, &self.start_directory)
     }
 
     fn load_native(&self, library: &Path) -> Result<NativeModule, String> {
