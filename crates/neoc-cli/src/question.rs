@@ -7,7 +7,7 @@ use std::{
     path::Path,
 };
 
-use luau_vm::{FLUSH_LIMIT, flush_native_libraries, flush_output, reserve_input};
+use luau_vm::{FLUSH_LIMIT, flush_native_libraries, flush_output, has_shared_input, reserve_input};
 
 use crate::{
     errors, stdio,
@@ -35,6 +35,10 @@ const RESET: &str = concat!(
     "\x1b[999;1H",                                             // Below all that is there.
     "\n\x1b[J",
 );
+
+/// Another program could read what is typed.
+const SHARED_INPUT: &str =
+    "neoc cannot ask, because a program that the script has started could read the answer";
 
 /// Asks for the answer, behind the question.
 const MARK: &str = "> ";
@@ -78,15 +82,17 @@ pub struct Question<'a> {
 impl Question<'_> {
     /// Asks at the terminal of stdin and stderr. It is a no if that fails.
     pub fn ask(&self) -> Answer {
-        // A script that reads already would get the answer.
+        // A script that reads already would get the answer. A package can also have said that another program may.
         let Some(_input) = reserve_input() else {
-            warn("neoc cannot ask while the script reads what is typed");
+            warn(if has_shared_input() {
+                SHARED_INPUT
+            } else {
+                "neoc cannot ask while the script reads what is typed"
+            });
             return Answer::No;
         };
         if lute::process::has_shared_input() {
-            warn(
-                "neoc cannot ask, because a program that the script has started could read the answer",
-            );
+            warn(SHARED_INPUT);
             return Answer::No;
         }
         // What comes later could change what the question seems to say.

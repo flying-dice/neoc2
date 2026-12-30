@@ -3,20 +3,23 @@
 //!
 //! Each program runs the script that its first argument names, or the installer beside it if that is `install`. As with `neoc`, the script
 //! gets that and all behind it as `...`, and native modules can get them too if the program offers that. `NEOC_ALLOW` has the native modules
-//! that it may load, with commas between them.
+//! that it may load, with commas between them. For any other one, only the program that asks does so: it writes `allow NAME? ` to stderr,
+//! and only the line `y` on stdin allows it.
 
 use std::{
     env,
     error::Error,
     ffi::{CString, OsString},
-    fs, iter, panic,
+    fs,
+    io::{self, Write},
+    iter, panic,
     path::Path,
     thread,
 };
 
 use luau_vm::{
     CountingAllocator, FLUSH_LIMIT, NativeOffer, Permissions, Vm, flush_native_libraries,
-    flush_output,
+    flush_output, reserve_input,
 };
 use neoc_disk::{Disk, NativeOrigins, StartDirectory};
 use neoc_packages::installer;
@@ -26,15 +29,35 @@ use neoc_packages::installer;
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 #[derive(Clone)]
-struct Allowed(String);
+struct Allowed {
+    names: String,
+    /// Whether somebody is asked about a module that is not named.
+    asks: bool,
+}
 
 impl Permissions for Allowed {
     fn is_allowed(&self, module: &str, _: Option<&str>) -> bool {
-        self.0.split(',').any(|allowed| allowed == module)
+        self.names.split(',').any(|allowed| allowed == module)
     }
 
     fn ask(&self, module: &str, _: Option<&str>, _: &str) -> Result<(), String> {
-        Err(format!("permission denied for {module}"))
+        let denied = || format!("permission denied for {module}");
+        if !self.asks {
+            return Err(denied());
+        }
+        // Kept until the answer is read, so that nothing else gets it.
+        let _input = reserve_input().ok_or_else(|| format!("cannot ask for {module}"))?;
+        let mut stderr = io::stderr();
+        let mut answer = String::new();
+        // One line only. What came with it stays in Rust's stdin, from which scripts read too.
+        let result = write!(stderr, "allow {module}? ")
+            .and_then(|()| stderr.flush())
+            .and_then(|()| io::stdin().read_line(&mut answer));
+        if result.is_ok() && answer == "y\n" {
+            Ok(())
+        } else {
+            Err(denied())
+        }
     }
 }
 
@@ -64,6 +87,15 @@ type Outcome = Result<(), Box<dyn Error + Send + Sync>>;
 
 /// Runs the script, whose native modules get these functions of neoc, or installs packages for a host that has these.
 pub fn run(offers: &'static [NativeOffer]) -> Result<(), Box<dyn Error>> {
+    run_host(offers, false)
+}
+
+/// As [`run`], but asks about a module that it may not load.
+pub fn run_asking(offers: &'static [NativeOffer]) -> Result<(), Box<dyn Error>> {
+    run_host(offers, true)
+}
+
+fn run_host(offers: &'static [NativeOffer], asks: bool) -> Result<(), Box<dyn Error>> {
     let mut arguments = env::args_os().skip(1);
     let file = arguments.next().ok_or("which script?")?;
     if file == "install" {
@@ -73,7 +105,10 @@ pub fn run(offers: &'static [NativeOffer]) -> Result<(), Box<dyn Error>> {
     let setup = Setup {
         start_directory: StartDirectory::of_process(),
         native_origins: NativeOrigins::default(),
-        allowed: Allowed(env::var("NEOC_ALLOW").unwrap_or_default()),
+        allowed: Allowed {
+            names: env::var("NEOC_ALLOW").unwrap_or_default(),
+            asks,
+        },
         offers,
     };
     // The first thread can have less stack than a VM needs.

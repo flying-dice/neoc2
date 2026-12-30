@@ -16,6 +16,13 @@ local function queue(line: string)
 	native.queue(line)
 end
 
+-- The program gets the stdin of this one. So first say so, and the answer to a question of neoc cannot go to it.
+local function start(command: string)
+	neoc.share_input()
+	neoc.flush_output()
+	native.start(command)
+end
+
 return table.freeze({
 	say = say,
 	queue = queue,
@@ -24,4 +31,6 @@ return table.freeze({
 	flush_output = neoc.flush_output,
 	exit = neoc.exit,
 	read_input = neoc.read_input,
+	share_input = neoc.share_input,
+	start = start,
 })

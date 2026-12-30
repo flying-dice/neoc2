@@ -58,6 +58,7 @@ const OFFERS: &[NativeOffer] = &[
     // neoc has files to close and errors to tell first.
     NativeOffer::exit(program::exit),
     NativeOffer::READ_INPUT,
+    NativeOffer::SHARE_INPUT,
 ];
 
 const USAGE: &str = "\

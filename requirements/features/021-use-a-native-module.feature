@@ -1597,14 +1597,16 @@ Feature: Use a native module
 
   Rule: A package shares the program with the script
 
-    A package can name three more functions of `neoc`: to write out what has been printed, to end the program, and to read what comes in. So what
-    it writes comes in order, it ends the script without losing output, and it reads without taking the answer to a question of `neoc`. While it
-    reads, `neoc` does not ask, and refuses as it does while the script reads. A library with output of its own on the way can say how to write it
-    out, which `neoc` asks of it before the end and before a question, and waits for 2 seconds at most.
+    A package can name four more functions of `neoc`: to write out what has been printed, to end the program, to read what comes in, and to say
+    that another program is about to get the input. So what it writes comes in order, it ends the script without losing output, and it reads
+    without taking the answer to a question of `neoc`. While it reads, `neoc` does not ask, and refuses as it does while the script reads.
+    Once it has said that another program gets the input, `neoc` asks nothing for the rest of the run, so that program gets no answer. A library
+    with output of its own on the way can say how to write it out, which `neoc` asks of it before the end and before a question, and waits for
+    2 seconds at most.
     What a library keeps open for a VM is closed before `neoc` waits for anything: its objects are freed when the script ends, and on `exit` it can
     say how to let go of the rest.
 
-    Limit: a library that reads stdin by itself, or a program that a library starts with the same stdin, is not seen.
+    Limit: a library that reads stdin by itself, or that starts a program with the same stdin without saying so, is not seen.
 
     Background:
       Given the folder `ledger` has the example `ledger` as a package, with this in it:
@@ -1612,15 +1614,17 @@ Feature: Use a native module
         -- init.luau, which builds on what follows
         function say(line)                  // `neoc.flush_output()`, and then `native.say(line)`
         function queue(line)                // the same with `native.queue(line)`
+        function start(command)             // `neoc.share_input()`, `neoc.flush_output()`, and then `native.start(command)`
         hold, hang                          // those of `native`, as they are
-        flush_output, exit, read_input      // those of `native.neoc`, as they are
+        flush_output, exit, read_input, share_input // those of `native.neoc`, as they are
 
         -- native, the library, with a flush hook
-        mod neoc { flush_output, exit, read_input }    // of neoc
+        mod neoc { flush_output, exit, read_input, share_input }    // of neoc
         fn say(line: &str)                             // writes to stdout at once
         fn queue(line: &str)                           // a thread of the library writes it
         fn hold(milliseconds: u32)                     // that thread writes nothing for so long
         fn hang()                                      // from now on, the flush hook never returns
+        fn start(command: &str)                        // runs it in the shell, with the same stdin
         """
       And the folder `journal` has the example `ledger` as a package, with this in it:
         """
@@ -1771,6 +1775,36 @@ Feature: Use a native module
         apples
         pears
         no more
+        """
+
+    Scenario: A package that says that another program gets the input can still read it
+      Given a file `main.luau` containing:
+        """
+        local ledger = require("./ledger")
+        ledger.share_input()
+        local part = assert(ledger.read_input())
+        print((part:gsub("\n$", "")))
+        """
+      When I run `neoc --allow ledger main.luau` with this input:
+        """
+        apples
+        """
+      Then stdout is "apples"
+
+    Scenario: A program that a package starts gets the input of the script
+      Given a file `main.luau` containing:
+        """
+        local ledger = require("./ledger")
+        print("apples")
+        ledger.start("echo pears")
+        print("plums")
+        """
+      When I run `neoc --allow ledger main.luau`
+      Then stdout is:
+        """
+        apples
+        pears
+        plums
         """
 
   Rule: A script loads only the native modules that I allow

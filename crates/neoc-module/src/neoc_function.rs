@@ -83,4 +83,8 @@ neoc_functions! {
     /// a file what is there. `nil` at the end of the input. An error of the system is raised with its message. If the coroutine is closed
     /// meanwhile, what comes next is lost.
     ReadInput = "read_input",
+    /// `neoc`'s own. Says that another program is about to get the stdin of this one. A package calls it before it starts such a program.
+    /// It waits for a question that the host is asking, and reads nothing. From its return on, the host asks nothing for the rest of the
+    /// process, in any VM. Nothing takes that back, also if the program does not start or has ended. Reads go on as before.
+    ShareInput = "share_input",
 }

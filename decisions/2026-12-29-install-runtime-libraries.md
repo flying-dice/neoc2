@@ -41,8 +41,9 @@ The script author chooses `require("std")`, existing `@lute/*` imports, both, or
 4. Have VM-owned objects close files before the host waits for other VMs. On explicit exit use the
    [release hook](2026-12-30-release-what-a-vm-holds-before-exit.md) on the calling VM's thread.
    It must tolerate repeated calls and return without waiting. Keep output hooks separate, as they
-   also run before prompts. Replace the CLI's check of
-   `lute::process::has_shared_input` with host coordination (#68). Point the checker, editor examples and
+   also run before prompts. In the process adapter, call [`share_input()`](2026-12-30-let-packages-give-their-input-away.md)
+   before starting a child that inherits stdin. This permanently disables permission prompts for the run.
+   Remove the CLI's direct Lute check when unlinking it. Point the checker, editor examples and
    project templates at installed aliases and declarations. Keep Lute's internal `@std` package-local.
    Reserve public `std` for Rust. Document the migration of legacy `@std/json` and `@std/fs` imports
    and test that neither silently binds to the wrong implementation.
