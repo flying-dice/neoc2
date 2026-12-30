@@ -203,7 +203,7 @@ Feature: Find Rust functions in my editor
 
       Examples: What a native module cannot carry, for which `native.md` has the reason
         | mistake                        | message  |
-        | orchard.ripen(3)               | ripen    |
+        | orchard.gather("fig")          | gather   |
 
   Rule: A project for Lute stays as it is
 
