@@ -2,15 +2,15 @@
 
 | listed below | offered | not available |
 |---|---|---|
-| all | 129 | 16 |
-| associated function | 6 | 1 |
+| all | 132 | 13 |
+| associated function | 7 | 0 |
 | associated type | 0 | 1 |
 | crate | 1 | 0 |
 | enum | 1 | 0 |
 | function | 87 | 5 |
-| method | 20 | 2 |
+| method | 21 | 1 |
 | module | 5 | 1 |
-| struct | 9 | 3 |
+| struct | 10 | 2 |
 | trait | 0 | 1 |
 | variant | 0 | 2 |
 
@@ -52,10 +52,10 @@
 - struct `orchard::Sprout`: a table
 - method `orchard::Sprout::number`: offered as `(&Sprout) -> u32`
 - struct `orchard::Stamp`: not available: a native module has no function in it, but scripts can hold its values
-- struct `orchard::Stock`: not available: a native module has no function in it
-- associated function `orchard::Stock::empty`: not available: a native module cannot return `Stock<T>`: what is in it has a type of `luau-vm`, which no library has
-- method `orchard::Stock::size`: not available: a native module cannot take `&Stock<T>`: what is in it has a type of `luau-vm`, which no library has
-- struct `orchard::Tags`: a table, without loops over a value: a native module cannot give several results for each entry
+- struct `orchard::Stock`: a table
+- associated function `orchard::Stock::empty`: offered as `() -> Stock<T>`
+- method `orchard::Stock::size`: offered as `(&Stock<T>) -> usize`
+- struct `orchard::Tags`: a table, and a loop over a value gives `(&str, usize)`
 - method `orchard::Tags::add`: offered as `(&mut Tags, &str) -> ()`
 - associated function `orchard::Tags::new`: offered as `() -> Tags`
 - struct `orchard::Tree`: a table
@@ -168,15 +168,13 @@
 | signatures | count |
 |---|---|
 | of the bindings | 123 |
-| of the native module | 117 |
-| not in it, for what it cannot do with objects | 3 |
+| of the native module | 119 |
+| not in it, for what it cannot do with objects | 1 |
 | not in it, for several results | 1 |
 | not in it, for `async` | 2 |
 | not in it, for a value of any type | 0 |
 | not in it, for something else | 0 |
 
-- `orchard::Stock::empty` `() -> Stock<T>`: a native module cannot return `Stock<T>`: what is in it has a type of `luau-vm`, which no library has
-- `orchard::Stock::size` `(&Stock<T>) -> usize`: a native module cannot take `&Stock<T>`: what is in it has a type of `luau-vm`, which no library has
 - `orchard::gather` `(&str) -> Basket`: a native module cannot give an object from an `async` function: objects stay on the thread of the script, and the function runs on another
 - `orchard::measure` `(&str) -> ((u32, u32), u32)`: a native module cannot return `((u32, u32), u32)`: several results can only be single values, not a pair of them
 - `orchard::pruned` `() -> u32`: the future of an `async` function is not `Send`, so it stays on its thread, and a native module runs it on another

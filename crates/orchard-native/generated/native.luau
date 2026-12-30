@@ -164,12 +164,21 @@ export type Stamp = typeof(setmetatable({} :: {}, {} :: {
     ["@type"]: "orchard::Stamp in the native module of orchard",
 }))
 
+export type Stock<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "orchard::Stock",
+    ["@T"]: T,
+    __index: {
+        size: (self: Stock<T>) -> number,
+    },
+}))
+
 type TagsFunctions = {
     add: (self: Tags, tag: string) -> (),
     new: () -> Tags,
 }
 export type Tags = typeof(setmetatable({} :: {}, {} :: {
     ["@type"]: "orchard::Tags in the native module of orchard",
+    __iter: (Tags) -> () -> (string?, number),
     __index: {
         add: (self: Tags, tag: string) -> (),
     },
@@ -214,6 +223,11 @@ return (nil :: any) :: {
     --- Gives a [`Tree`], which gives a seed again.
     Seed: SeedFunctions,
     Sprout: SproutFunctions,
+    --- A type with a type parameter.
+    Stock: {
+        empty: () -> Stock<any>,
+        size: (self: any) -> number,
+    },
     Tags: TagsFunctions,
     Tree: TreeFunctions,
     --- Only an `Option` gives it.

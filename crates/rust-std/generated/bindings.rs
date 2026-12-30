@@ -189,7 +189,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it is unsafe", names: "assume_init from_non_null from_non_null_in from_raw from_raw_in" },
                         ::luau_vm::Refused { reason: "it takes `Box<MaybeUninit<T>>`", names: "write" },
                         ::luau_vm::Refused { reason: "it takes `Box<dyn Any + Send + Sync>`", names: "downcast" },
-                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(Item)`, `&str: FnOnce(Item)`", names: "map" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(luau_vm::Item)`, `&str: FnOnce(luau_vm::Item)`", names: "map" },
                     ],
                 },
             ],
@@ -217,8 +217,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
-                        ::luau_vm::Refused { reason: "`Item: Copy` does not hold", names: "get update" },
-                        ::luau_vm::Refused { reason: "`Item: Default` does not hold", names: "take" },
+                        ::luau_vm::Refused { reason: "`luau_vm::Item: Copy` does not hold", names: "get update" },
+                        ::luau_vm::Refused { reason: "`luau_vm::Item: Default` does not hold", names: "take" },
                         ::luau_vm::Refused { reason: "it gives `&mut T`", names: "get_mut" },
                         ::luau_vm::Refused { reason: "it gives `*mut T`", names: "as_ptr" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`cell_get_cloned`)", names: "get_cloned" },
@@ -240,7 +240,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it gives `&mut T`", names: "force_mut" },
                         ::luau_vm::Refused { reason: "it gives `Option<&mut T>`", names: "get_mut" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`lazy_cell_into_inner`)", names: "into_inner" },
-                        ::luau_vm::Refused { reason: "it takes `fn() -> Item`", names: "new" },
+                        ::luau_vm::Refused { reason: "it takes `fn() -> luau_vm::Item`", names: "new" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -276,14 +276,14 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
-                        ::luau_vm::Refused { reason: "`Item: Default` does not hold", names: "take" },
+                        ::luau_vm::Refused { reason: "`luau_vm::Item: Default` does not hold", names: "take" },
                         ::luau_vm::Refused { reason: "it gives `&mut T`", names: "get_mut" },
                         ::luau_vm::Refused { reason: "it gives `*mut T`", names: "as_ptr" },
                         ::luau_vm::Refused { reason: "it gives `Ref<'_, T>`", names: "borrow try_borrow" },
                         ::luau_vm::Refused { reason: "it gives `RefMut<'_, T>`", names: "borrow_mut try_borrow_mut" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`cell_leak`)", names: "undo_leak" },
                         ::luau_vm::Refused { reason: "it is unsafe", names: "try_borrow_unguarded" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a mut Item)`, `for<'a> &str: FnOnce(&'a mut Item)`", names: "replace_with" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a mut luau_vm::Item)`, `for<'a> &str: FnOnce(&'a mut luau_vm::Item)`", names: "replace_with" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -422,8 +422,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`btree_merge`)", names: "merge" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`btreemap_alloc`)", names: "new_in" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`map_try_insert`)", names: "try_insert" },
-                        ::luau_vm::Refused { reason: "none of these holds: `f64: RangeBounds<Item>`, `&str: RangeBounds<Item>`", names: "extract_if range range_mut" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a, 'b> f64: FnMut(&'a Item, &'b mut Item)`, `for<'a, 'b> &str: FnMut(&'a Item, &'b mut Item)`", names: "retain" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: RangeBounds<luau_vm::Item>`, `&str: RangeBounds<luau_vm::Item>`", names: "extract_if range range_mut" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a, 'b> f64: FnMut(&'a luau_vm::Item, &'b mut luau_vm::Item)`, `for<'a, 'b> &str: FnMut(&'a luau_vm::Item, &'b mut luau_vm::Item)`", names: "retain" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -461,8 +461,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`btree_cursors`)", names: "lower_bound lower_bound_mut upper_bound upper_bound_mut" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`btree_set_entry`)", names: "entry get_or_insert get_or_insert_with" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`btreemap_alloc`)", names: "new_in" },
-                        ::luau_vm::Refused { reason: "none of these holds: `f64: RangeBounds<Item>`, `&str: RangeBounds<Item>`", names: "extract_if range" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`", names: "retain" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: RangeBounds<luau_vm::Item>`, `&str: RangeBounds<luau_vm::Item>`", names: "extract_if range" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a luau_vm::Item)`, `for<'a> &str: FnMut(&'a luau_vm::Item)`", names: "retain" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -499,7 +499,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`binary_heap_from_raw_vec`)", names: "from_raw_vec" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`binary_heap_into_iter_sorted`)", names: "into_iter_sorted" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`binary_heap_pop_if`)", names: "pop_if" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`", names: "retain" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a luau_vm::Item)`, `for<'a> &str: FnMut(&'a luau_vm::Item)`", names: "retain" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -541,7 +541,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`map_try_insert`)", names: "try_insert" },
                         ::luau_vm::Refused { reason: "it is unsafe", names: "get_disjoint_unchecked_mut" },
                         ::luau_vm::Refused { reason: "it takes `[&Q; N]`", names: "get_disjoint_mut" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a, 'b> f64: FnMut(&'a Item, &'b mut Item)`, `for<'a, 'b> &str: FnMut(&'a Item, &'b mut Item)`", names: "extract_if retain" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a, 'b> f64: FnMut(&'a luau_vm::Item, &'b mut luau_vm::Item)`, `for<'a, 'b> &str: FnMut(&'a luau_vm::Item, &'b mut luau_vm::Item)`", names: "extract_if retain" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -580,7 +580,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it gives `std::collections::hash_set::Union<'a, T, RandomState>`", names: "union" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`allocator_ext`)", names: "new_in with_capacity_and_hasher_in with_capacity_in with_hasher_in" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`hash_set_entry`)", names: "entry get_or_insert get_or_insert_with" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`", names: "extract_if retain" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a luau_vm::Item)`, `for<'a> &str: FnMut(&'a luau_vm::Item)`", names: "extract_if retain" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -612,7 +612,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`linked_list_cursors`)", names: "cursor_back cursor_back_mut cursor_front cursor_front_mut" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`linked_list_remove`)", names: "remove" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`linked_list_retain`)", names: "retain" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a mut Item)`, `for<'a> &str: FnMut(&'a mut Item)`", names: "extract_if" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a mut luau_vm::Item)`, `for<'a> &str: FnMut(&'a mut luau_vm::Item)`", names: "extract_if" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -666,12 +666,12 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`try_with_capacity`)", names: "try_with_capacity" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`vec_deque_extract_if`)", names: "extract_if" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`vec_deque_retain_range`)", names: "truncate_to_range" },
-                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnMut(&Item)`, `&str: FnMut(&Item)`", names: "binary_search_by" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnMut(&luau_vm::Item)`, `&str: FnMut(&luau_vm::Item)`", names: "binary_search_by" },
                         ::luau_vm::Refused { reason: "none of these holds: `f64: FnMut()`, `&str: FnMut()`", names: "resize_with" },
                         ::luau_vm::Refused { reason: "none of these holds: `f64: RangeBounds<usize>`, `&str: RangeBounds<usize>`", names: "drain range range_mut" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`", names: "partition_point retain" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a mut Item)`, `for<'a> &str: FnMut(&'a mut Item)`", names: "retain_mut" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a mut Item)`, `for<'a> &str: FnOnce(&'a mut Item)`", names: "pop_back_if pop_front_if" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a luau_vm::Item)`, `for<'a> &str: FnMut(&'a luau_vm::Item)`", names: "partition_point retain" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a mut luau_vm::Item)`, `for<'a> &str: FnMut(&'a mut luau_vm::Item)`", names: "retain_mut" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a mut luau_vm::Item)`, `for<'a> &str: FnOnce(&'a mut luau_vm::Item)`", names: "pop_back_if pop_front_if" },
                     ],
                 },
             ],
@@ -861,7 +861,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 },
             ],
             refused: || ::std::vec![
-                ::luau_vm::Refused { reason: "`for<'a, 'b> Item: Fn(&'a mut Formatter<'b>)` does not hold", names: "from_fn" },
+                ::luau_vm::Refused { reason: "`for<'a, 'b> luau_vm::Item: Fn(&'a mut Formatter<'b>)` does not hold", names: "from_fn" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`formatting_options`)", names: "DebugAsHex FormattingOptions Sign" },
                 ::luau_vm::Refused { reason: "it takes `&mut dyn std::fmt::Write`", names: "write" },
                 ::luau_vm::Refused { reason: "it takes `Arguments<'_>`", names: "format" },
@@ -1061,7 +1061,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 },
             ],
             refused: || ::std::vec![
-                ::luau_vm::Refused { reason: "`for<'a, 'b> Item: FnMut(&'a mut Context<'b>)` does not hold", names: "poll_fn" },
+                ::luau_vm::Refused { reason: "`for<'a, 'b> luau_vm::Item: FnMut(&'a mut Context<'b>)` does not hold", names: "poll_fn" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`async_drop`)", names: "AsyncDrop async_drop_in_place" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`future_join`)", names: "join" },
                 ::luau_vm::Refused { reason: "scripts can use nothing in it", names: "Pending PollFn" },
@@ -1167,8 +1167,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
-                        ::luau_vm::Refused { reason: "`Item: Seek` does not hold", names: "seek_relative" },
-                        ::luau_vm::Refused { reason: "`Item: std::io::Read` does not hold", names: "new with_capacity" },
+                        ::luau_vm::Refused { reason: "`luau_vm::Item: Seek` does not hold", names: "seek_relative" },
+                        ::luau_vm::Refused { reason: "`luau_vm::Item: std::io::Read` does not hold", names: "new with_capacity" },
                         ::luau_vm::Refused { reason: "it gives `&mut R`", names: "get_mut" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`bufreader_peek`)", names: "peek" },
                     ],
@@ -1347,9 +1347,9 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
             modules: || ::std::vec![
             ],
             refused: || ::std::vec![
-                ::luau_vm::Refused { reason: "`Item: FnMut()` does not hold", names: "from_fn repeat_with" },
-                ::luau_vm::Refused { reason: "`Item: FnOnce()` does not hold", names: "once_with" },
-                ::luau_vm::Refused { reason: "`for<'a> Item: FnMut(&'a Item)` does not hold", names: "successors" },
+                ::luau_vm::Refused { reason: "`for<'a> luau_vm::Item: FnMut(&'a luau_vm::Item)` does not hold", names: "successors" },
+                ::luau_vm::Refused { reason: "`luau_vm::Item: FnMut()` does not hold", names: "from_fn repeat_with" },
+                ::luau_vm::Refused { reason: "`luau_vm::Item: FnOnce()` does not hold", names: "once_with" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`iter_array_chunks`)", names: "ArrayChunks" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`iter_from_coroutine`)", names: "FromCoroutine from_coroutine" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`iter_intersperse`)", names: "Intersperse IntersperseWith" },
@@ -1710,7 +1710,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`bound_as_ref`)", names: "as_mut" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`bound_copied`)", names: "copied" },
                         ::luau_vm::Refused { reason: "it takes `Bound<&T>`", names: "cloned" },
-                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(Item)`, `&str: FnOnce(Item)`", names: "map" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(luau_vm::Item)`, `&str: FnOnce(luau_vm::Item)`", names: "map" },
                         ::luau_vm::Refused { reason: "scripts only get functions", names: "Unbounded" },
                     ],
                 },
@@ -1732,7 +1732,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`control_flow_into_value`)", names: "into_value" },
                         ::luau_vm::Refused { reason: "it takes `()`", names: "Continue" },
                         ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(())`, `&str: FnOnce(())`", names: "map_continue" },
-                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(Item)`, `&str: FnOnce(Item)`", names: "map_break" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(luau_vm::Item)`, `&str: FnOnce(luau_vm::Item)`", names: "map_break" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -3872,7 +3872,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
-                        ::luau_vm::Refused { reason: "`Item: Step` does not hold", names: "iter" },
+                        ::luau_vm::Refused { reason: "`luau_vm::Item: Step` does not hold", names: "iter" },
                         ::luau_vm::Refused { reason: "scripts only get functions", names: "end start" },
                     ],
                 },
@@ -3885,7 +3885,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
-                        ::luau_vm::Refused { reason: "`Item: Step` does not hold", names: "iter" },
+                        ::luau_vm::Refused { reason: "`luau_vm::Item: Step` does not hold", names: "iter" },
                         ::luau_vm::Refused { reason: "scripts only get functions", names: "start" },
                     ],
                 },
@@ -3899,7 +3899,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
-                        ::luau_vm::Refused { reason: "`Item: Step` does not hold", names: "iter" },
+                        ::luau_vm::Refused { reason: "`luau_vm::Item: Step` does not hold", names: "iter" },
                         ::luau_vm::Refused { reason: "scripts only get functions", names: "last start" },
                     ],
                 },
@@ -3957,8 +3957,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`smart_pointer_try_map`)", names: "try_map" },
                         ::luau_vm::Refused { reason: "it is unsafe", names: "assume_init decrement_strong_count from_raw increment_strong_count" },
                         ::luau_vm::Refused { reason: "it takes `Rc<dyn Any>`", names: "downcast" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a Item)`, `for<'a> &str: FnOnce(&'a Item)`", names: "map" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a std::rc::Weak<Item>)`, `for<'a> &str: FnOnce(&'a std::rc::Weak<Item>)`", names: "new_cyclic" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a luau_vm::Item)`, `for<'a> &str: FnOnce(&'a luau_vm::Item)`", names: "map" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a std::rc::Weak<luau_vm::Item>)`, `for<'a> &str: FnOnce(&'a std::rc::Weak<luau_vm::Item>)`", names: "new_cyclic" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -4090,7 +4090,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
-                        ::luau_vm::Refused { reason: "`Item: Send` does not hold", names: "downcast" },
+                        ::luau_vm::Refused { reason: "`luau_vm::Item: Send` does not hold", names: "downcast" },
                         ::luau_vm::Refused { reason: "it fails with `Arc<T>`, which is no `Error`", names: "try_unwrap" },
                         ::luau_vm::Refused { reason: "it gives `&mut T`", names: "make_mut" },
                         ::luau_vm::Refused { reason: "it gives `*const T`", names: "as_ptr into_raw" },
@@ -4107,8 +4107,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`get_mut_unchecked`)", names: "get_mut_unchecked" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`smart_pointer_try_map`)", names: "try_map" },
                         ::luau_vm::Refused { reason: "it is unsafe", names: "assume_init decrement_strong_count from_raw increment_strong_count" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a Item)`, `for<'a> &str: FnOnce(&'a Item)`", names: "map" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a std::sync::Weak<Item>)`, `for<'a> &str: FnOnce(&'a std::sync::Weak<Item>)`", names: "new_cyclic" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a luau_vm::Item)`, `for<'a> &str: FnOnce(&'a luau_vm::Item)`", names: "map" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a std::sync::Weak<luau_vm::Item>)`, `for<'a> &str: FnOnce(&'a std::sync::Weak<luau_vm::Item>)`", names: "new_cyclic" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -4163,7 +4163,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "it gives `Option<&mut T>`", names: "get_mut" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`lazy_cell_into_inner`)", names: "into_inner" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`once_lazy_lock_get_unchecked`)", names: "get_unchecked get_unchecked_mut" },
-                        ::luau_vm::Refused { reason: "it takes `fn() -> Item`", names: "new" },
+                        ::luau_vm::Refused { reason: "it takes `fn() -> luau_vm::Item`", names: "new" },
                     ],
                 },
                 ::luau_vm::Module {
@@ -4423,8 +4423,8 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
-                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(Item)`, `&str: FnOnce(Item)`", names: "map" },
                         ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`", names: "map_err map_ok" },
+                        ::luau_vm::Refused { reason: "none of these holds: `f64: FnOnce(luau_vm::Item)`, `&str: FnOnce(luau_vm::Item)`", names: "map" },
                         ::luau_vm::Refused { reason: "scripts only get functions", names: "Pending" },
                     ],
                 },
@@ -4478,7 +4478,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                     modules: || ::std::vec![
                     ],
                     refused: || ::std::vec![
-                        ::luau_vm::Refused { reason: "`Item: Send` does not hold", names: "spawn" },
+                        ::luau_vm::Refused { reason: "`luau_vm::Item: Send` does not hold", names: "spawn" },
                         ::luau_vm::Refused { reason: "it is not in stable Rust (`thread_spawn_hook`)", names: "no_hooks" },
                         ::luau_vm::Refused { reason: "it is unsafe", names: "spawn_unchecked" },
                         ::luau_vm::Refused { reason: "it takes `String`", names: "name" },
@@ -4515,7 +4515,7 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                 },
             ],
             refused: || ::std::vec![
-                ::luau_vm::Refused { reason: "`Item: Send` does not hold", names: "spawn" },
+                ::luau_vm::Refused { reason: "`luau_vm::Item: Send` does not hold", names: "spawn" },
                 ::luau_vm::Refused { reason: "it gives `NonZero<usize>`", names: "available_parallelism" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`current_thread_id`)", names: "current_id" },
                 ::luau_vm::Refused { reason: "it is not in stable Rust (`thread_sleep_until`)", names: "sleep_until" },
@@ -4693,10 +4693,10 @@ pub const MODULE: ::luau_vm::Module = ::luau_vm::Module {
                         ::luau_vm::Refused { reason: "none of these holds: `f64: FnMut()`, `&str: FnMut()`", names: "resize_with" },
                         ::luau_vm::Refused { reason: "none of these holds: `f64: FnMut(usize)`, `&str: FnMut(usize)`", names: "from_fn" },
                         ::luau_vm::Refused { reason: "none of these holds: `f64: RangeBounds<usize>`, `&str: RangeBounds<usize>`", names: "drain extend_from_within extract_if splice" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a, 'b> f64: FnMut(&'a mut Item, &'b mut Item)`, `for<'a, 'b> &str: FnMut(&'a mut Item, &'b mut Item)`", names: "dedup_by" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`", names: "retain" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a mut Item)`, `for<'a> &str: FnMut(&'a mut Item)`", names: "dedup_by_key retain_mut" },
-                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a mut Item)`, `for<'a> &str: FnOnce(&'a mut Item)`", names: "pop_if" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a, 'b> f64: FnMut(&'a mut luau_vm::Item, &'b mut luau_vm::Item)`, `for<'a, 'b> &str: FnMut(&'a mut luau_vm::Item, &'b mut luau_vm::Item)`", names: "dedup_by" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a luau_vm::Item)`, `for<'a> &str: FnMut(&'a luau_vm::Item)`", names: "retain" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnMut(&'a mut luau_vm::Item)`, `for<'a> &str: FnMut(&'a mut luau_vm::Item)`", names: "dedup_by_key retain_mut" },
+                        ::luau_vm::Refused { reason: "none of these holds: `for<'a> f64: FnOnce(&'a mut luau_vm::Item)`, `for<'a> &str: FnOnce(&'a mut luau_vm::Item)`", names: "pop_if" },
                     ],
                 },
             ],

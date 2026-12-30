@@ -116,6 +116,9 @@ extern crate r#orchard;
         .function("sprout", |a0: ::neoc_module::Object<Held<::orchard::Seed>>| ::neoc_module::Object::<Held<::orchard::Tree>>::new(Held(::orchard::Seed::sprout(a0.into_inner().0)))));
     let module = module.module("Sprout", ::neoc_module::Module::new()
         .function("number", |a0: &Held<::orchard::Sprout>| -> u32 { ::orchard::Sprout::number(&a0.0) }));
+    let module = module.module("Stock", ::neoc_module::Module::new()
+        .function("empty", || ::neoc_module::Object::<Held<::orchard::Stock<::neoc_module::Item>>>::new(Held({ ::neoc_module::room_for_parts(); ::orchard::Stock::empty() })))
+        .function("size", |a0: &Held<::orchard::Stock<::neoc_module::Item>>| -> usize { ::orchard::Stock::size(&a0.0) }));
     let module = module.module("Tags", ::neoc_module::Module::new()
         .function("add", |a0: &mut Held<::orchard::Tags>, a1: &str| -> () { ::orchard::Tags::add(&mut a0.0, a1) })
         .function("new", || ::neoc_module::Object::<Held<::orchard::Tags>>::new(Held(::orchard::Tags::new()))));
@@ -255,12 +258,23 @@ impl ::neoc_module::ScriptObject for Held<::orchard::Stamp> {
 }
 
 #[rustfmt::skip]
+impl ::neoc_module::ScriptObject for Held<::orchard::Stock<::neoc_module::Item>> {
+    const NAME: &'static str = "Stock";
+
+    fn methods(methods: ::neoc_module::Methods<Self>) -> ::neoc_module::Methods<Self> {
+        methods
+            .add("size", |a0: &Held<::orchard::Stock<::neoc_module::Item>>| -> usize { ::orchard::Stock::size(&a0.0) })
+    }
+}
+
+#[rustfmt::skip]
 impl ::neoc_module::ScriptObject for Held<::orchard::Tags> {
     const NAME: &'static str = "Tags";
 
     fn methods(methods: ::neoc_module::Methods<Self>) -> ::neoc_module::Methods<Self> {
         methods
             .add("add", |a0: &mut Held<::orchard::Tags>, a1: &str| -> () { ::orchard::Tags::add(&mut a0.0, a1) })
+            .iterable(|result| { let (one, other) = result; (::std::borrow::ToOwned::to_owned(one), other) })
     }
 }
 
