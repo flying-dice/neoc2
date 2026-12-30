@@ -3,10 +3,13 @@
 //!
 //! What is queued would be lost when the program ends, so the library has a flush hook. For the tests, it can hold its writes back,
 //! and its hook can hang.
+//!
+//! It also starts programs that share its stdin.
 
 use std::{
     collections::VecDeque,
     io::{self, Write},
+    process::Command,
     sync::{Condvar, Mutex, MutexGuard},
     thread,
     time::{Duration, Instant},
@@ -84,6 +87,18 @@ fn hang() {
     ledger().hangs = true;
 }
 
+/// Runs `command` in the shell, with the stdin, stdout and stderr of this program, and returns once that has ended.
+fn start(command: &str) -> Result<(), Coded> {
+    let (shell, flag) = if cfg!(windows) {
+        ("cmd", "/c")
+    } else {
+        ("sh", "-c")
+    };
+    let status = Command::new(shell).args([flag, command]).status();
+    status.map_err(|error| Coded::new(&error, "not_started"))?;
+    Ok(())
+}
+
 fn write_queued() {
     let mut all = ledger();
     loop {
@@ -134,13 +149,15 @@ fn module() -> Module {
     let neoc = Module::new()
         .from_neoc(NeocFunction::FlushOutput)
         .from_neoc(NeocFunction::Exit)
-        .from_neoc(NeocFunction::ReadInput);
+        .from_neoc(NeocFunction::ReadInput)
+        .from_neoc(NeocFunction::ShareInput);
     Module::new()
         .module("neoc", neoc)
         .function("say", say)
         .function("queue", queue)
         .function("hold", hold)
         .function("hang", hang)
+        .function("start", start)
 }
 
 neoc_module::export!(module, flush: flush);

@@ -245,6 +245,8 @@ impl Files for FilesOfApp {
 mod tests {
     use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 
+    use neoc_module::NeocFunction;
+
     use crate::app::{AppFiles, Name};
 
     use super::*;
@@ -478,6 +480,8 @@ mod tests {
     struct CountsLoads {
         files: FilesOfApp,
         loads: Rc<Cell<u32>>,
+        /// Gets this instead of the module of sqlx.
+        instead: Option<fn() -> neoc_module::Module>,
     }
 
     impl Files for CountsLoads {
@@ -507,7 +511,11 @@ mod tests {
 
         fn load_native(&self, library: &Path) -> Result<NativeModule, String> {
             self.loads.set(self.loads.get() + 1);
-            self.files.load_native(library)
+            let Some(instead) = self.instead else {
+                return self.files.load_native(library);
+            };
+            // SAFETY: `neoc_module` makes it, and it is part of this program.
+            unsafe { NativeModule::new(instead().into_library()) }
         }
 
         fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {
@@ -538,6 +546,7 @@ mod tests {
                     packages: Packages::DEPLOYED,
                 },
                 loads: loads.clone(),
+                instead: None,
             };
             let mut vm = Vm::new().unwrap();
             vm.add_require(files, &[], MayHaveSqlx(is_allowed)).unwrap();
@@ -549,5 +558,24 @@ mod tests {
             assert_eq!(is_refused, !is_allowed, "{problem:?}");
             assert_eq!(loads.get(), expected_loads);
         }
+    }
+
+    /// NeoCloud offers native modules nothing of neoc, so also not this.
+    #[test]
+    fn a_native_module_cannot_give_the_input_away() {
+        let files = CountsLoads {
+            files: FilesOfApp {
+                app: app(&[]),
+                packages: Packages::DEPLOYED,
+            },
+            loads: Rc::default(),
+            instead: Some(|| neoc_module::Module::new().from_neoc(NeocFunction::ShareInput)),
+        };
+        let mut vm = Vm::new().unwrap();
+        vm.add_require(files, &[], Allowed).unwrap();
+        let result = vm.run(c"@./main.luau", b"require('@sqlx/native')");
+        let error = result.unwrap_err().to_string();
+        let refusal = "'share_input' is not offered by this program";
+        assert!(error.contains(refusal), "{error}");
     }
 }

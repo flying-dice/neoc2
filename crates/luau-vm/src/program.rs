@@ -7,7 +7,7 @@ use std::{
     ptr,
     sync::{
         Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
     thread,
@@ -33,6 +33,13 @@ static INPUT: Mutex<()> = Mutex::new(());
 /// How many reads of native modules have been asked for and are not done. Such a read has [`INPUT`] only once a thread runs it.
 static ASKED_FOR: AtomicUsize = AtomicUsize::new(0);
 
+/// Held while a host has a question at the terminal, so that [`share_input`] waits for the answer. Apart from [`INPUT`], because a read
+/// of a script can last for ever, and another program may get the input during one.
+static QUESTION: Mutex<()> = Mutex::new(());
+
+/// Set for good by [`share_input`]. Only under [`QUESTION`].
+static IS_INPUT_SHARED: AtomicBool = AtomicBool::new(false);
+
 /// Counts in [`ASKED_FOR`] until it is dropped.
 struct AskedFor;
 
@@ -52,6 +59,8 @@ impl Drop for AskedFor {
 /// Stdin, which nobody else who asks here reads until this is dropped.
 pub struct Input {
     _lock: MutexGuard<'static, ()>,
+    /// Only the one of a question has it.
+    _question: Option<MutexGuard<'static, ()>>,
 }
 
 impl Input {
@@ -72,20 +81,49 @@ impl Input {
     }
 }
 
-/// Keeps others from reading until this is dropped. Nothing if one does already, or if a native module has asked for a read that has not
-/// begun yet, because that one would get what is typed next.
+/// For the question of a host. It keeps others from reading until this is dropped, and has [`share_input`] wait that long. Nothing if one
+/// reads already, or if a native module has asked for a read that has not begun yet, because that one would get what is typed next.
+/// Nothing either once [`share_input`] has been called.
 ///
-/// Limit: this knows only of those who ask here. A library that reads stdin by itself, or a program that was started with the same
-/// stdin, is not seen.
+/// Limit: this knows only of those who ask or say so here. A library that reads stdin by itself, or that starts a program with the same
+/// stdin and does not call [`share_input`], is not seen.
 pub fn reserve_input() -> Option<Input> {
     let lock = INPUT.try_lock().ok()?;
-    (ASKED_FOR.load(Ordering::SeqCst) == 0).then_some(Input { _lock: lock })
+    if ASKED_FOR.load(Ordering::SeqCst) != 0 {
+        return None;
+    }
+    let question = question();
+    (!has_shared_input()).then_some(Input {
+        _lock: lock,
+        _question: Some(question),
+    })
 }
 
-/// As [`reserve_input`], but waits until nobody else reads.
+/// As [`reserve_input`], but waits until nobody else reads, and is for reading: it has nothing to do with [`share_input`].
 pub fn lock_input() -> Input {
     let lock = INPUT.lock().unwrap_or_else(PoisonError::into_inner);
-    Input { _lock: lock }
+    Input {
+        _lock: lock,
+        _question: None,
+    }
+}
+
+fn question() -> MutexGuard<'static, ()> {
+    QUESTION.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Says that another program is about to get the stdin of this one. Call it before that program starts. It waits for a question that is
+/// being asked, and reads nothing. From its return on, [`reserve_input`] gives nothing, for the rest of the process and in every VM.
+///
+/// Nothing takes it back: what the other program has started can still have the input when it has ended.
+pub fn share_input() {
+    let _question = question();
+    IS_INPUT_SHARED.store(true, Ordering::SeqCst);
+}
+
+/// Whether [`share_input`] has been called. It never waits.
+pub fn has_shared_input() -> bool {
+    IS_INPUT_SHARED.load(Ordering::SeqCst)
 }
 
 /// [`Input::read`], once nobody else reads.
@@ -150,6 +188,10 @@ pub(crate) const READ_INPUT: NativeFunction = async_c_function(|state: &State<'_
 /// What native modules get as `flush_output`.
 pub(crate) const FLUSH_OUTPUT: NativeFunction =
     c_function(|state: State<'_>| typed::call(&flush_all_output, state));
+
+/// What native modules get as `share_input`.
+pub(crate) const SHARE_INPUT: NativeFunction =
+    c_function(|state: State<'_>| typed::call(&share_input, state));
 
 /// What `print` has left in C's buffer, and what Rust's stdout still has.
 fn flush_all_output() {
@@ -328,8 +370,9 @@ mod tests {
         assert_eq!(RELEASED.get(), 2);
     }
 
+    /// One test, because what it shares stays shared for all of the process.
     #[test]
-    fn only_one_at_a_time_has_the_input() {
+    fn only_one_at_a_time_has_the_input_and_a_shared_one_is_never_reserved() {
         let input = reserve_input().expect("no other test reads");
         assert!(reserve_input().is_none());
         let waits = thread::spawn(|| drop(lock_input()));
@@ -341,6 +384,21 @@ mod tests {
         let read = read_for_script();
         assert!(reserve_input().is_none());
         drop(read);
-        assert!(reserve_input().is_some());
+        // Sharing waits for a question.
+        let input = reserve_input().expect("nobody reads any more");
+        let waits = thread::spawn(share_input);
+        thread::sleep(Duration::from_millis(20));
+        assert!(!waits.is_finished());
+        assert!(!has_shared_input());
+        drop(input);
+        waits.join().unwrap();
+        assert!(has_shared_input());
+        assert!(reserve_input().is_none());
+        // It does not wait for a read, and a read still works.
+        let input = lock_input();
+        share_input();
+        drop(input);
+        drop(lock_input());
+        assert!(reserve_input().is_none());
     }
 }

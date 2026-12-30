@@ -730,6 +730,50 @@ fn what_a_library_has_on_the_way_comes_before_a_question() {
     assert!(queued < question, "{shown}");
 }
 
+const SHARED_INPUT: &str =
+    "neoc cannot ask, because a program that the script has started could read the answer";
+
+/// The program has ended, and what it has left behind still has the terminal.
+#[test]
+fn nobody_is_asked_once_a_package_has_started_a_program() {
+    let (dir, command) = shop_with_ledger(
+        "local ledger = require('./ledger')
+        -- Without the descriptor 3, a shell gives what runs behind it no input. It ends by itself, or the test would not.
+        ledger.start('exec 3<&0; sleep 5 <&3 >/dev/null 2>&1 &')
+        require('@lute/process')",
+    );
+    let shown = answer_on(SCREEN, command, dir.path(), &[]);
+    assert!(!shown.contains("A script wants"), "{shown}");
+    assert!(shown.contains(SHARED_INPUT), "{shown}");
+    assert!(shown.contains("permission denied"), "{shown}");
+}
+
+#[test]
+fn a_package_that_has_shared_the_input_still_reads_it_and_nobody_is_asked() {
+    let (dir, command) = shop_with_ledger(
+        "local ledger = require('./ledger')
+        ledger.share_input()
+        print('type')
+        ledger.flush_output()
+        print(`got {ledger.read_input()}`)
+        require('@lute/process')",
+    );
+    let mut has_typed = false;
+    let shown = talk(command, dir.path(), SCREEN, |shown, controller| {
+        if !has_typed && shown.ends_with(b"type\r\n") {
+            controller.write_all(b"pears\n").unwrap();
+            has_typed = true;
+        } else if shown.ends_with(b"> ") {
+            // So that a question, which would be wrong, does not wait for ever.
+            controller.write_all(b"n\n").unwrap();
+        }
+    });
+    assert!(shown.contains("got pears"), "{shown}");
+    assert!(!shown.contains("A script wants"), "{shown}");
+    assert!(shown.contains(SHARED_INPUT), "{shown}");
+    assert!(shown.contains("permission denied"), "{shown}");
+}
+
 /// What it may still write could change what the question seems to say.
 #[test]
 fn nobody_is_asked_while_a_library_does_not_write_out() {
