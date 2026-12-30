@@ -105,6 +105,10 @@ Feature: Make a native module from a crate
       impl Pad for f64 { type Width = u32; fn pad(self, width: u32) -> String { width.to_string() } }
       impl Pad for i32 { type Width = String; fn pad(self, width: String) -> String { width } }
       pub fn padded<T: Pad>(value: T, width: T::Width) -> String { value.pad(width) }
+      pub trait Encode { type Input: ?Sized; fn encode(self, input: &Self::Input) -> usize; }
+      impl Encode for f64 { type Input = [u8]; fn encode(self, input: &[u8]) -> usize { input.len() } }
+      impl Encode for i32 { type Input = u32; fn encode(self, input: &u32) -> usize { 4 } }
+      pub fn encoded<T: Encode>(value: T, input: &T::Input) -> usize { value.encode(input) }
       pub trait Inspect { type Found; fn inspect(self) -> Self::Found; }
       impl Inspect for &str { type Found = bool; fn inspect(self) -> bool { true } }
       impl Inspect for f64 { type Found = (u32, bool); fn inspect(self) -> (u32, bool) { (1, true) } }
@@ -117,7 +121,7 @@ Feature: Make a native module from a crate
     And the package has a folder `out`
     When I run `module-bindgen --native out shop` in this folder
     Then it writes `native.luau`, `native.md` and `native.rs` into `out`
-    And it says on stderr "functions of `shop` in the native module: 31, not in it: 15."
+    And it says on stderr "functions of `shop` in the native module: 32, not in it: 16."
     And `out/native.rs` has the line "::neoc_module::export!(|| ::neoc_module::Module::new()"
 
   Scenario: The report says why a native module does not have an item
@@ -183,6 +187,8 @@ Feature: Make a native module from a crate
       try(shop.render, 12, shop.plain())
       try(shop.padded, 12, "0012")
       try(shop.padded, 12, 3)
+      try(shop.encoded, 12, 34)
+      try(shop.encoded, 12, "34")
       try(shop.inspect, 12)
       try(shop.inspect, "12")
       try(shop.parsed, "0012")
@@ -218,6 +224,8 @@ Feature: Make a native module from a crate
       string	12
       string	padded: invalid argument #2 (number expected, got string)
       string	3
+      string	encoded: invalid argument #2 (string expected, got number)
+      number	2
       string	inspect: invalid argument #1 (string expected, got number)
       boolean	true
       string	parsed: invalid argument #1 (number expected, got string)

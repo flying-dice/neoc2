@@ -683,7 +683,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             let borrowed = texts.map(|text| Ty::new_imm_ref(self.tcx, lifetime, text));
             let owned = texts.into_iter().filter_map(|text| self.owned_type(text));
             borrowed.into_iter().chain(owned).collect()
-        } else if of.peel_refs().is_str() || self.is_owned_text(of) {
+        } else if self.is_text(of) {
             let numbers = [
                 types.f32,
                 types.f64,
@@ -1736,10 +1736,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             ty::Uint(UintTy::U64) => Some(LuauType::U64),
             ty::Int(_) | ty::Uint(_) | ty::Float(_) => Some(LuauType::Number),
             ty::Bool => Some(LuauType::Boolean),
-            ty::Ref(_, to, Mutability::Not) if to.is_str() || self.is_bytes(to) => {
-                Some(LuauType::Text)
-            }
-            ty::Adt(..) if self.is_owned_text(of) => Some(LuauType::Text),
+            _ if self.is_text(of) => Some(LuauType::Text),
             ty::Adt(_, inside)
                 if self.is_list(of)
                     && self.luau_type(inside.type_at(0), part_of(written, 0))
@@ -1810,6 +1807,14 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     /// `[u8]`.
     fn is_bytes(&self, of: Ty<'tcx>) -> bool {
         matches!(*of.kind(), ty::Slice(byte) if byte == self.tcx.types.u8)
+    }
+
+    /// Whether a script passes a text for it.
+    fn is_text(&self, of: Ty<'tcx>) -> bool {
+        match *of.kind() {
+            ty::Ref(_, to, Mutability::Not) => to.is_str() || self.is_bytes(to),
+            _ => self.is_owned_text(of),
+        }
     }
 
     /// `String` or `Vec<u8>`.
