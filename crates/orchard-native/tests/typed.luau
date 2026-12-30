@@ -49,6 +49,14 @@ assert(picked and picked:count() == 1)
 local windfall: orchard.Windfall? = orchard.windfall(0)
 assert(windfall == nil)
 
+-- Any value, also an object, which is gone then.
+local stone: orchard.Stone = orchard.Stone.new()
+orchard.weed(stone)
+orchard.weed(1)
+orchard.preserve({ "pear" })
+local depth: number = orchard.bury("pear", 2)
+assert(depth == 3 and orchard.Stone.dropped() == 1)
+
 -- What is async is declared as any function.
 local juice: string = orchard.soaked("pear", "juice")
 local pitted: string = orchard.pitted("plum stone")

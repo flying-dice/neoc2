@@ -45,6 +45,11 @@ local greeting: string = orchard.greeting("Ann")
 print(greeting)
 local name: string, loud: string, is_empty: boolean, words: {string} = orchard.sorted_fruit("ripe pear")
 print(`{name} {loud} {is_empty} {#words}`)
+local stone = orchard.Stone.new()
+orchard.weed(stone)
+orchard.weed({ "pear" })
+orchard.preserve(orchard.Stone.new())
+print(`{orchard.Stone.dropped()} {pcall(orchard.weed, stone)}`)
 print(select(2, pcall(function(): string? return orchard.drive_of("c:pears") end)))
 print(select(2, pcall(function(): string return orchard.graft("pear") end)))
 print(select(2, pcall(function(): number return orchard.pond.frogs() end)))
@@ -429,6 +434,7 @@ fn run(github: &GitHub, project: &Path) {
     let expected = [
         "Hello, Ann!".to_owned(),
         "ripe pear RIPE PEAR false 2".to_owned(),
+        "1 false".to_owned(),
         if cfg!(windows) {
             "C".to_owned()
         } else {

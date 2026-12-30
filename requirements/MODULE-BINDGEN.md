@@ -82,7 +82,9 @@ carries less than bindings do, and the report says why for each item and each si
 crate's types as objects, with their methods, if the type has a public name. A function can return an
 `Option` of one. Scripts loop over one as with bindings, if each entry is one value or a pair of single values that the library can give; otherwise the line of
 the type says why not. A type parameter without a default is what the script chooses, as with bindings, so containers such as a `BTreeMap` are in it. A
-function cannot take an `Option` of such a value, or one that can be anything, as `std.mem.drop` does. Before a call that makes one of Rust's containers grow, the module
+function cannot take an `Option` of such a value. A function that only takes a value, as `std.mem.drop` does, takes any, as with bindings: an
+object is gone for the script then, and freed if the function drops it. A panic in its destructor does not reach the script. Such a function cannot also take a value that the library checks, such as an
+`Option<u32>`, nor can it be one of several signatures. Before a call that makes one of Rust's containers grow, the module
 asks for memory as the bindings do.
 A function can give two results, also of a pair that can be missing, and take and give a 64-bit integer that can be missing. The values of
 pairs in each other are each a result, as with bindings, up to 8. A pair with an object in it is not there, nor is one that ends with an

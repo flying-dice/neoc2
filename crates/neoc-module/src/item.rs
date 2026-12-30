@@ -1,6 +1,7 @@
 //! What a script puts into a container of a library, such as a map.
 
 use std::{
+    cell::Cell,
     cmp::Ordering,
     hash::{Hash, Hasher},
     ops::Deref,
@@ -98,6 +99,96 @@ impl Whole for Integer {
 
 /// An [`Item`] that a function compares with others. A script that passes NaN gets an error, as with a key of a Luau table.
 pub struct Key(pub Item);
+
+/// Any value of a script, for a function that does nothing with it but take it, such as Rust's `drop`. An object is gone for the
+/// script, and is freed once the function has returned if this was dropped, so `std::mem::forget` leaks it here too. It can be an
+/// object of this library, of another one or of `neoc`. Of other values, the function gets nothing. It is what `Anything` of
+/// `luau-vm` is.
+///
+/// A panic in the destructor of an object that is freed this way does not reach the script.
+///
+/// ```
+/// use neoc_module::{Anything, Module};
+///
+/// neoc_module::export!(|| Module::new().function("drop", |_: Anything| {}));
+/// # assert!(!neoc_module_v2().is_null());
+/// ```
+///
+/// It takes an object for itself, so a function on another thread cannot have it:
+///
+/// ```compile_fail
+/// use neoc_module::{Anything, Module};
+///
+/// Module::new().function_on_thread("drop", |_: Anything| {});
+/// ```
+///
+/// Nor can a function of an [`Either`](crate::Either):
+///
+/// ```compile_fail
+/// use neoc_module::{Anything, Either, Module};
+///
+/// Module::new().function("drop", Either(|_: Anything| 1.0, |_: Anything| 1.0));
+/// ```
+///
+/// As with an [`Object`](crate::Object) that a function takes, it cannot have an argument beside it that the library can
+/// refuse, such as an `Option`:
+///
+/// ```compile_fail
+/// use neoc_module::{Anything, Module};
+///
+/// Module::new().function("drop", |_: Anything, _: Option<u32>| {});
+/// ```
+///
+/// Like a `&str` argument, it is only there for the call, so no object can keep one:
+///
+/// ```compile_fail
+/// use neoc_module::{Anything, Module, Object, ScriptObject};
+///
+/// struct Wrapped(Anything<'static>);
+/// impl ScriptObject for Wrapped {
+///     const NAME: &'static str = "Wrapped";
+/// }
+/// fn wrap(value: Anything<'_>) -> Object<Wrapped> {
+///     Object::new(Wrapped(value))
+/// }
+///
+/// Module::new().function("wrap", wrap);
+/// ```
+pub struct Anything<'call>(
+    /// Where to say that it was dropped, if it is an object.
+    Option<&'call Cell<u32>>,
+);
+
+impl Drop for Anything<'_> {
+    fn drop(&mut self) {
+        if let Some(is_dropped) = self.0 {
+            is_dropped.set(1);
+        }
+    }
+}
+
+impl Sealed for Anything<'_> {}
+
+impl Argument for Anything<'_> {
+    type During<'call> = Anything<'call>;
+    const KIND: u32 = kind::ANYTHING;
+
+    fn fits_data(_: &interface::Data) -> bool {
+        false
+    }
+
+    unsafe fn read_data<'call>(_: &interface::Data) -> Result<Anything<'call>, String> {
+        unreachable!("an `Either` cannot have it, so it is never plain data")
+    }
+
+    #[inline]
+    unsafe fn read<'call>(payload: &Payload) -> Result<Anything<'call>, String> {
+        // SAFETY: as above, so this is null or points to a `u32` for the call, which only this thread uses meanwhile. A `Cell` is a
+        // `u32` in all but its type.
+        let is_dropped = unsafe { payload.is_dropped.cast::<Cell<u32>>().as_ref() };
+        Ok(Anything(is_dropped))
+    }
+}
 
 /// What an item holds, with its order, equality and hash. `luau-vm` has its items in this too, so that a map in a library behaves as
 /// one that is built in. Each side says how it has an integer and a text, so comparing copies nothing.
