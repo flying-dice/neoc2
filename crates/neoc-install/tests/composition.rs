@@ -10,6 +10,8 @@
 //! - `bell`, which acts on the program that runs it.
 //! - `ledger` and `journal`, two packages with a queue each, which share output, input and the end of the program with `program-host`.
 //! - `satchel`, which gets the arguments of the script from `full-host`.
+//! - `clock` and `timer`, two native packages whose `Duration`s are not the same type.
+//! - `sundial`, a facade in Luau alone over `clock` and `timer`, with a `Duration` of its own.
 //!
 //! `NATIVE_RELEASE` is the folder of a staged release of `orchard`, as for `generated_package`.
 
@@ -38,7 +40,8 @@ use packages::{
 
 const HOST: &str = "tasks-host";
 /// Every module that a test installs or asks for, so that a denial cannot pass for an absence.
-const ALL_ALLOWED: &str = "orchard,hive,pears,nursery,bell,ledger,journal,satchel";
+const ALL_ALLOWED: &str =
+    "orchard,hive,pears,nursery,bell,ledger,journal,satchel,clock,timer,sundial";
 /// Longer than any program here takes, so that nothing can hang.
 const MOST_TIME: Duration = Duration::from_secs(120);
 
@@ -329,8 +332,12 @@ impl Published {
 
     /// Runs the script with everything allowed, and returns what it prints.
     fn script_output(&self, host: &str, project: &Path, script: &str) -> String {
+        self.output_allowed(host, project, script, ALL_ALLOWED)
+    }
+
+    fn output_allowed(&self, host: &str, project: &Path, script: &str, allowed: &str) -> String {
         fs::write(project.join("main.luau"), script).unwrap();
-        let output = self.run(host, project, ALL_ALLOWED, &["main.luau"]);
+        let output = self.run(host, project, allowed, &["main.luau"]);
         assert!(output.status.success(), "{script}\n{output:?}");
         text_of(&output.stdout)
     }
@@ -408,22 +415,23 @@ fn assert_each_needs_permission(published: &Published, project: &Path, names: &[
     }
 }
 
+fn analyze(project: &Path, file: &str, script: &str) -> Output {
+    fs::write(project.join(file), script).unwrap();
+    let mut command = program("luau-analyze", project, &["--bare-packages", file]);
+    let output = output_in_time(&mut command);
+    fs::remove_file(project.join(file)).unwrap();
+    output
+}
+
 /// The checker knows what the script knows: it takes the script, and refuses a wrong type and the private alias.
 fn assert_checker_agrees(project: &Path, names: &[&str]) {
-    let analyze = |file: &str, script: &str| {
-        fs::write(project.join(file), script).unwrap();
-        let mut command = program("luau-analyze", project, &["--bare-packages", file]);
-        let output = output_in_time(&mut command);
-        fs::remove_file(project.join(file)).unwrap();
-        output
-    };
-    let output = analyze("right.luau", &script_for(names));
+    let output = analyze(project, "right.luau", &script_for(names));
     assert!(output.status.success(), "{names:?}: {output:?}");
 
     let mut wrong = vec!["--!strict"];
     wrong.extend(names.iter().map(|name| package(name).wrong));
     wrong.push(r#"local private = require("@orchard/marker")"#);
-    let output = analyze("wrong.luau", &wrong.join("\n"));
+    let output = analyze(project, "wrong.luau", &wrong.join("\n"));
     assert_eq!(output.status.code(), Some(1), "{names:?}: {output:?}");
     let printed = [output.stdout, output.stderr].concat();
     let printed = String::from_utf8_lossy(&printed);
@@ -565,9 +573,9 @@ assert(string.find(problem, "there is another native module `pears` already", 1,
 print("grown")
 "#;
 
-/// A module that is not from the package `pears`, but has its name.
-fn write_other_pears(project: &Path, library: &[u8]) {
-    let folder = project.join("other/pears");
+/// A module that is not from the package with this name, but has it.
+fn write_other(project: &Path, name: &str, library: &[u8]) {
+    let folder = project.join("other").join(name);
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("native.luau"), "").unwrap();
     fs::write(folder.join(format!("native{DLL_SUFFIX}")), library).unwrap();
@@ -602,7 +610,7 @@ fn a_package_that_needs_more_than_the_host_offers_is_refused_before_its_download
     // The search would else prove nothing.
     assert!(published.github.was_asked_for(&library));
     fs::write(project.join("child.luau"), CHILD).unwrap();
-    write_other_pears(project, &published.libraries["pears"]);
+    write_other(project, "pears", &published.libraries["pears"]);
     let printed = published.script_output("full-host", project, NURSERY_SCRIPT);
     assert_eq!(printed, "grown\n");
 
@@ -789,4 +797,213 @@ fn installed_packages_get_the_arguments_and_share_the_program_at_once() {
     let printed = published.script_output(HOST, project, &script_for(&names));
     assert_eq!(printed, printed_for(&names));
     published.assert_refused(HOST, project, "require('satchel')", ALL_ALLOWED, REFUSAL);
+}
+
+const CLOCK_TYPES: &str = "
+export type Duration = {
+    as_secs_f64: (self: Duration) -> number,
+    checked_sub: (self: Duration, other: Duration) -> Duration?,
+}
+return (nil :: any) :: {
+    Duration: { from_secs_f64: (seconds: number) -> Duration },
+    freed: () -> number,
+}
+";
+
+const TIMER_TYPES: &str = "
+export type Duration = { as_secs_f64: (self: Duration) -> number }
+return (nil :: any) :: {
+    Duration: { from_secs_f64: (seconds: number) -> Duration },
+    wait_ms: (duration: Duration) -> number,
+    double: (duration: Duration) -> (),
+    stop: (duration: Duration) -> (),
+    freed: () -> number,
+}
+";
+
+/// Releases `sundial` and the two packages that it depends on, and returns the library of `timer`.
+fn release_sundial(github: &GitHub) -> Vec<u8> {
+    let release_native = |name: &str, types: &str, needs: &str| {
+        let files = [
+            ("init.luau", r#"return require("@self/native")"#),
+            ("native.luau", types),
+        ];
+        let library = example_library(name);
+        release_library(github, &repository(name), &files, library.clone(), needs);
+        library
+    };
+    let needs = r#"needs = { "objects", "optional_objects" }"#;
+    release_native("clock", CLOCK_TYPES, needs);
+    let timer = release_native("timer", TIMER_TYPES, r#"needs = { "objects" }"#);
+
+    let dependencies = ["clock", "timer"].map(|name| {
+        let source = format!("https://github.com/{}", repository(name));
+        format!(r#"{name} = {{ rev = "{TAG}", source = "{source}", sourceKind = "github" }}"#)
+    });
+    let manifest = format!(
+        "return {{ package = {{ name = \"sundial\", dependencies = {{ {} }} }} }}",
+        dependencies.join(", ")
+    );
+    let files = [
+        ("init.luau", include_str!("packages/sundial.luau")),
+        ("loom.config.luau", &manifest),
+    ];
+    let files = files.map(|(name, text)| (name.to_owned(), text.to_owned()));
+    github.release(&repository("sundial"), TAG, &files);
+    timer
+}
+
+/// What the scripts with `sundial` start with. `refused` fails unless the call fails with this text.
+const REFUSED: &str = r#"
+local function refused(why: string, call: (...any) -> ...any, ...: any)
+    local ok, problem = pcall(call, ...)
+    assert(not ok, `not refused: {why}`)
+    assert(string.find(tostring(problem), why, 1, true), problem)
+end
+"#;
+
+/// Loads the facade and makes values of its own, which asks for no permission.
+const NOTHING_ALLOWED: &str = r#"
+local sundial = require("sundial")
+local two, half = sundial.seconds(2), sundial.seconds(0.5)
+for _ = 1, 2 do
+    refused("permission denied for clock", sundial.difference, two, half)
+    refused("permission denied for timer", sundial.wait_ms, two)
+end
+assert(table.isfrozen(two) and next(two :: any) == nil)
+assert(tostring(two) == "sundial.Duration" and table.isfrozen(getmetatable(two :: any)))
+refused("this is not a Duration of sundial", sundial.wait_ms, {})
+refused("this is not a Duration of sundial", sundial.difference, two, setmetatable({}, {}))
+print("done")
+"#;
+
+const ONLY_CLOCK: &str = r#"
+local sundial = require("sundial")
+local two, half = sundial.seconds(2), sundial.seconds(0.5)
+assert(sundial.difference(two, half))
+assert(sundial.difference(half, two) == nil)
+refused("permission denied for timer", sundial.wait_ms, two)
+refused("permission denied for timer", sundial.wait_ms, two)
+print("done")
+"#;
+
+const ONLY_TIMER: &str = r#"
+local sundial = require("sundial")
+local two, half = sundial.seconds(2), sundial.seconds(0.5)
+assert(sundial.wait_ms(two) == 2000)
+refused("permission denied for clock", sundial.difference, two, half)
+refused("permission denied for clock", sundial.difference, two, half)
+print("done")
+"#;
+
+const BOTH: &str = r#"
+local sundial = require("sundial")
+local difference = sundial.difference(sundial.seconds(2), sundial.seconds(0.5))
+assert(difference)
+local milliseconds = sundial.wait_ms(difference)
+assert(milliseconds == 1500, `{milliseconds}`)
+print("done")
+"#;
+
+/// With only `clock` allowed. The first two lines show that the paths lead to the libraries.
+const RAW_IMPORTS: &str = r#"
+assert(require("./neoc_packages/github.com/example/clock@v1.0.0/clock/native").freed() == 0)
+refused("permission denied for timer", require, "./neoc_packages/github.com/example/timer@v1.0.0/timer/native")
+refused("@clock is not a valid alias", require, "clock")
+refused("@timer is not a valid alias", require, "timer")
+print("done")
+"#;
+
+/// With only `clock` allowed, in a project that calls the folder of `timer` `clock`.
+const ALIAS_CALLED_CLOCK: &str = r#"
+refused("permission denied for timer", require, "@clock/native")
+refused("permission denied for timer", require, "@clock")
+refused("permission denied for timer", require, "clock")
+print("done")
+"#;
+
+/// With only `clock` allowed.
+const OTHER_CLOCK: &str = r#"
+local sundial = require("sundial")
+assert(sundial.difference(sundial.seconds(2), sundial.seconds(0.5)))
+refused("there is another native module `clock` already", require, "./other/clock/native")
+print("done")
+"#;
+
+const RAW_DURATIONS: &str = r#"
+local clock = require("./neoc_packages/github.com/example/clock@v1.0.0/clock/native")
+local timer = require("./neoc_packages/github.com/example/timer@v1.0.0/timer/native")
+local theirs = clock.Duration.from_secs_f64(1.5)
+local why = "this Duration is of another module, which has a type of its own"
+refused(why, timer.wait_ms, theirs)
+refused(why, timer.stop, theirs)
+assert(clock.freed() == 0 and theirs:as_secs_f64() == 1.5)
+local copy = timer.Duration.from_secs_f64(theirs:as_secs_f64())
+timer.double(copy)
+assert(copy:as_secs_f64() == 3 and theirs:as_secs_f64() == 1.5)
+print("done")
+"#;
+
+/// Runs each script with `refused`, and with only these modules allowed.
+fn assert_done(published: &Published, project: &Path, allowed: &str, script: &str) {
+    let script = format!("{REFUSED}{script}");
+    let printed = published.output_allowed(HOST, project, &script, allowed);
+    assert_eq!(printed, "done\n", "{allowed}: {script}");
+}
+
+#[test]
+fn a_facade_over_two_native_packages_keeps_their_permissions_apart() {
+    let published = Published::new();
+    release_sundial(&published.github);
+    let project = published.project_with(&["sundial"]);
+    let project = project.path();
+    assert_installed(project, &["clock", "sundial", "timer"]);
+
+    for (allowed, script) in [
+        ("", NOTHING_ALLOWED),
+        ("sundial", NOTHING_ALLOWED),
+        ("clock", ONLY_CLOCK),
+        ("timer", ONLY_TIMER),
+        ("clock,timer", BOTH),
+        ("clock,timer", RAW_DURATIONS),
+    ] {
+        assert_done(&published, project, allowed, script);
+    }
+
+    let output = analyze(project, "right.luau", &format!("--!strict\n{BOTH}"));
+    assert!(output.status.success(), "{output:?}");
+    // The facade itself, against the types of both packages.
+    let facade = "neoc_packages/github.com/example/sundial@v1.0.0/sundial/init.luau";
+    let mut command = program("luau-analyze", project, &["--bare-packages", facade]);
+    let output = output_in_time(&mut command);
+    assert!(output.status.success(), "{output:?}");
+    let wrong = "--!strict\nlocal wrong: number = require(\"sundial\").seconds(1)";
+    let output = analyze(project, "wrong.luau", wrong);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let printed = String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned();
+    assert!(
+        printed.contains("wrong.luau(2,") && printed.contains("number"),
+        "{printed}"
+    );
+}
+
+#[test]
+fn a_package_behind_a_facade_keeps_its_own_permission_by_any_path() {
+    let published = Published::new();
+    let timer = release_sundial(&published.github);
+    let project = published.project_with(&["sundial"]);
+    let project = project.path();
+    assert_done(&published, project, "clock", RAW_IMPORTS);
+
+    write_other(project, "clock", &timer);
+    assert_done(&published, project, "clock", OTHER_CLOCK);
+
+    // Next to the aliases that the installer has written.
+    let luaurc = project.join(".luaurc");
+    let written = fs::read_to_string(&luaurc).unwrap();
+    let alias = r#""clock": "./neoc_packages/github.com/example/timer@v1.0.0/timer","#;
+    let aliased = written.replacen(r#""aliases": {"#, &format!(r#""aliases": {{ {alias}"#), 1);
+    assert_ne!(aliased, written, "{written}");
+    fs::write(&luaurc, aliased).unwrap();
+    assert_done(&published, project, "clock", ALIAS_CALLED_CLOCK);
 }
