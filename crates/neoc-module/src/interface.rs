@@ -359,6 +359,14 @@ pub mod kind {
         }
     }
 
+    /// Whether this is the kind of 4 to 8 [`several`] results, with no bit that has no meaning here.
+    pub const fn is_listed_result(kind: u32) -> bool {
+        let count = listed_count(kind);
+        kind & !(ALL_CAN_BE_MISSING | 0xFF) == LISTED
+            && count > MOST_IN_ONE_KIND
+            && count <= MOST_RESULTS
+    }
+
     /// Whether this is more than a kind of a single value.
     pub const fn is_several(kind: u32) -> bool {
         kind >= 1 << 8

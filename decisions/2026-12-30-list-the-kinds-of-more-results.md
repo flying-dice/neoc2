@@ -25,5 +25,6 @@ Not chosen:
 ## Consequences
 
 - A library with such a result needs a newer `neoc` for all its functions, also for those without.
+- A package [names this need](2026-12-30-let-packages-name-what-their-library-needs.md) as `listed_results`.
 - Two signatures of one name cannot both be in a module if one has several results and their kinds differ. `Either` also compares the kinds behind the parameters, as two lists of them can have the same number.
 - An object among several results and several values for each entry of a loop stay out.

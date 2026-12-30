@@ -356,7 +356,8 @@ native = {
 | `optional_objects` | a function that returns an `Option` of an object. Name `objects` too |
 | `loops` | a type that scripts can [loop over](#loops). Name `objects` too |
 | `optional_integers` | an `Option<u64>` or `Option<i64>` as an argument or a result |
-| `several_results` | a function that returns a tuple |
+| `several_results` | a function that returns 2 or 3 values, as a tuple or as pairs in a pair |
+| `listed_results` | a function that returns 4 to 8 values, in the same way |
 | `can_ask` | a function that [asks whether anybody waits](#stop-when-nobody-waits), also each `async fn` of a generated module |
 | `spawn`, `wait`, `create_vm` and so on | this [function of neoc](#use-functions-of-neoc), by the name that it has in scripts |
 

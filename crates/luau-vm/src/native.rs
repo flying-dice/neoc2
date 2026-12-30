@@ -232,10 +232,7 @@ fn are_known_results(kind: u32) -> bool {
 
 /// As [`are_known_results`], for a function whose values are listed behind its parameters.
 fn are_known_listed_results<F: Callee>(function: &'static F) -> bool {
-    let kind = function.result().kind;
-    let count = kind::listed_count(kind);
-    kind & !(kind::ALL_CAN_BE_MISSING | 0xFF) == kind::LISTED
-        && (kind::MOST_IN_ONE_KIND + 1..=kind::MOST_RESULTS).contains(&count)
+    kind::is_listed_result(function.result().kind)
         // SAFETY: the library has as many as this, which is checked above, behind the parameters.
         && unsafe { function.listed() }.all(|value| {
             value.object == 0 && value.kind != kind::NOTHING && is_single_result(value.kind)

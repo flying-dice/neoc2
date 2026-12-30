@@ -449,7 +449,7 @@ fn the_kinds_of_listed_results_are_recorded() {
     );
     folders.write("package/Cargo.toml", manifest.as_bytes());
     fs::create_dir(folders.package().join("src")).unwrap();
-    let source = "neoc_module::export!(|| neoc_module::Module::new().function(\"f\", || (1_u32, 2_u32, 3_u32, true)));\n";
+    let source = "neoc_module::export!(|| neoc_module::Module::new().function(\"f\", || (1_u32, Some(2_u64), 3_u32, true)));\n";
     folders.write("package/src/lib.rs", source.as_bytes());
     // `record` builds only with a lock file.
     let mut cargo = Command::new("cargo");
@@ -460,9 +460,19 @@ fn the_kinds_of_listed_results_are_recorded() {
     let (package, assets) = (folders.package(), folders.assets());
     let arguments = ["--target-dir", target];
     let record = record(&package, SOURCE, &assets, &arguments).unwrap();
-    for kind in [kind::U32, kind::BOOL] {
+    for kind in [kind::U32, kind::BOOL, kind::OPTIONAL_U64] {
         assert!(record.kinds.contains(&kind), "{record:?}");
     }
+    let needs = ["listed_results", "optional_integers"].map(str::to_owned);
+    assert_eq!(record.needs, BTreeSet::from(needs), "{record:?}");
+
+    let expected = r#"write `needs = {"listed_results", "optional_integers"}` in `native`"#;
+    for wrong in [r#"{ "listed_results" }"#, r#"{ "optional_integers" }"#] {
+        folders.need(wrong);
+        folders.refuses(expected);
+    }
+    folders.need(r#"{ "listed_results", "optional_integers" }"#);
+    assert_eq!(folders.stage(false).unwrap(), Vec::<String>::new());
 }
 
 #[test]
