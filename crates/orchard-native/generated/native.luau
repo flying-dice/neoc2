@@ -114,6 +114,28 @@ export type Harvest = typeof(setmetatable({} :: {}, {} :: {
     },
 }))
 
+export type Pantry<K, V> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "orchard::Pantry in the native module of orchard",
+    ["@K"]: K,
+    ["@V"]: V,
+    __iter: (Pantry<K, V>) -> () -> (K?, V),
+    __index: {
+        --- Fails if there is something under the key already.
+        ---
+        --- If it fails, the `code` of the error is `claimed`.
+        claim: (self: Pantry<K, V>, key: K, value: V) -> (),
+        --- The key and the value that come first.
+        first: (self: Pantry<K, V>) -> (K?, V?),
+        get: (self: Pantry<K, V>, key: K) -> V?,
+        has_value: (self: Pantry<K, V>, value: V) -> boolean,
+        insert: (self: Pantry<K, V>, key: K, value: V) -> V?,
+        is_empty: (self: Pantry<K, V>) -> boolean,
+        len: (self: Pantry<K, V>) -> number,
+        pop_first: (self: Pantry<K, V>) -> (K?, V?),
+        remove: (self: Pantry<K, V>, key: K) -> V?,
+    },
+}))
+
 type RipenessFunctions = {
     days: (self: Ripeness) -> number,
     new: (days: number) -> Ripeness,
@@ -164,12 +186,21 @@ export type Stamp = typeof(setmetatable({} :: {}, {} :: {
     ["@type"]: "orchard::Stamp in the native module of orchard",
 }))
 
+export type Stock<T> = typeof(setmetatable({} :: {}, {} :: {
+    ["@type"]: "orchard::Stock in the native module of orchard",
+    ["@T"]: T,
+    __index: {
+        size: (self: Stock<T>) -> number,
+    },
+}))
+
 type TagsFunctions = {
     add: (self: Tags, tag: string) -> (),
     new: () -> Tags,
 }
 export type Tags = typeof(setmetatable({} :: {}, {} :: {
     ["@type"]: "orchard::Tags in the native module of orchard",
+    __iter: (Tags) -> () -> (string?, number),
     __index: {
         add: (self: Tags, tag: string) -> (),
     },
@@ -208,12 +239,34 @@ return (nil :: any) :: {
     --- Grows sprouts, which only a loop over it gives.
     Bed: BedFunctions,
     Harvest: HarvestFunctions,
+    --- A map of what its caller chooses, as Rust's `BTreeMap`.
+    Pantry: {
+        --- Fails if there is something under the key already.
+        ---
+        --- If it fails, the `code` of the error is `claimed`.
+        claim: (self: any, key: any, value: any) -> (),
+        --- The key and the value that come first.
+        first: (self: any) -> (any?, any?),
+        get: (self: any, key: any) -> any?,
+        has_value: (self: any, value: any) -> boolean,
+        insert: (self: any, key: any, value: any) -> any?,
+        is_empty: (self: any) -> boolean,
+        len: (self: any) -> number,
+        new: () -> Pantry<any, any>,
+        pop_first: (self: any) -> (any?, any?),
+        remove: (self: any, key: any) -> any?,
+    },
     --- Rust copies it, so a function that takes it leaves it to the script.
     Ripeness: RipenessFunctions,
     Season: SeasonFunctions,
     --- Gives a [`Tree`], which gives a seed again.
     Seed: SeedFunctions,
     Sprout: SproutFunctions,
+    --- A type with a type parameter.
+    Stock: {
+        empty: () -> Stock<any>,
+        size: (self: any) -> number,
+    },
     Tags: TagsFunctions,
     Tree: TreeFunctions,
     --- Only an `Option` gives it.

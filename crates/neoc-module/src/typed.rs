@@ -31,11 +31,13 @@ pub trait ErrorCode: Display {
             64 bits, a `Vec` of `&str` or `&[u8]`, an `Option` of one of these but `Data`, and a `neoc_module::Exact` of one of these \
             but `Data` and the 64-bit integers. An object is \
             a `&T` to read it, a `&mut T` to change it, or a `neoc_module::Object<T>` to take it, with a `T` that implements \
-            `neoc_module::ScriptObject`",
+            `neoc_module::ScriptObject`. A value of a type that the script chooses is a `neoc_module::Item`, or a `neoc_module::Key` \
+            to compare it",
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, whole numbers of \
             up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of one of these but `()`, a tuple of \
             2 to 8 of all these, or an `Option` of such a tuple, a `neoc_module::Object<T>` of a `neoc_module::ScriptObject` or an \
-            `Option` of one, or a `Result` of one of these and an error with a `neoc_module::ErrorCode`",
+            `Option` of one, a `neoc_module::Item` or an `Option` of one, also in a tuple, or a `Result` of one of these and an error \
+            with a `neoc_module::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
 pub trait Function<'call, Arguments, R>: Sized {
@@ -378,8 +380,17 @@ macro_rules! function {
             unsafe fn run(kinds: &[u32], arguments: *const Payload) -> Returned {
                 // SAFETY: as above.
                 unsafe {
+                    // First what it takes for itself, which is the library's by now: so it is dropped if there is no memory for another argument.
+                    $(let $Argument = if $Argument::KIND == kind::OBJECT_TO_TAKE {
+                        Some(argument!($Argument, kinds[$index], arguments, $index))
+                    } else {
+                        None
+                    };)*
                     // A refusal drops no object that the function was to take: `TYPES` rules out that there is both.
-                    $(let $Argument = argument!($Argument, kinds[$index], arguments, $index);)*
+                    $(let $Argument = match $Argument {
+                        Some(taken) => taken,
+                        None => argument!($Argument, kinds[$index], arguments, $index),
+                    };)*
                     R::give(forgotten_function::<F>()($($Argument),*))
                 }
             }
@@ -481,6 +492,29 @@ fn refused(place: usize, expected: &str) -> Returned {
 /// use neoc_module::{Either, Module};
 ///
 /// Module::new().function("get", Either(|_: Option<u64>| 1.0, |_: &str| 2.0));
+/// ```
+///
+/// Plain data is no way for an [`Item`](crate::Item) or a [`Key`](crate::Key) either, which also take any number or text. So neither can
+/// be in such a pair, unless there is nothing to choose:
+///
+/// ```compile_fail
+/// use neoc_module::{Data, Either, Item, Module};
+///
+/// Module::new().function("get", Either(|_: Item| 1.0, |_: Data| 2.0));
+/// ```
+///
+/// ```compile_fail
+/// use neoc_module::{Either, Key, Module};
+///
+/// Module::new().function("get", Either(|_: Key, _: f64| 1.0, |_: Key, _: &str| 2.0));
+/// ```
+///
+/// Nor can only one of two have it as its result:
+///
+/// ```compile_fail
+/// use neoc_module::{Either, Item, Module};
+///
+/// Module::new().function("get", Either(|_: f64| None::<Item>, |_: &str| 2.0));
 /// ```
 ///
 /// Plain data cannot hold several results either. So two functions of which one returns such a result, or a 64-bit integer,
@@ -620,11 +654,13 @@ const fn kinds_of_both(one: &[u32], other: &[u32]) -> [u32; MAX_PARAMETERS] {
     let mut kinds = [kind::DATA; MAX_PARAMETERS];
     let mut are_alike = true;
     let mut has_64_bits = false;
+    let mut has_items = false;
     let mut place = 0;
     while place < one.len() {
         kinds[place] = one[place];
         are_alike &= one[place] == other[place] && one[place] != kind::DATA;
         has_64_bits |= is_64_bit(one[place]) || is_64_bit(other[place]);
+        has_items |= is_item(one[place]) || is_item(other[place]);
         place += 1;
     }
     if are_alike {
@@ -633,6 +669,10 @@ const fn kinds_of_both(one: &[u32], other: &[u32]) -> [u32; MAX_PARAMETERS] {
     assert!(
         !has_64_bits,
         "the arguments of an `Either` go through plain data, which would lose digits of a 64-bit integer"
+    );
+    assert!(
+        !has_items,
+        "the arguments of an `Either` go through plain data, which an `Item` or `Key` cannot come from"
     );
     [kind::DATA; MAX_PARAMETERS]
 }
@@ -645,6 +685,10 @@ const fn result_of_both(one: u32, other: u32) -> u32 {
     assert!(
         !is_64_bit(one) && !is_64_bit(other),
         "the results of the functions of an `Either` differ where one is a 64-bit integer, and plain data would lose digits of it"
+    );
+    assert!(
+        !is_item(one) && !is_item(other),
+        "the results of the functions of an `Either` differ where one is an `Item`, which cannot become plain data"
     );
     assert!(
         !kind::is_several(one) && !kind::is_several(other),
@@ -698,6 +742,10 @@ fn together<const N: usize>(kind: u32, mut values: [Inner; N]) -> Returned {
     owned(kind, (payloads, values), |(payloads, _)| Payload {
         several: payloads.as_ptr(),
     })
+}
+
+const fn is_item(kind: u32) -> bool {
+    matches!(kind, kind::ITEM | kind::OPTIONAL_ITEM | kind::KEY)
 }
 
 /// The same result as plain data, for an [`Either`] whose functions give different kinds.
@@ -811,11 +859,11 @@ pub(crate) fn plain(kind: u32, payload: Payload) -> Returned {
 
 /// A payload that points to what `owner` has on the heap, once that is there to stay: before, moving the owner could make a
 /// pointer into it invalid.
-fn owned<T>(kind: u32, owner: T, payload: impl FnOnce(&T) -> Payload) -> Returned {
+pub(crate) fn owned<T>(kind: u32, owner: T, payload: impl FnOnce(&T) -> Payload) -> Returned {
     unsafe extern "C" fn free<T>(owner: *mut c_void) {
         // SAFETY: `neoc` calls this once, with the pointer made below, and no longer uses the payload.
         let owner = unsafe { Box::from_raw(owner.cast::<T>()) };
-        // Only texts, plain data, lists of both, and results of these functions are in it. Dropping those does not panic.
+        // Only texts, plain data, lists of both, items and results of these functions are in it. Dropping those does not panic.
         drop(owner);
     }
 

@@ -17473,7 +17473,7 @@
 - associated function `std::boxed::Box::into_raw`: not available: it gives `*mut T`
 - associated function `std::boxed::Box::into_raw_with_allocator`: not available: it gives `(*mut T, std::alloc::Global)`
 - associated function `std::boxed::Box::leak`: not available: it gives `&mut T`
-- associated function `std::boxed::Box::map`: not available: none of these holds: `f64: FnOnce(Item)`, `&str: FnOnce(Item)`
+- associated function `std::boxed::Box::map`: not available: none of these holds: `f64: FnOnce(luau_vm::Item)`, `&str: FnOnce(luau_vm::Item)`
 - associated function `std::boxed::Box::new`: offered as `(T) -> Box<T>`
 - associated function `std::boxed::Box::new_in`: offered as `(T, std::alloc::Global) -> Box<T>`
 - associated function `std::boxed::Box::new_uninit`: not available: it gives `Box<MaybeUninit<T>>`
@@ -17526,7 +17526,7 @@
 - method `std::cell::Cell::as_ptr`: not available: it gives `*mut T`
 - method `std::cell::Cell::as_slice_of_cells`: not available: it takes `&Cell<[T]>`
 - associated function `std::cell::Cell::from_mut`: not available: it takes `&mut T`
-- method `std::cell::Cell::get`: not available: `Item: Copy` does not hold
+- method `std::cell::Cell::get`: not available: `luau_vm::Item: Copy` does not hold
 - method `std::cell::Cell::get_cloned`: not available: it is not in stable Rust (`cell_get_cloned`)
 - method `std::cell::Cell::get_mut`: not available: it gives `&mut T`
 - method `std::cell::Cell::into_inner`: offered as `(Cell<T>) -> T`
@@ -17534,8 +17534,8 @@
 - method `std::cell::Cell::replace`: offered as `(&Cell<T>, T) -> T`
 - method `std::cell::Cell::set`: offered as `(&Cell<T>, T) -> ()`
 - method `std::cell::Cell::swap`: offered as `(&Cell<T>, &Cell<T>) -> ()`
-- method `std::cell::Cell::take`: not available: `Item: Default` does not hold
-- method `std::cell::Cell::update`: not available: `Item: Copy` does not hold
+- method `std::cell::Cell::take`: not available: `luau_vm::Item: Default` does not hold
+- method `std::cell::Cell::update`: not available: `luau_vm::Item: Copy` does not hold
 - trait `std::cell::CloneFromCell`: not available: it is not in stable Rust (`cell_get_cloned`)
 - struct `std::cell::CovariantUnsafeCell`: not available: it is not in stable Rust (`covariant_unsafe_cell`)
 - method `std::cell::CovariantUnsafeCell::get`: not available: it is not in stable Rust (`covariant_unsafe_cell`)
@@ -17544,12 +17544,12 @@
 - associated function `std::cell::CovariantUnsafeCell::new`: not available: it is not in stable Rust (`covariant_unsafe_cell`)
 - associated function `std::cell::CovariantUnsafeCell::raw_get`: not available: it is not in stable Rust (`covariant_unsafe_cell`)
 - struct `std::cell::LazyCell`: a table
-- associated function `std::cell::LazyCell::force`: offered as `(&LazyCell<T, fn() -> Item>) -> &T`
+- associated function `std::cell::LazyCell::force`: offered as `(&LazyCell<T, fn() -> luau_vm::Item>) -> &T`
 - associated function `std::cell::LazyCell::force_mut`: not available: it gives `&mut T`
-- associated function `std::cell::LazyCell::get`: offered as `(&LazyCell<T, fn() -> Item>) -> Option<&T>`
+- associated function `std::cell::LazyCell::get`: offered as `(&LazyCell<T, fn() -> luau_vm::Item>) -> Option<&T>`
 - associated function `std::cell::LazyCell::get_mut`: not available: it gives `Option<&mut T>`
 - associated function `std::cell::LazyCell::into_inner`: not available: it is not in stable Rust (`lazy_cell_into_inner`)
-- associated function `std::cell::LazyCell::new`: not available: it takes `fn() -> Item`
+- associated function `std::cell::LazyCell::new`: not available: it takes `fn() -> luau_vm::Item`
 - struct `std::cell::OnceCell`: a table
 - method `std::cell::OnceCell::get`: offered as `(&OnceCell<T>) -> Option<&T>`
 - method `std::cell::OnceCell::get_mut`: not available: it gives `Option<&mut T>`
@@ -17578,9 +17578,9 @@
 - method `std::cell::RefCell::into_inner`: offered as `(RefCell<T>) -> T`
 - associated function `std::cell::RefCell::new`: offered as `(T) -> RefCell<T>`
 - method `std::cell::RefCell::replace`: offered as `(&RefCell<T>, T) -> T`
-- method `std::cell::RefCell::replace_with`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut Item)`, `for<'a> &str: FnOnce(&'a mut Item)`
+- method `std::cell::RefCell::replace_with`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut luau_vm::Item)`, `for<'a> &str: FnOnce(&'a mut luau_vm::Item)`
 - method `std::cell::RefCell::swap`: offered as `(&RefCell<T>, &RefCell<T>) -> ()`
-- method `std::cell::RefCell::take`: not available: `Item: Default` does not hold
+- method `std::cell::RefCell::take`: not available: `luau_vm::Item: Default` does not hold
 - method `std::cell::RefCell::try_borrow`: not available: it gives `Ref<'_, T>`
 - method `std::cell::RefCell::try_borrow_mut`: not available: it gives `RefMut<'_, T>`
 - method `std::cell::RefCell::try_borrow_unguarded`: not available: it is unsafe
@@ -17700,7 +17700,7 @@
 - method `std::collections::BTreeMap::clear`: offered as `(&mut BTreeMap<K, V>) -> ()`
 - method `std::collections::BTreeMap::contains_key`: offered as `(&BTreeMap<K, V>, &Q) -> bool`
 - method `std::collections::BTreeMap::entry`: not available: it gives `std::collections::btree_map::Entry<'_, K, V>`
-- method `std::collections::BTreeMap::extract_if`: not available: none of these holds: `f64: RangeBounds<Item>`, `&str: RangeBounds<Item>`
+- method `std::collections::BTreeMap::extract_if`: not available: none of these holds: `f64: RangeBounds<luau_vm::Item>`, `&str: RangeBounds<luau_vm::Item>`
 - method `std::collections::BTreeMap::first_entry`: not available: it gives `Option<std::collections::btree_map::OccupiedEntry<'_, K, V>>`
 - method `std::collections::BTreeMap::first_key_value`: offered as `(&BTreeMap<K, V>) -> Option<(&K, &V)>`
 - method `std::collections::BTreeMap::get`: offered as `(&BTreeMap<K, V>, &Q) -> Option<&V>`
@@ -17723,11 +17723,11 @@
 - associated function `std::collections::BTreeMap::new_in`: not available: it is not in stable Rust (`btreemap_alloc`)
 - method `std::collections::BTreeMap::pop_first`: offered as `(&mut BTreeMap<K, V>) -> Option<(K, V)>`
 - method `std::collections::BTreeMap::pop_last`: offered as `(&mut BTreeMap<K, V>) -> Option<(K, V)>`
-- method `std::collections::BTreeMap::range`: not available: none of these holds: `f64: RangeBounds<Item>`, `&str: RangeBounds<Item>`
-- method `std::collections::BTreeMap::range_mut`: not available: none of these holds: `f64: RangeBounds<Item>`, `&str: RangeBounds<Item>`
+- method `std::collections::BTreeMap::range`: not available: none of these holds: `f64: RangeBounds<luau_vm::Item>`, `&str: RangeBounds<luau_vm::Item>`
+- method `std::collections::BTreeMap::range_mut`: not available: none of these holds: `f64: RangeBounds<luau_vm::Item>`, `&str: RangeBounds<luau_vm::Item>`
 - method `std::collections::BTreeMap::remove`: offered as `(&mut BTreeMap<K, V>, &Q) -> Option<V>`
 - method `std::collections::BTreeMap::remove_entry`: offered as `(&mut BTreeMap<K, V>, &Q) -> Option<(K, V)>`
-- method `std::collections::BTreeMap::retain`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a Item, &'b mut Item)`, `for<'a, 'b> &str: FnMut(&'a Item, &'b mut Item)`
+- method `std::collections::BTreeMap::retain`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a luau_vm::Item, &'b mut luau_vm::Item)`, `for<'a, 'b> &str: FnMut(&'a luau_vm::Item, &'b mut luau_vm::Item)`
 - method `std::collections::BTreeMap::split_off`: offered as `(&mut BTreeMap<K, V>, &Q) -> BTreeMap<K, V>`
 - method `std::collections::BTreeMap::try_insert`: not available: it is not in stable Rust (`map_try_insert`)
 - method `std::collections::BTreeMap::upper_bound`: not available: it is not in stable Rust (`btree_cursors`)
@@ -17740,7 +17740,7 @@
 - method `std::collections::BTreeSet::contains`: offered as `(&BTreeSet<T>, &Q) -> bool`
 - method `std::collections::BTreeSet::difference`: not available: it gives `std::collections::btree_set::Difference<'a, T>`
 - method `std::collections::BTreeSet::entry`: not available: it is not in stable Rust (`btree_set_entry`)
-- method `std::collections::BTreeSet::extract_if`: not available: none of these holds: `f64: RangeBounds<Item>`, `&str: RangeBounds<Item>`
+- method `std::collections::BTreeSet::extract_if`: not available: none of these holds: `f64: RangeBounds<luau_vm::Item>`, `&str: RangeBounds<luau_vm::Item>`
 - method `std::collections::BTreeSet::first`: offered as `(&BTreeSet<T>) -> Option<&T>`
 - method `std::collections::BTreeSet::get`: offered as `(&BTreeSet<T>, &Q) -> Option<&T>`
 - method `std::collections::BTreeSet::get_or_insert`: not available: it is not in stable Rust (`btree_set_entry`)
@@ -17760,10 +17760,10 @@
 - associated function `std::collections::BTreeSet::new_in`: not available: it is not in stable Rust (`btreemap_alloc`)
 - method `std::collections::BTreeSet::pop_first`: offered as `(&mut BTreeSet<T>) -> Option<T>`
 - method `std::collections::BTreeSet::pop_last`: offered as `(&mut BTreeSet<T>) -> Option<T>`
-- method `std::collections::BTreeSet::range`: not available: none of these holds: `f64: RangeBounds<Item>`, `&str: RangeBounds<Item>`
+- method `std::collections::BTreeSet::range`: not available: none of these holds: `f64: RangeBounds<luau_vm::Item>`, `&str: RangeBounds<luau_vm::Item>`
 - method `std::collections::BTreeSet::remove`: offered as `(&mut BTreeSet<T>, &Q) -> bool`
 - method `std::collections::BTreeSet::replace`: offered as `(&mut BTreeSet<T>, T) -> Option<T>`
-- method `std::collections::BTreeSet::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`
+- method `std::collections::BTreeSet::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a luau_vm::Item)`, `for<'a> &str: FnMut(&'a luau_vm::Item)`
 - method `std::collections::BTreeSet::split_off`: offered as `(&mut BTreeSet<T>, &Q) -> BTreeSet<T>`
 - method `std::collections::BTreeSet::symmetric_difference`: not available: it gives `std::collections::btree_set::SymmetricDifference<'a, T>`
 - method `std::collections::BTreeSet::take`: offered as `(&mut BTreeSet<T>, &Q) -> Option<T>`
@@ -17795,7 +17795,7 @@
 - method `std::collections::BinaryHeap::push`: offered as `(&mut BinaryHeap<T>, T) -> ()`
 - method `std::collections::BinaryHeap::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::collections::BinaryHeap::reserve_exact`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
-- method `std::collections::BinaryHeap::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`
+- method `std::collections::BinaryHeap::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a luau_vm::Item)`, `for<'a> &str: FnMut(&'a luau_vm::Item)`
 - method `std::collections::BinaryHeap::shrink_to`: offered as `(&mut BinaryHeap<T>, usize) -> ()`
 - method `std::collections::BinaryHeap::shrink_to_fit`: offered as `(&mut BinaryHeap<T>) -> ()`
 - method `std::collections::BinaryHeap::try_reserve`: offered as `(&mut BinaryHeap<T>, usize) -> (), or the error 'try_reserve_error'`
@@ -17808,7 +17808,7 @@
 - method `std::collections::HashMap::contains_key`: offered as `(&HashMap<K, V>, &Q) -> bool`
 - method `std::collections::HashMap::drain`: not available: it gives `std::collections::hash_map::Drain<'_, K, V>`
 - method `std::collections::HashMap::entry`: not available: it gives `std::collections::hash_map::Entry<'_, K, V>`
-- method `std::collections::HashMap::extract_if`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a Item, &'b mut Item)`, `for<'a, 'b> &str: FnMut(&'a Item, &'b mut Item)`
+- method `std::collections::HashMap::extract_if`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a luau_vm::Item, &'b mut luau_vm::Item)`, `for<'a, 'b> &str: FnMut(&'a luau_vm::Item, &'b mut luau_vm::Item)`
 - method `std::collections::HashMap::get`: offered as `(&HashMap<K, V>, &Q) -> Option<&V>`
 - method `std::collections::HashMap::get_disjoint_mut`: not available: it takes `[&Q; N]`
 - method `std::collections::HashMap::get_disjoint_unchecked_mut`: not available: it is unsafe
@@ -17828,7 +17828,7 @@
 - method `std::collections::HashMap::remove`: offered as `(&mut HashMap<K, V>, &Q) -> Option<V>`
 - method `std::collections::HashMap::remove_entry`: offered as `(&mut HashMap<K, V>, &Q) -> Option<(K, V)>`
 - method `std::collections::HashMap::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
-- method `std::collections::HashMap::retain`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a Item, &'b mut Item)`, `for<'a, 'b> &str: FnMut(&'a Item, &'b mut Item)`
+- method `std::collections::HashMap::retain`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a luau_vm::Item, &'b mut luau_vm::Item)`, `for<'a, 'b> &str: FnMut(&'a luau_vm::Item, &'b mut luau_vm::Item)`
 - method `std::collections::HashMap::shrink_to`: offered as `(&mut HashMap<K, V>, usize) -> ()`
 - method `std::collections::HashMap::shrink_to_fit`: offered as `(&mut HashMap<K, V>) -> ()`
 - method `std::collections::HashMap::try_insert`: not available: it is not in stable Rust (`map_try_insert`)
@@ -17848,7 +17848,7 @@
 - method `std::collections::HashSet::difference`: not available: it gives `std::collections::hash_set::Difference<'a, T, RandomState>`
 - method `std::collections::HashSet::drain`: not available: it gives `std::collections::hash_set::Drain<'_, T>`
 - method `std::collections::HashSet::entry`: not available: it is not in stable Rust (`hash_set_entry`)
-- method `std::collections::HashSet::extract_if`: not available: none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`
+- method `std::collections::HashSet::extract_if`: not available: none of these holds: `for<'a> f64: FnMut(&'a luau_vm::Item)`, `for<'a> &str: FnMut(&'a luau_vm::Item)`
 - method `std::collections::HashSet::get`: offered as `(&HashSet<T>, &Q) -> Option<&T>`
 - method `std::collections::HashSet::get_or_insert`: not available: it is not in stable Rust (`hash_set_entry`)
 - method `std::collections::HashSet::get_or_insert_with`: not available: it is not in stable Rust (`hash_set_entry`)
@@ -17866,7 +17866,7 @@
 - method `std::collections::HashSet::remove`: offered as `(&mut HashSet<T>, &Q) -> bool`
 - method `std::collections::HashSet::replace`: offered as `(&mut HashSet<T>, T) -> Option<T>`
 - method `std::collections::HashSet::reserve`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
-- method `std::collections::HashSet::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`
+- method `std::collections::HashSet::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a luau_vm::Item)`, `for<'a> &str: FnMut(&'a luau_vm::Item)`
 - method `std::collections::HashSet::shrink_to`: offered as `(&mut HashSet<T>, usize) -> ()`
 - method `std::collections::HashSet::shrink_to_fit`: offered as `(&mut HashSet<T>) -> ()`
 - method `std::collections::HashSet::symmetric_difference`: not available: it gives `std::collections::hash_set::SymmetricDifference<'a, T, RandomState>`
@@ -17889,7 +17889,7 @@
 - method `std::collections::LinkedList::cursor_back_mut`: not available: it is not in stable Rust (`linked_list_cursors`)
 - method `std::collections::LinkedList::cursor_front`: not available: it is not in stable Rust (`linked_list_cursors`)
 - method `std::collections::LinkedList::cursor_front_mut`: not available: it is not in stable Rust (`linked_list_cursors`)
-- method `std::collections::LinkedList::extract_if`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut Item)`, `for<'a> &str: FnMut(&'a mut Item)`
+- method `std::collections::LinkedList::extract_if`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut luau_vm::Item)`, `for<'a> &str: FnMut(&'a mut luau_vm::Item)`
 - method `std::collections::LinkedList::front`: offered as `(&LinkedList<T>) -> Option<&T>`
 - method `std::collections::LinkedList::front_mut`: not available: it gives `Option<&mut T>`
 - method `std::collections::LinkedList::is_empty`: offered as `(&LinkedList<T>) -> bool`
@@ -17921,7 +17921,7 @@
 - method `std::collections::VecDeque::back`: offered as `(&VecDeque<T>) -> Option<&T>`
 - method `std::collections::VecDeque::back_mut`: not available: it gives `Option<&mut T>`
 - method `std::collections::VecDeque::binary_search`: not available: it fails with `usize`, which is no `Error`
-- method `std::collections::VecDeque::binary_search_by`: not available: none of these holds: `f64: FnMut(&Item)`, `&str: FnMut(&Item)`
+- method `std::collections::VecDeque::binary_search_by`: not available: none of these holds: `f64: FnMut(&luau_vm::Item)`, `&str: FnMut(&luau_vm::Item)`
 - method `std::collections::VecDeque::binary_search_by_key`: not available: `str: Sized` does not hold
 - method `std::collections::VecDeque::capacity`: offered as `(&VecDeque<T>) -> usize`
 - method `std::collections::VecDeque::clear`: offered as `(&mut VecDeque<T>) -> ()`
@@ -17943,11 +17943,11 @@
 - method `std::collections::VecDeque::make_contiguous`: not available: it gives `&mut [T]`
 - associated function `std::collections::VecDeque::new`: offered as `() -> VecDeque<T>`
 - associated function `std::collections::VecDeque::new_in`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::collections::VecDeque::partition_point`: not available: none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`
+- method `std::collections::VecDeque::partition_point`: not available: none of these holds: `for<'a> f64: FnMut(&'a luau_vm::Item)`, `for<'a> &str: FnMut(&'a luau_vm::Item)`
 - method `std::collections::VecDeque::pop_back`: offered as `(&mut VecDeque<T>) -> Option<T>`
-- method `std::collections::VecDeque::pop_back_if`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut Item)`, `for<'a> &str: FnOnce(&'a mut Item)`
+- method `std::collections::VecDeque::pop_back_if`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut luau_vm::Item)`, `for<'a> &str: FnOnce(&'a mut luau_vm::Item)`
 - method `std::collections::VecDeque::pop_front`: offered as `(&mut VecDeque<T>) -> Option<T>`
-- method `std::collections::VecDeque::pop_front_if`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut Item)`, `for<'a> &str: FnOnce(&'a mut Item)`
+- method `std::collections::VecDeque::pop_front_if`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut luau_vm::Item)`, `for<'a> &str: FnOnce(&'a mut luau_vm::Item)`
 - method `std::collections::VecDeque::prepend`: not available: it is not in stable Rust (`deque_extend_front`)
 - method `std::collections::VecDeque::prepend_from_within`: not available: it is not in stable Rust (`deque_extend_front`)
 - method `std::collections::VecDeque::push_back`: offered as `(&mut VecDeque<T>, T) -> ()`
@@ -17961,9 +17961,9 @@
 - method `std::collections::VecDeque::reserve_exact`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::collections::VecDeque::resize`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::collections::VecDeque::resize_with`: not available: none of these holds: `f64: FnMut()`, `&str: FnMut()`
-- method `std::collections::VecDeque::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`
+- method `std::collections::VecDeque::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a luau_vm::Item)`, `for<'a> &str: FnMut(&'a luau_vm::Item)`
 - method `std::collections::VecDeque::retain_back`: offered as `(&mut VecDeque<T>, usize) -> ()`
-- method `std::collections::VecDeque::retain_mut`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut Item)`, `for<'a> &str: FnMut(&'a mut Item)`
+- method `std::collections::VecDeque::retain_mut`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut luau_vm::Item)`, `for<'a> &str: FnMut(&'a mut luau_vm::Item)`
 - method `std::collections::VecDeque::rotate_left`: offered as `(&mut VecDeque<T>, usize) -> ()`
 - method `std::collections::VecDeque::rotate_right`: offered as `(&mut VecDeque<T>, usize) -> ()`
 - method `std::collections::VecDeque::shrink_to`: offered as `(&mut VecDeque<T>, usize) -> ()`
@@ -18697,7 +18697,7 @@
 - trait `std::fmt::LowerHex`: not available: scripts only get functions
 - method `std::fmt::LowerHex::fmt`: not available: it belongs to a trait
 - struct `std::fmt::NumBuffer`: a table
-- associated function `std::fmt::NumBuffer::new`: not available: `Item: core::fmt::num_buffer::NumBufferTrait` does not hold
+- associated function `std::fmt::NumBuffer::new`: not available: `luau_vm::Item: core::fmt::num_buffer::NumBufferTrait` does not hold
 - trait `std::fmt::Octal`: not available: scripts only get functions
 - method `std::fmt::Octal::fmt`: not available: it belongs to a trait
 - trait `std::fmt::Pointer`: not available: scripts only get functions
@@ -18753,7 +18753,7 @@
 - method `std::fmt::Write::write_fmt`: not available: it belongs to a trait
 - method `std::fmt::Write::write_str`: not available: it belongs to a trait
 - function `std::fmt::format`: not available: it takes `Arguments<'_>`
-- function `std::fmt::from_fn`: not available: `for<'a, 'b> Item: Fn(&'a mut Formatter<'b>)` does not hold
+- function `std::fmt::from_fn`: not available: `for<'a, 'b> luau_vm::Item: Fn(&'a mut Formatter<'b>)` does not hold
 - function `std::fmt::write`: not available: it takes `&mut dyn std::fmt::Write`
 - macro `std::format`: not available: scripts only get functions
 - macro `std::format_args`: not available: scripts only get functions
@@ -18877,7 +18877,7 @@
 - function `std::future::async_drop_in_place`: not available: it is not in stable Rust (`async_drop`)
 - macro `std::future::join`: not available: it is not in stable Rust (`future_join`)
 - function `std::future::pending`: offered as `() -> std::future::Pending<T>`
-- function `std::future::poll_fn`: not available: `for<'a, 'b> Item: FnMut(&'a mut Context<'b>)` does not hold
+- function `std::future::poll_fn`: not available: `for<'a, 'b> luau_vm::Item: FnMut(&'a mut Context<'b>)` does not hold
 - function `std::future::ready`: offered as `(T) -> std::future::Ready<T>`
 - macro `std::gca`: not available: it is not in stable Rust (`gca_min_const_items`)
 - module `std::hash`: a table
@@ -19387,19 +19387,19 @@
 - method `std::io::BufReader::get_mut`: not available: it gives `&mut R`
 - method `std::io::BufReader::get_ref`: offered as `(&BufReader<R>) -> &R`
 - method `std::io::BufReader::into_inner`: offered as `(BufReader<R>) -> R`
-- associated function `std::io::BufReader::new`: not available: `Item: std::io::Read` does not hold
+- associated function `std::io::BufReader::new`: not available: `luau_vm::Item: std::io::Read` does not hold
 - method `std::io::BufReader::peek`: not available: it is not in stable Rust (`bufreader_peek`)
-- method `std::io::BufReader::seek_relative`: not available: `Item: Seek` does not hold
-- associated function `std::io::BufReader::with_capacity`: not available: `Item: std::io::Read` does not hold
+- method `std::io::BufReader::seek_relative`: not available: `luau_vm::Item: Seek` does not hold
+- associated function `std::io::BufReader::with_capacity`: not available: `luau_vm::Item: std::io::Read` does not hold
 - struct `std::io::BufWriter`: a table
-- method `std::io::BufWriter::buffer`: not available: `Item: std::io::Write` does not hold
-- method `std::io::BufWriter::capacity`: not available: `Item: std::io::Write` does not hold
-- method `std::io::BufWriter::get_mut`: not available: `Item: std::io::Write` does not hold
-- method `std::io::BufWriter::get_ref`: not available: `Item: std::io::Write` does not hold
-- method `std::io::BufWriter::into_inner`: not available: `Item: std::io::Write` does not hold
-- method `std::io::BufWriter::into_parts`: not available: `Item: std::io::Write` does not hold
-- associated function `std::io::BufWriter::new`: not available: `Item: std::io::Write` does not hold
-- associated function `std::io::BufWriter::with_capacity`: not available: `Item: std::io::Write` does not hold
+- method `std::io::BufWriter::buffer`: not available: `luau_vm::Item: std::io::Write` does not hold
+- method `std::io::BufWriter::capacity`: not available: `luau_vm::Item: std::io::Write` does not hold
+- method `std::io::BufWriter::get_mut`: not available: `luau_vm::Item: std::io::Write` does not hold
+- method `std::io::BufWriter::get_ref`: not available: `luau_vm::Item: std::io::Write` does not hold
+- method `std::io::BufWriter::into_inner`: not available: `luau_vm::Item: std::io::Write` does not hold
+- method `std::io::BufWriter::into_parts`: not available: `luau_vm::Item: std::io::Write` does not hold
+- associated function `std::io::BufWriter::new`: not available: `luau_vm::Item: std::io::Write` does not hold
+- associated function `std::io::BufWriter::with_capacity`: not available: `luau_vm::Item: std::io::Write` does not hold
 - struct `std::io::Bytes`: a table
 - struct `std::io::Chain`: a table
 - method `std::io::Chain::get_mut`: not available: it gives `(&mut T, &mut U)`
@@ -19488,11 +19488,11 @@
 - trait `std::io::IsTerminal`: not available: scripts only get functions
 - method `std::io::IsTerminal::is_terminal`: not available: it belongs to a trait
 - struct `std::io::LineWriter`: a table
-- method `std::io::LineWriter::get_mut`: not available: `Item: std::io::Write` does not hold
-- method `std::io::LineWriter::get_ref`: not available: `Item: std::io::Write` does not hold
-- method `std::io::LineWriter::into_inner`: not available: `Item: std::io::Write` does not hold
-- associated function `std::io::LineWriter::new`: not available: `Item: std::io::Write` does not hold
-- associated function `std::io::LineWriter::with_capacity`: not available: `Item: std::io::Write` does not hold
+- method `std::io::LineWriter::get_mut`: not available: `luau_vm::Item: std::io::Write` does not hold
+- method `std::io::LineWriter::get_ref`: not available: `luau_vm::Item: std::io::Write` does not hold
+- method `std::io::LineWriter::into_inner`: not available: `luau_vm::Item: std::io::Write` does not hold
+- associated function `std::io::LineWriter::new`: not available: `luau_vm::Item: std::io::Write` does not hold
+- associated function `std::io::LineWriter::with_capacity`: not available: `luau_vm::Item: std::io::Write` does not hold
 - struct `std::io::Lines`: a table
 - struct `std::io::PipeReader`: a table
 - method `std::io::PipeReader::try_clone`: offered as `(&PipeReader) -> PipeReader, or an error by its kind, else 'error'`
@@ -19748,12 +19748,12 @@
 - struct `std::iter::Once`: a table
 - struct `std::iter::OnceWith`: a table
 - struct `std::iter::Peekable`: a table
-- method `std::iter::Peekable::next_if`: not available: `Item: Iterator` does not hold
-- method `std::iter::Peekable::next_if_eq`: not available: `Item: Iterator` does not hold
-- method `std::iter::Peekable::next_if_map`: not available: `Item: Iterator` does not hold
-- method `std::iter::Peekable::next_if_map_mut`: not available: `Item: Iterator` does not hold
-- method `std::iter::Peekable::peek`: not available: `Item: Iterator` does not hold
-- method `std::iter::Peekable::peek_mut`: not available: `Item: Iterator` does not hold
+- method `std::iter::Peekable::next_if`: not available: `luau_vm::Item: Iterator` does not hold
+- method `std::iter::Peekable::next_if_eq`: not available: `luau_vm::Item: Iterator` does not hold
+- method `std::iter::Peekable::next_if_map`: not available: `luau_vm::Item: Iterator` does not hold
+- method `std::iter::Peekable::next_if_map_mut`: not available: `luau_vm::Item: Iterator` does not hold
+- method `std::iter::Peekable::peek`: not available: `luau_vm::Item: Iterator` does not hold
+- method `std::iter::Peekable::peek_mut`: not available: `luau_vm::Item: Iterator` does not hold
 - trait `std::iter::Product`: not available: scripts only get functions
 - associated function `std::iter::Product::product`: not available: it belongs to a trait
 - struct `std::iter::Repeat`: a table
@@ -19786,14 +19786,14 @@
 - function `std::iter::chain`: not available: none of these holds: `f64: IntoIterator`, `&str: IntoIterator`
 - function `std::iter::empty`: offered as `() -> std::iter::Empty<T>`
 - function `std::iter::from_coroutine`: not available: it is not in stable Rust (`iter_from_coroutine`)
-- function `std::iter::from_fn`: not available: `Item: FnMut()` does not hold
+- function `std::iter::from_fn`: not available: `luau_vm::Item: FnMut()` does not hold
 - macro `std::iter::iter`: not available: it is not in stable Rust (`iter_macro`)
 - function `std::iter::once`: offered as `(T) -> std::iter::Once<T>`
-- function `std::iter::once_with`: not available: `Item: FnOnce()` does not hold
+- function `std::iter::once_with`: not available: `luau_vm::Item: FnOnce()` does not hold
 - function `std::iter::repeat`: offered as `(T) -> std::iter::Repeat<T>`, which a script writes as `["repeat"]`
 - function `std::iter::repeat_n`: offered as `(T, usize) -> RepeatN<T>`
-- function `std::iter::repeat_with`: not available: `Item: FnMut()` does not hold
-- function `std::iter::successors`: not available: `for<'a> Item: FnMut(&'a Item)` does not hold
+- function `std::iter::repeat_with`: not available: `luau_vm::Item: FnMut()` does not hold
+- function `std::iter::successors`: not available: `for<'a> luau_vm::Item: FnMut(&'a luau_vm::Item)` does not hold
 - function `std::iter::zip`: not available: none of these holds: `f64: IntoIterator`, `&str: IntoIterator`
 - macro `std::line`: not available: scripts only get functions
 - macro `std::log_syntax`: not available: it is not in stable Rust (`log_syntax`)
@@ -19865,8 +19865,8 @@
 - field `std::mem::Assume::validity`: not available: it is not in stable Rust (`transmutability`)
 - struct `std::mem::Discriminant`: a table
 - struct `std::mem::DropGuard`: a table
-- associated function `std::mem::DropGuard::dismiss`: not available: `Item: FnOnce(Item)` does not hold
-- associated function `std::mem::DropGuard::new`: not available: `Item: FnOnce(Item)` does not hold
+- associated function `std::mem::DropGuard::dismiss`: not available: `luau_vm::Item: FnOnce(luau_vm::Item)` does not hold
+- associated function `std::mem::DropGuard::new`: not available: `luau_vm::Item: FnOnce(luau_vm::Item)` does not hold
 - struct `std::mem::ManuallyDrop`: a table
 - associated function `std::mem::ManuallyDrop::drop`: not available: it is unsafe
 - associated function `std::mem::ManuallyDrop::into_inner`: offered as `(ManuallyDrop<T>) -> T`
@@ -20391,7 +20391,7 @@
 - associated function `std::num::NonZero::from_str_radix`: not available: it gives `NonZero<u64>`
 - associated function `std::num::NonZero::from_str_radix`: not available: it gives `NonZero<u8>`
 - associated function `std::num::NonZero::from_str_radix`: not available: it gives `NonZero<usize>`
-- method `std::num::NonZero::get`: not available: `Item: ZeroablePrimitive` does not hold
+- method `std::num::NonZero::get`: not available: `luau_vm::Item: ZeroablePrimitive` does not hold
 - method `std::num::NonZero::highest_one`: not available: it takes `NonZero<i128>`
 - method `std::num::NonZero::highest_one`: not available: it takes `NonZero<i16>`
 - method `std::num::NonZero::highest_one`: not available: it takes `NonZero<i32>`
@@ -20494,7 +20494,7 @@
 - method `std::num::NonZero::midpoint`: not available: it takes `NonZero<u64>`
 - method `std::num::NonZero::midpoint`: not available: it takes `NonZero<u8>`
 - method `std::num::NonZero::midpoint`: not available: it takes `NonZero<usize>`
-- associated function `std::num::NonZero::new`: not available: `Item: ZeroablePrimitive` does not hold
+- associated function `std::num::NonZero::new`: not available: `luau_vm::Item: ZeroablePrimitive` does not hold
 - associated function `std::num::NonZero::new_unchecked`: not available: it is unsafe
 - method `std::num::NonZero::overflowing_abs`: not available: it takes `NonZero<i128>`
 - method `std::num::NonZero::overflowing_abs`: not available: it takes `NonZero<i16>`
@@ -21709,7 +21709,7 @@
 - method `std::ops::Bound::as_ref`: not available: it gives `Bound<&T>`
 - method `std::ops::Bound::cloned`: not available: it takes `Bound<&T>`
 - method `std::ops::Bound::copied`: not available: it is not in stable Rust (`bound_copied`)
-- method `std::ops::Bound::map`: not available: none of these holds: `f64: FnOnce(Item)`, `&str: FnOnce(Item)`
+- method `std::ops::Bound::map`: not available: none of these holds: `f64: FnOnce(luau_vm::Item)`, `&str: FnOnce(luau_vm::Item)`
 - foreign type `std::ops::Code`: not available: it is not in stable Rust (`fn_static`)
 - trait `std::ops::CoerceUnsized`: not available: it is not in stable Rust (`coerce_unsized`)
 - enum `std::ops::ControlFlow`: a table
@@ -21724,7 +21724,7 @@
 - method `std::ops::ControlFlow::into_value`: not available: it is not in stable Rust (`control_flow_into_value`)
 - method `std::ops::ControlFlow::is_break`: offered as `(&ControlFlow<B>) -> bool`
 - method `std::ops::ControlFlow::is_continue`: offered as `(&ControlFlow<B>) -> bool`
-- method `std::ops::ControlFlow::map_break`: not available: none of these holds: `f64: FnOnce(Item)`, `&str: FnOnce(Item)`
+- method `std::ops::ControlFlow::map_break`: not available: none of these holds: `f64: FnOnce(luau_vm::Item)`, `&str: FnOnce(luau_vm::Item)`
 - method `std::ops::ControlFlow::map_continue`: not available: none of these holds: `f64: FnOnce(())`, `&str: FnOnce(())`
 - trait `std::ops::Coroutine`: not available: it is not in stable Rust (`coroutine_trait`)
 - associated type `std::ops::Coroutine::Return`: not available: it is not in stable Rust (`coroutine_trait`)
@@ -22575,20 +22575,20 @@
 - function `std::path::is_separator`: not available: it takes `char`
 - module `std::pin`: a table
 - struct `std::pin::Pin`: a table
-- method `std::pin::Pin::as_deref_mut`: not available: `Item: DerefMut` does not hold
-- method `std::pin::Pin::as_mut`: not available: `Item: DerefMut` does not hold
-- method `std::pin::Pin::as_ref`: not available: `Item: Deref` does not hold
+- method `std::pin::Pin::as_deref_mut`: not available: `luau_vm::Item: DerefMut` does not hold
+- method `std::pin::Pin::as_mut`: not available: `luau_vm::Item: DerefMut` does not hold
+- method `std::pin::Pin::as_ref`: not available: `luau_vm::Item: Deref` does not hold
 - method `std::pin::Pin::get_mut`: not available: it takes `Pin<&mut T>`
 - method `std::pin::Pin::get_ref`: not available: it takes `Pin<&T>`
 - method `std::pin::Pin::get_unchecked_mut`: not available: it is unsafe
-- associated function `std::pin::Pin::into_inner`: not available: `Item: Deref` does not hold
+- associated function `std::pin::Pin::into_inner`: not available: `luau_vm::Item: Deref` does not hold
 - associated function `std::pin::Pin::into_inner_unchecked`: not available: it is unsafe
 - method `std::pin::Pin::into_ref`: not available: it takes `Pin<&mut T>`
 - method `std::pin::Pin::map_unchecked`: not available: it is unsafe
 - method `std::pin::Pin::map_unchecked_mut`: not available: it is unsafe
-- associated function `std::pin::Pin::new`: not available: `Item: Deref` does not hold
+- associated function `std::pin::Pin::new`: not available: `luau_vm::Item: Deref` does not hold
 - associated function `std::pin::Pin::new_unchecked`: not available: it is unsafe
-- method `std::pin::Pin::set`: not available: `Item: DerefMut` does not hold
+- method `std::pin::Pin::set`: not available: `luau_vm::Item: DerefMut` does not hold
 - associated function `std::pin::Pin::static_mut`: not available: it takes `&mut T`
 - associated function `std::pin::Pin::static_ref`: not available: it gives `Pin<&str>`
 - trait `std::pin::PinSafePointer`: not available: it is not in stable Rust (`pin_coerce_unsized_trait`)
@@ -25070,18 +25070,18 @@
 - method `std::range::Range::contains`: offered as `(&std::range::Range<Idx>, &U) -> bool`
 - field `std::range::Range::end`: not available: scripts only get functions
 - method `std::range::Range::is_empty`: offered as `(&std::range::Range<Idx>) -> bool`
-- method `std::range::Range::iter`: not available: `Item: Step` does not hold
+- method `std::range::Range::iter`: not available: `luau_vm::Item: Step` does not hold
 - field `std::range::Range::start`: not available: scripts only get functions
 - struct `std::range::RangeFrom`: a table
 - method `std::range::RangeFrom::contains`: offered as `(&std::range::RangeFrom<Idx>, &U) -> bool`
-- method `std::range::RangeFrom::iter`: not available: `Item: Step` does not hold
+- method `std::range::RangeFrom::iter`: not available: `luau_vm::Item: Step` does not hold
 - field `std::range::RangeFrom::start`: not available: scripts only get functions
 - struct `std::range::RangeFromIter`: a table
 - method `std::range::RangeFromIter::remainder`: not available: it is not in stable Rust (`new_range_remainder`)
 - struct `std::range::RangeInclusive`: a table
 - method `std::range::RangeInclusive::contains`: offered as `(&std::range::RangeInclusive<Idx>, &U) -> bool`
 - method `std::range::RangeInclusive::is_empty`: offered as `(&std::range::RangeInclusive<Idx>) -> bool`
-- method `std::range::RangeInclusive::iter`: not available: `Item: Step` does not hold
+- method `std::range::RangeInclusive::iter`: not available: `luau_vm::Item: Step` does not hold
 - field `std::range::RangeInclusive::last`: not available: scripts only get functions
 - field `std::range::RangeInclusive::start`: not available: scripts only get functions
 - struct `std::range::RangeInclusiveIter`: a table
@@ -25116,9 +25116,9 @@
 - associated function `std::rc::Rc::into_raw`: not available: it gives `*const T`
 - associated function `std::rc::Rc::into_raw_with_allocator`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::rc::Rc::make_mut`: not available: it gives `&mut T`
-- associated function `std::rc::Rc::map`: not available: none of these holds: `for<'a> f64: FnOnce(&'a Item)`, `for<'a> &str: FnOnce(&'a Item)`
+- associated function `std::rc::Rc::map`: not available: none of these holds: `for<'a> f64: FnOnce(&'a luau_vm::Item)`, `for<'a> &str: FnOnce(&'a luau_vm::Item)`
 - associated function `std::rc::Rc::new`: offered as `(T) -> Rc<T>`
-- associated function `std::rc::Rc::new_cyclic`: not available: none of these holds: `for<'a> f64: FnOnce(&'a std::rc::Weak<Item>)`, `for<'a> &str: FnOnce(&'a std::rc::Weak<Item>)`
+- associated function `std::rc::Rc::new_cyclic`: not available: none of these holds: `for<'a> f64: FnOnce(&'a std::rc::Weak<luau_vm::Item>)`, `for<'a> &str: FnOnce(&'a std::rc::Weak<luau_vm::Item>)`
 - associated function `std::rc::Rc::new_cyclic_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::rc::Rc::new_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::rc::Rc::new_uninit`: not available: it gives `Rc<MaybeUninit<T>>`
@@ -30185,7 +30185,7 @@
 - associated function `std::sync::Arc::clone_from_ref_in`: not available: it is not in stable Rust (`clone_from_ref`)
 - associated function `std::sync::Arc::decrement_strong_count`: not available: it is unsafe
 - associated function `std::sync::Arc::decrement_strong_count_in`: not available: it is not in stable Rust (`allocator_ext`)
-- method `std::sync::Arc::downcast`: not available: `Item: Send` does not hold
+- method `std::sync::Arc::downcast`: not available: `luau_vm::Item: Send` does not hold
 - method `std::sync::Arc::downcast_unchecked`: not available: it is not in stable Rust (`downcast_unchecked`)
 - associated function `std::sync::Arc::downgrade`: offered as `(&Arc<T>) -> std::sync::Weak<T>`
 - associated function `std::sync::Arc::from_raw`: not available: it is unsafe
@@ -30200,9 +30200,9 @@
 - associated function `std::sync::Arc::into_raw_with_allocator`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::sync::Arc::is_unique`: not available: it is not in stable Rust (`arc_is_unique`)
 - associated function `std::sync::Arc::make_mut`: not available: it gives `&mut T`
-- associated function `std::sync::Arc::map`: not available: none of these holds: `for<'a> f64: FnOnce(&'a Item)`, `for<'a> &str: FnOnce(&'a Item)`
+- associated function `std::sync::Arc::map`: not available: none of these holds: `for<'a> f64: FnOnce(&'a luau_vm::Item)`, `for<'a> &str: FnOnce(&'a luau_vm::Item)`
 - associated function `std::sync::Arc::new`: offered as `(T) -> Arc<T>`
-- associated function `std::sync::Arc::new_cyclic`: not available: none of these holds: `for<'a> f64: FnOnce(&'a std::sync::Weak<Item>)`, `for<'a> &str: FnOnce(&'a std::sync::Weak<Item>)`
+- associated function `std::sync::Arc::new_cyclic`: not available: none of these holds: `for<'a> f64: FnOnce(&'a std::sync::Weak<luau_vm::Item>)`, `for<'a> &str: FnOnce(&'a std::sync::Weak<luau_vm::Item>)`
 - associated function `std::sync::Arc::new_cyclic_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::sync::Arc::new_in`: not available: it is not in stable Rust (`allocator_ext`)
 - associated function `std::sync::Arc::new_uninit`: not available: it gives `Arc<MaybeUninit<T>>`
@@ -30247,14 +30247,14 @@
 - method `std::sync::Condvar::wait_timeout_while`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut _)`, `for<'a> &str: FnMut(&'a mut _)`
 - method `std::sync::Condvar::wait_while`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut _)`, `for<'a> &str: FnMut(&'a mut _)`
 - struct `std::sync::LazyLock`: a table
-- associated function `std::sync::LazyLock::force`: offered as `(&LazyLock<T, fn() -> Item>) -> &T`
+- associated function `std::sync::LazyLock::force`: offered as `(&LazyLock<T, fn() -> luau_vm::Item>) -> &T`
 - associated function `std::sync::LazyLock::force_mut`: not available: it gives `&mut T`
-- associated function `std::sync::LazyLock::get`: offered as `(&LazyLock<T, fn() -> Item>) -> Option<&T>`
+- associated function `std::sync::LazyLock::get`: offered as `(&LazyLock<T, fn() -> luau_vm::Item>) -> Option<&T>`
 - associated function `std::sync::LazyLock::get_mut`: not available: it gives `Option<&mut T>`
 - associated function `std::sync::LazyLock::get_unchecked`: not available: it is not in stable Rust (`once_lazy_lock_get_unchecked`)
 - associated function `std::sync::LazyLock::get_unchecked_mut`: not available: it is not in stable Rust (`once_lazy_lock_get_unchecked`)
 - associated function `std::sync::LazyLock::into_inner`: not available: it is not in stable Rust (`lazy_cell_into_inner`)
-- associated function `std::sync::LazyLock::new`: not available: it takes `fn() -> Item`
+- associated function `std::sync::LazyLock::new`: not available: it takes `fn() -> luau_vm::Item`
 - type alias `std::sync::LockResult`: not available: scripts only get functions
 - struct `std::sync::MappedMutexGuard`: not available: it is not in stable Rust (`mapped_lock_guards`)
 - associated function `std::sync::MappedMutexGuard::filter_map`: not available: it is not in stable Rust (`mapped_lock_guards`)
@@ -31361,7 +31361,7 @@
 - field `std::task::Poll::Ready::0`: not available: scripts only get functions
 - method `std::task::Poll::is_pending`: offered as `(&Poll<T>) -> bool`
 - method `std::task::Poll::is_ready`: offered as `(&Poll<T>) -> bool`
-- method `std::task::Poll::map`: not available: none of these holds: `f64: FnOnce(Item)`, `&str: FnOnce(Item)`
+- method `std::task::Poll::map`: not available: none of these holds: `f64: FnOnce(luau_vm::Item)`, `&str: FnOnce(luau_vm::Item)`
 - method `std::task::Poll::map_err`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
 - method `std::task::Poll::map_err`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
 - method `std::task::Poll::map_ok`: not available: none of these holds: `f64: FnOnce(_)`, `&str: FnOnce(_)`
@@ -31392,7 +31392,7 @@
 - method `std::thread::Builder::name`: not available: it takes `String`
 - associated function `std::thread::Builder::new`: offered as `() -> Builder`
 - method `std::thread::Builder::no_hooks`: not available: it is not in stable Rust (`thread_spawn_hook`)
-- method `std::thread::Builder::spawn`: not available: `Item: Send` does not hold
+- method `std::thread::Builder::spawn`: not available: `luau_vm::Item: Send` does not hold
 - method `std::thread::Builder::spawn_scoped`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
 - method `std::thread::Builder::spawn_unchecked`: not available: it is unsafe
 - method `std::thread::Builder::stack_size`: offered as `(Builder, usize) -> Builder`
@@ -31401,18 +31401,18 @@
 - method `std::thread::JoinHandle::join`: not available: it fails with `Box<dyn Any + Send>`, which is no `Error`
 - method `std::thread::JoinHandle::thread`: not available: it gives `&Thread`
 - struct `std::thread::LocalKey`: a table
-- method `std::thread::LocalKey::get`: not available: `Item: Copy` does not hold
+- method `std::thread::LocalKey::get`: not available: `luau_vm::Item: Copy` does not hold
 - method `std::thread::LocalKey::replace`: not available: it takes `&LocalKey<Cell<T>>`
 - method `std::thread::LocalKey::replace`: not available: it takes `&LocalKey<RefCell<T>>`
 - method `std::thread::LocalKey::set`: not available: it takes `&LocalKey<Cell<T>>`
 - method `std::thread::LocalKey::set`: not available: it takes `&LocalKey<RefCell<T>>`
-- method `std::thread::LocalKey::take`: not available: `Item: Default` does not hold
-- method `std::thread::LocalKey::take`: not available: `Item: Default` does not hold
-- method `std::thread::LocalKey::try_with`: not available: none of these holds: `for<'a> f64: FnOnce(&'a Item)`, `for<'a> &str: FnOnce(&'a Item)`
-- method `std::thread::LocalKey::update`: not available: `Item: Copy` does not hold
-- method `std::thread::LocalKey::with`: not available: none of these holds: `for<'a> f64: FnOnce(&'a Item)`, `for<'a> &str: FnOnce(&'a Item)`
-- method `std::thread::LocalKey::with_borrow`: not available: none of these holds: `for<'a> f64: FnOnce(&'a Item)`, `for<'a> &str: FnOnce(&'a Item)`
-- method `std::thread::LocalKey::with_borrow_mut`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut Item)`, `for<'a> &str: FnOnce(&'a mut Item)`
+- method `std::thread::LocalKey::take`: not available: `luau_vm::Item: Default` does not hold
+- method `std::thread::LocalKey::take`: not available: `luau_vm::Item: Default` does not hold
+- method `std::thread::LocalKey::try_with`: not available: none of these holds: `for<'a> f64: FnOnce(&'a luau_vm::Item)`, `for<'a> &str: FnOnce(&'a luau_vm::Item)`
+- method `std::thread::LocalKey::update`: not available: `luau_vm::Item: Copy` does not hold
+- method `std::thread::LocalKey::with`: not available: none of these holds: `for<'a> f64: FnOnce(&'a luau_vm::Item)`, `for<'a> &str: FnOnce(&'a luau_vm::Item)`
+- method `std::thread::LocalKey::with_borrow`: not available: none of these holds: `for<'a> f64: FnOnce(&'a luau_vm::Item)`, `for<'a> &str: FnOnce(&'a luau_vm::Item)`
+- method `std::thread::LocalKey::with_borrow_mut`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut luau_vm::Item)`, `for<'a> &str: FnOnce(&'a mut luau_vm::Item)`
 - type alias `std::thread::Result`: not available: scripts only get functions
 - struct `std::thread::Scope`: a table
 - method `std::thread::Scope::spawn`: not available: none of these holds: `f64: FnOnce()`, `&str: FnOnce()`
@@ -31441,7 +31441,7 @@
 - function `std::thread::sleep`: offered as `(Duration) -> ()`
 - function `std::thread::sleep_ms`: offered as `(u32) -> ()`
 - function `std::thread::sleep_until`: not available: it is not in stable Rust (`thread_sleep_until`)
-- function `std::thread::spawn`: not available: `Item: Send` does not hold
+- function `std::thread::spawn`: not available: `luau_vm::Item: Send` does not hold
 - function `std::thread::yield_now`: offered as `() -> ()`
 - macro `std::thread_local`: not available: scripts only get functions
 - module `std::time`: a table
@@ -31575,8 +31575,8 @@
 - method `std::vec::Vec::clear`: offered as `(&mut Vec<T>) -> ()`
 - method `std::vec::Vec::const_make_global`: not available: it is not in stable Rust (`const_heap`)
 - method `std::vec::Vec::dedup`: offered as `(&mut Vec<T>) -> ()`
-- method `std::vec::Vec::dedup_by`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a mut Item, &'b mut Item)`, `for<'a, 'b> &str: FnMut(&'a mut Item, &'b mut Item)`
-- method `std::vec::Vec::dedup_by_key`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut Item)`, `for<'a> &str: FnMut(&'a mut Item)`
+- method `std::vec::Vec::dedup_by`: not available: none of these holds: `for<'a, 'b> f64: FnMut(&'a mut luau_vm::Item, &'b mut luau_vm::Item)`, `for<'a, 'b> &str: FnMut(&'a mut luau_vm::Item, &'b mut luau_vm::Item)`
+- method `std::vec::Vec::dedup_by_key`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut luau_vm::Item)`, `for<'a> &str: FnMut(&'a mut luau_vm::Item)`
 - method `std::vec::Vec::drain`: not available: none of these holds: `f64: RangeBounds<usize>`, `&str: RangeBounds<usize>`
 - method `std::vec::Vec::extend_from_slice`: not available: it takes `&[T]`
 - method `std::vec::Vec::extend_from_within`: not available: none of these holds: `f64: RangeBounds<usize>`, `&str: RangeBounds<usize>`
@@ -31603,7 +31603,7 @@
 - associated function `std::vec::Vec::new_in`: offered as `(std::alloc::Global) -> Vec<T>`
 - method `std::vec::Vec::peek_mut`: not available: it is not in stable Rust (`vec_peek_mut`)
 - method `std::vec::Vec::pop`: offered as `(&mut Vec<T>) -> Option<T>`
-- method `std::vec::Vec::pop_if`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut Item)`, `for<'a> &str: FnOnce(&'a mut Item)`
+- method `std::vec::Vec::pop_if`: not available: none of these holds: `for<'a> f64: FnOnce(&'a mut luau_vm::Item)`, `for<'a> &str: FnOnce(&'a mut luau_vm::Item)`
 - method `std::vec::Vec::push`: offered as `(&mut Vec<T>, T) -> ()`
 - method `std::vec::Vec::push_mut`: not available: it gives `&mut T`
 - method `std::vec::Vec::push_within_capacity`: not available: it is not in stable Rust (`vec_push_within_capacity`)
@@ -31613,8 +31613,8 @@
 - method `std::vec::Vec::reserve_exact`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::vec::Vec::resize`: not available: it aborts the program if there is too little memory, and `try_reserve` fails instead
 - method `std::vec::Vec::resize_with`: not available: none of these holds: `f64: FnMut()`, `&str: FnMut()`
-- method `std::vec::Vec::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a Item)`, `for<'a> &str: FnMut(&'a Item)`
-- method `std::vec::Vec::retain_mut`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut Item)`, `for<'a> &str: FnMut(&'a mut Item)`
+- method `std::vec::Vec::retain`: not available: none of these holds: `for<'a> f64: FnMut(&'a luau_vm::Item)`, `for<'a> &str: FnMut(&'a luau_vm::Item)`
+- method `std::vec::Vec::retain_mut`: not available: none of these holds: `for<'a> f64: FnMut(&'a mut luau_vm::Item)`, `for<'a> &str: FnMut(&'a mut luau_vm::Item)`
 - method `std::vec::Vec::set_len`: not available: it is unsafe
 - method `std::vec::Vec::shrink_to`: offered as `(&mut Vec<T>, usize) -> ()`
 - method `std::vec::Vec::shrink_to_fit`: offered as `(&mut Vec<T>) -> ()`

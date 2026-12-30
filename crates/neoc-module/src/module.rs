@@ -60,6 +60,9 @@ impl Module {
     /// script that passes something else gets an error, as it does for an `Err`, and for a panic. For a name with several
     /// signatures there is [`Either`](crate::Either).
     ///
+    /// For a value of a type that the script chooses, as in a map, it takes and returns an [`Item`](crate::Item), or takes a [`Key`](crate::Key)
+    /// to compare it. It can return an `Option<Item>` too, but cannot take one.
+    ///
     /// It can also take and return [objects](crate::Object), of types that implement [`ScriptObject`](crate::ScriptObject): it reads one as a
     /// `&T`, changes it as a `&mut T`, and takes it as an `Object<T>`. Then it runs on the thread of the script only. A text that it returns can
     /// be borrowed from an object that it reads or changes. It returns an `Option<Object<T>>` for one that need not be there, but cannot take

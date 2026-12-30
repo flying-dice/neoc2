@@ -25,12 +25,14 @@ mod coded;
 mod data;
 pub mod files;
 pub mod interface;
+mod item;
 mod memory;
 mod module;
 #[doc(hidden)]
 pub mod needs;
 mod neoc_function;
 mod object;
+mod room;
 mod typed;
 
 #[cfg(feature = "async")]
@@ -39,6 +41,9 @@ pub use coded::Coded;
 pub use data::Data;
 #[doc(hidden)]
 pub use data::{KeptData, too_deep};
+pub use item::{Item, Key};
+#[doc(hidden)]
+pub use item::{Scalar, Whole, whole};
 #[doc(hidden)]
 pub use memory::held;
 pub use memory::{Counting, CountingAllocator, hold_elsewhere};
@@ -49,6 +54,12 @@ pub use neoc_function::NeocFunction;
 #[doc(hidden)]
 pub use object::TypeOf;
 pub use object::{Methods, Object, ScriptObject};
+pub use room::{
+    Container, TextToCopy, copied, room_for_one, room_for_parts, room_to_append, room_to_shrink,
+    room_to_split,
+};
+#[doc(hidden)]
+pub use room::{NO_MEMORY, has_room, has_room_for_parts, raise_no_memory};
 pub use typed::{
     Argument, Either, ErrorCode, Exact, Function, FunctionThatCanAsk, Outcome, Refusal, Value,
     Waiting,

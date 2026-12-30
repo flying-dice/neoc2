@@ -23,11 +23,11 @@ use crate::{
     integer::add_types,
     loops::{Loops, start_function},
     memory::collect_if_due,
-    room::has_room_for_parts,
     state::{NO_MEMORY, Returned, State, abort_on_panic},
     tags,
     typed::{Argument, Value, drop_quietly},
 };
+use neoc_module::has_room_for_parts;
 
 /// A Rust value that a script holds. A function returns one to give it away, and takes one to have it for
 /// itself, after which the script's is gone. To only use what a script holds, a function takes a `&T` or `&mut T`.

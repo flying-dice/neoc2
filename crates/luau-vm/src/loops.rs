@@ -17,10 +17,10 @@ use luau_sys::*;
 
 use crate::{
     object::{Content, borrow_shared, short_name},
-    room::{raise_no_memory, room_for_parts},
     state::{Returned, State, c_function},
     typed::{Value, catch_or_raise, drop_quietly},
 };
+use neoc_module::{raise_no_memory, room_for_parts};
 
 /// The loops that borrow from one value.
 #[derive(Default)]

@@ -29,13 +29,15 @@ pub struct Uses {
     /// Whether it has types of objects, which only the second interface has.
     pub has_objects: bool,
     pub functions_of_neoc: BTreeSet<&'static str>,
+    /// The names of what a function needs for its flags and its result together.
+    pub combined: BTreeSet<&'static str>,
 }
 
 impl Uses {
     /// The names of all of it.
     pub fn needs(&self) -> Result<BTreeSet<String>, String> {
         let unnamed = |what| format!("this native-release has no name for its {what}");
-        let mut names = self.functions_of_neoc.clone();
+        let mut names = &self.functions_of_neoc | &self.combined;
         for &kind in &self.kinds {
             names.extend(needs::of_kind(kind).ok_or_else(|| unnamed(format!("kind {kind}")))?);
         }
@@ -329,6 +331,8 @@ unsafe fn values(functions: &[v2::Function], uses: &mut Uses) -> Result<(), Stri
         uses.kinds.extend(all.map(|value| value.kind));
         uses.kinds.insert(function.result.kind);
         uses.flags |= function.flags;
+        uses.combined
+            .extend(needs::of_both(function.flags, function.result.kind));
         // SAFETY: as above.
         unsafe { uses.function_of_neoc(&function.name, function.flags)? };
     }

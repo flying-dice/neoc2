@@ -15,8 +15,9 @@ use rustc_hir::{
 };
 use rustc_infer::infer::{BoundRegionConversionTime::FnCall, InferCtxt};
 use rustc_middle::ty::{
-    self, AdtDef, FnSig, GenericArg, GenericArgsRef, IntTy, Ty, TyCtxt, TypeSuperVisitable,
-    TypeVisitable, TypeVisitableExt, TypeVisitor, TypingEnv, UintTy,
+    self, AdtDef, BottomUpFolder, FnSig, GenericArg, GenericArgsRef, IntTy, Ty, TyCtxt,
+    TypeFoldable, TypeSuperVisitable, TypeVisitable, TypeVisitableExt, TypeVisitor, TypingEnv,
+    UintTy,
     fast_reject::{TreatParams, simplify_type},
     print::with_no_trimmed_paths,
 };
@@ -36,7 +37,7 @@ use crate::{
         Type, is_luau_name, names_in,
     },
     rustc::{short, solve},
-    source::{Alternatives, Fitting, Host, Passed, Returns, Room},
+    source::{Alternatives, Fitting, Host, InSource, Passed, Returns, Room},
 };
 
 /// What decides about a call: five traits, Rust's own `Error` and four of `luau-vm`, three types of `luau-vm`, the public paths of
@@ -68,6 +69,9 @@ struct NativeTraits {
     value: DefId,
     /// Rust's `Send`, which says whether a future can run on another thread.
     send: DefId,
+    /// `neoc-module`'s `Item`, which the source for a native module has where the bindings have that of `luau-vm`. Without
+    /// one, rustc refuses that source.
+    item: Option<DefId>,
     /// Whether it has `block_on`, which it only does with its feature `async`.
     has_block_on: bool,
 }
@@ -136,8 +140,21 @@ impl<'tcx> Calls<'tcx> {
             found.ok_or_else(|| format!("the crate `{of_crate}` has no trait `{name}`"))
         };
         let find = |name: &str| find_in(luau_vm, name);
+        // Also what the crate has from another one.
+        let child_of = |krate: CrateNum, kind: DefKind, name: &str| {
+            let mut all = tcx.module_children(krate.as_def_id()).iter();
+            let found = all.find_map(|child| match child.res {
+                Res::Def(of_kind, id) if of_kind == kind && child.ident.as_str() == name => {
+                    Some(id)
+                }
+                _ => None,
+            });
+            let of_crate = tcx.crate_name(krate);
+            found.ok_or_else(|| format!("the crate `{of_crate}` has no public item `{name}`"))
+        };
         let native = neoc_module.map(|krate| {
             Ok::<_, String>(NativeTraits {
+                item: child_of(krate, DefKind::Struct, "Item").ok(),
                 argument: find_in(krate, "Argument")?,
                 value: find_in(krate, "Value")?,
                 send: tcx
@@ -150,12 +167,7 @@ impl<'tcx> Calls<'tcx> {
             })
         });
         let find_struct = |name: &str| {
-            let mut all = tcx.module_children(luau_vm.as_def_id()).iter();
-            let found = all.find_map(|child| match child.res {
-                Res::Def(DefKind::Struct, id) if child.ident.as_str() == name => Some(id),
-                _ => None,
-            });
-            let id = found.ok_or_else(|| format!("the crate `luau_vm` has no struct `{name}`"))?;
+            let id = child_of(luau_vm, DefKind::Struct, name)?;
             Ok::<_, String>(tcx.adt_def(id))
         };
         let item = Ty::new_adt(tcx, find_struct("Item")?, ty::List::empty());
@@ -167,7 +179,8 @@ impl<'tcx> Calls<'tcx> {
             value: find("Value")?,
             function: find("Function")?,
             error: error.ok_or("this Rust has no trait `Error`")?,
-            container: find("Container")?,
+            // `luau-vm` has it from `neoc-module`.
+            container: child_of(luau_vm, DefKind::Trait, "Container")?,
             item,
             anything: find_struct("Anything")?,
             without_order: Ty::new_adt(tcx, find_struct("Object")?, of_item),
@@ -580,7 +593,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let native = self.calls.native.as_ref().map(|traits| {
             // First, as nothing else would help. A future that is not `Send` can use what belongs to the thread that has made it,
             // and `neoc` runs it on another one. It is what an `async fn` returns, before anything waits for it.
-            if is_async && !self.implements(traits.send, signature.output()) {
+            if is_async && !self.implements(traits.send, self.natively(traits, signature.output())) {
                 let reason = "the future of an `async` function is not `Send`, so it stays on its thread, and a native module runs \
                               it on another";
                 return Err(NotNative::needing(Needs::Async, reason));
@@ -594,10 +607,6 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             }
             let exact = self.native_arguments(traits, signature, written, &parameters)?;
             self.native_result(traits, value, written_value, &result_in_source)?;
-            if room.is_some() {
-                let reason = "a native module cannot ask for the memory that the call needs";
-                return Err(NotNative::new(reason));
-            }
             // Last, so that the feature is only named for what it would add.
             if is_async && !traits.has_block_on {
                 let reason = "a native module only runs an `async` function with the feature `async` of `neoc-module`";
@@ -648,7 +657,18 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 format!("a native module cannot take `{of}`{why}")
             };
             match passed {
-                Passed::AsItIs(_) if self.implements(traits.argument, input) => {
+                // Any value, such as a table, which only `drop` and the like take. The interface only carries items.
+                _ if self.is_anything(input) => {
+                    let why = ": it can be any value of a script, such as a table, and a native module only gets items";
+                    return Err(NotNative::needing(Needs::AnyValue, refused(why)));
+                }
+                // As an `Item` or a `Key`, which `neoc` checks before the call.
+                Passed::Chosen {
+                    is_optional: false, ..
+                } => {}
+                Passed::AsItIs(_)
+                    if self.implements(traits.argument, self.natively(traits, input)) =>
+                {
                     let is_exact = self.must_be_exact(place, input, &objects);
                     exact.push(is_exact);
                     continue;
@@ -766,8 +786,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let taken = all
             .iter()
             .find(|((_, (_, passed)), _)| matches!(passed, Passed::Taken(_)));
-        // The values that the library checks itself. `neoc` checks an `Option` of a 64-bit integer.
-        let refusable = all.iter().find(|&&(((&of, _), _), &is_exact)| {
+        // The values that the library checks itself. `neoc` checks an `Option` of a 64-bit integer, items and objects.
+        let refusable = all.iter().find(|&&(((&of, _), (_, passed)), &is_exact)| {
+            if !matches!(passed, Passed::AsItIs(_)) {
+                return false;
+            }
             let is_left_out = self
                 .inside_option(of)
                 .is_some_and(|inside| !self.is_large_integer(inside));
@@ -790,8 +813,6 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let held = self.held_type(of).expect("only a held type is an object");
         if !held.hidden_on.is_empty() {
             Err("the crate has no public name for the type")
-        } else if !held.parameters.is_empty() {
-            Err("what is in it has a type of `luau-vm`, which no library has")
         } else {
             Ok(())
         }
@@ -826,6 +847,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             return Err(NotNative::needing(Needs::SeveralResults, reason));
         }
         let given = self.native_type(value, returns);
+        let given = given.map(|given| self.natively(traits, given));
         if given.is_some_and(|given| self.implements(traits.value, given)) {
             return Ok(());
         }
@@ -847,7 +869,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         match returns {
             Returns::Never => Some(self.tcx.types.unit),
             Returns::Text => self.owned_type(value.builtin_deref(true)?),
-            Returns::AsItIs(_) => Some(value),
+            Returns::AsItIs(_) | Returns::Item => Some(value),
             Returns::Borrowed(inside) => self.native_type(value.builtin_deref(true)?, inside),
             Returns::Optional(inside) => {
                 let inside = self.native_type(self.inside_option(value)?, inside)?;
@@ -870,6 +892,21 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             }
             Returns::Object(_) => None,
         }
+    }
+
+    /// The type as the source for a native module has it, with `neoc-module`'s `Item` in place of that of `luau-vm`. Both have the
+    /// same order, equality and hash, but only that of `neoc-module` is `Send` and `Sync`.
+    fn natively(&self, traits: &NativeTraits, of: Ty<'tcx>) -> Ty<'tcx> {
+        let Some(item) = traits.item else {
+            return of;
+        };
+        let item = Ty::new_adt(self.tcx, self.tcx.adt_def(item), ty::List::empty());
+        of.fold_with(&mut BottomUpFolder {
+            tcx: self.tcx,
+            ty_op: |part| if part == self.calls.item { item } else { part },
+            lt_op: |lifetime| lifetime,
+            ct_op: |constant| constant,
+        })
     }
 
     /// What `ToOwned` makes of a borrowed value of this type.
@@ -1192,7 +1229,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             .then(|| self.native_entries(value, entry, &returns, host));
         Some(Ok(Alternatives {
             function: None,
-            loops_over: Some(host.held(&of.in_source())),
+            loops_over: Some(host.held(&of.in_source(host))),
             best: Binding {
                 is_async: false,
                 parameters: Vec::new(),
@@ -1215,10 +1252,15 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     ) -> Result<String, NotNative> {
         self.native_object(value)
             .map_err(|why| NotNative::needing(Needs::Objects, why))?;
-        // The interface gives one value for each step.
-        if returns.is_pair() {
-            let reason = "a native module cannot give several results for each entry";
-            return Err(NotNative::new(reason));
+        // As for results of functions.
+        if returns.has_object_in_pair() {
+            let reason = "a native module cannot give an object as one of several results";
+            return Err(NotNative::needing(Needs::Objects, reason));
+        }
+        if returns.is_nested_pair() {
+            let reason =
+                "a native module can only give single values for each entry, not a pair of them";
+            return Err(NotNative::needing(Needs::SeveralResults, reason));
         }
         if let Some(held) = self.object_in(entry, returns) {
             self.native_object(held).map_err(|why| {
@@ -1402,14 +1444,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
 
     /// How the parameter of a closure names a held type. Without a public path, as for one of a crate that this crate only uses
     /// itself, rustc still finds it out from the function.
-    fn held_in_source(&self, held: Ty<'tcx>) -> Option<String> {
+    fn held_in_source(&self, held: Ty<'tcx>) -> Option<InSource> {
         let of = self.held_type(held)?;
         let has_parameters = held.walk().nth(1).is_some();
-        Some(if of.hidden_on.is_empty() || has_parameters {
-            of.in_source()
-        } else {
-            "_".to_owned()
-        })
+        let is_named = of.hidden_on.is_empty() || has_parameters;
+        Some(InSource(is_named.then_some(of)))
     }
 
     /// `None` if `luau-vm` does not have this type for a function.
@@ -1431,21 +1470,21 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 is_optional: optional.is_some(),
             });
         }
-        if let Some(path) = self.held_in_source(input) {
+        if let Some(of) = self.held_in_source(input) {
             let is_copied = self.infcx.type_is_copy_modulo_regions(self.env, input);
             return Some(if is_copied {
-                Passed::Copied(path)
+                Passed::Copied(of)
             } else {
-                Passed::Taken(path)
+                Passed::Taken(of)
             });
         }
         if !self.implements(self.calls.argument, input) {
             return None;
         }
         Some(match *input.kind() {
-            ty::Ref(_, to, mutability) if let Some(path) = self.held_in_source(to) => {
+            ty::Ref(_, to, mutability) if let Some(of) = self.held_in_source(to) => {
                 Passed::Borrowed {
-                    of: path,
+                    of,
                     is_mutable: mutability.is_mut(),
                 }
             }
@@ -1656,11 +1695,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             return Some((self.luau_type(value, written)?, returns));
         }
         if self.is_choice(value) {
-            let item = Returns::AsItIs("::luau_vm::Item".to_owned());
             let returns = if value.is_ref() {
-                Returns::Borrowed(Box::new(item))
+                Returns::Borrowed(Box::new(Returns::Item))
             } else {
-                item
+                Returns::Item
             };
             return Some((self.choice_in_luau(written), returns));
         }

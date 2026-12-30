@@ -54,8 +54,8 @@ pub fn native_bindings(bindings: &[Binding]) -> Vec<Binding> {
 }
 
 /// A native module has one function for a name, with an `Either` of the sources of its signatures. So rustc builds that too,
-/// for each function with several. Where it refuses one, it builds what is left without the signatures that give the
-/// [values of pairs in each other](against_nested), and then without all that have
+/// for each function with several. Where it refuses one, it builds what is left without the signatures that have
+/// [what a script chooses](against_chosen), then without those that give the [values of pairs in each other](against_nested), and then without all that have
 /// [several results, or an optional 64-bit integer](against_newer), so that these take no signature from a function. Where it
 /// refuses that too, no signature of the function can be in the native module.
 ///
@@ -136,7 +136,7 @@ fn combine_signatures(items: &mut [Item]) -> Vec<(Combined, Attempt)> {
         let mut steps = Vec::new();
         let mut otherwise = Vec::new();
         let mut fewest = native.len();
-        for against in [against_nested, against_newer] {
+        for against in [against_chosen, against_nested, against_newer] {
             let left = left_without(&native, against);
             if !left.is_empty() && left.len() < fewest {
                 fewest = left.len();
@@ -179,7 +179,12 @@ fn together(of: &[Binding]) -> Binding {
 fn refuse_beside_objects(bindings: &mut [Binding], native: &[Binding]) -> Vec<Binding> {
     let against_optional: fn(&_) -> _ =
         |one| against_newer(one).or_else(|| against_optional_object(one));
-    for against in [against_nested, against_newer, against_optional] {
+    for against in [
+        against_chosen,
+        against_nested,
+        against_newer,
+        against_optional,
+    ] {
         let left = left_without(native, against);
         if left.len() == 1 || (!left.is_empty() && !left.iter().any(has_object)) {
             refuse_native(bindings, against);
@@ -197,15 +202,33 @@ fn has_object(binding: &Binding) -> bool {
 }
 
 /// Why a signature can be the one that an `Either` cannot combine with others, although it could be in a native module
-/// alone: it has several results, or a 64-bit integer that can be missing. Native modules had the other kinds before these.
+/// alone: it has what a script chooses, an object with a type parameter, several results, or a 64-bit integer that can be
+/// missing. Native modules had the other kinds before these.
 fn against_newer(binding: &Binding) -> Option<NotNative> {
-    against_results(binding, 2).or_else(|| against_optional_large(binding))
+    against_chosen(binding)
+        .or_else(|| against_results(binding, 2))
+        .or_else(|| against_optional_large(binding))
 }
 
 /// Why a signature with the values of pairs in each other is left out before the others that [`against_newer`] has a
 /// reason for: only these are more than 2, and native modules had pairs before them.
 fn against_nested(binding: &Binding) -> Option<NotNative> {
-    against_results(binding, 3)
+    against_chosen(binding).or_else(|| against_results(binding, 3))
+}
+
+/// Why a signature with what a script chooses, or with an object that holds some, is left out before all others: native modules had
+/// pairs, also in each other, before these.
+fn against_chosen(binding: &Binding) -> Option<NotNative> {
+    if binding.types().any(|of| is_item(&of.luau)) {
+        let reason = "a native module cannot have what a script chooses beside the other signatures of this function";
+        return Some(NotNative::needing(Needs::AnyValue, reason));
+    }
+    let has_parameters = |of: &LuauType| of.held().iter().any(|of| !of.parameters.is_empty());
+    if binding.types().any(|of| has_parameters(&of.luau)) {
+        let reason = "a native module cannot have an object of a type with a type parameter beside the other signatures of this function";
+        return Some(NotNative::needing(Needs::Objects, reason));
+    }
+    None
 }
 
 /// The reason against a signature that has at least `fewest` results.
@@ -229,6 +252,16 @@ fn against_optional_large(binding: &Binding) -> Option<NotNative> {
             "a native module cannot have a 64-bit integer in an `Option` beside the other signatures of this function",
         )
     })
+}
+
+/// Whether a value is an item itself, and not only an object that holds some.
+fn is_item(of: &LuauType) -> bool {
+    match of {
+        LuauType::Chosen(_) | LuauType::Any => true,
+        LuauType::Optional(inside) => is_item(inside),
+        LuauType::Several(all) => all.iter().any(is_item),
+        _ => false,
+    }
 }
 
 fn against_optional_object(binding: &Binding) -> Option<NotNative> {

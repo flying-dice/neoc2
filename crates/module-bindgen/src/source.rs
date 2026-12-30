@@ -41,12 +41,12 @@ impl Host {
         match self {
             Self::Embedded => "::luau_vm::copied",
             // A result of a native module cannot point into what the function borrows from elsewhere, so it owns it.
-            Self::Native { .. } => "::std::borrow::ToOwned::to_owned",
+            Self::Native { .. } => "::neoc_module::copied",
         }
     }
 
-    /// The crate whose `Object` a binding takes and returns.
-    fn crate_name(self) -> &'static str {
+    /// The crate whose `Object`, `Item` and `Key` a binding takes and returns.
+    pub fn crate_name(self) -> &'static str {
         match self {
             Self::Embedded => "::luau_vm",
             Self::Native { .. } => "::neoc_module",
@@ -145,17 +145,40 @@ pub enum Room {
 }
 
 impl Room {
-    /// The statement in front of the call.
-    fn check(&self) -> String {
+    /// The statement in front of the call. `luau-vm` has these functions of `neoc-module`.
+    fn check(&self, host: Host) -> String {
+        let of = host.crate_name();
         let number =
             |place: Option<usize>| place.map_or("0".to_owned(), |place| format!("a{place}"));
+        // The containers are the first argument, and for `Append` another one, which are changed or read.
+        let changed = |place: usize| match host {
+            Host::Embedded => format!("a{place}"),
+            Host::Native { .. } => format!("&mut a{place}.0"),
+        };
+        let read = match host {
+            Host::Embedded => "a0",
+            Host::Native { .. } => "&a0.0",
+        };
         match *self {
-            Self::Parts => "::luau_vm::room_for_parts();".to_owned(),
-            Self::One => "::luau_vm::room_for_one(a0);".to_owned(),
-            Self::Append(place) => format!("::luau_vm::room_to_append(a0, a{place});"),
-            Self::Split(at) => format!("::luau_vm::room_to_split(a0, {});", number(at)),
-            Self::Shrink(to) => format!("::luau_vm::room_to_shrink(a0, {});", number(to)),
+            Self::Parts => format!("{of}::room_for_parts();"),
+            Self::One => format!("{of}::room_for_one({});", changed(0)),
+            Self::Append(place) => {
+                format!("{of}::room_to_append({}, {});", changed(0), changed(place))
+            }
+            Self::Split(at) => format!("{of}::room_to_split({read}, {});", number(at)),
+            Self::Shrink(to) => format!("{of}::room_to_shrink({read}, {});", number(to)),
         }
+    }
+}
+
+/// A type of values that scripts hold, which the source of each host names with its own `Item`. `None` for one that the crate has no
+/// path to, which rustc finds out from the function.
+pub struct InSource(pub Option<HeldType>);
+
+impl InSource {
+    fn under(&self, host: Host) -> String {
+        let of = self.0.as_ref();
+        of.map_or_else(|| "_".to_owned(), |of| of.in_source(host))
     }
 }
 
@@ -164,11 +187,11 @@ pub enum Passed {
     /// `luau-vm` gives this type, as Rust source finds it everywhere.
     AsItIs(String),
     /// A reference to a value that scripts hold, of this type.
-    Borrowed { of: String, is_mutable: bool },
+    Borrowed { of: InSource, is_mutable: bool },
     /// Rust copies this type, so the script keeps its value.
-    Copied(String),
+    Copied(InSource),
     /// The function has the value of this type for itself.
-    Taken(String),
+    Taken(InSource),
     /// What the script chooses, as an `Item`, or an `Option` of that. If the function orders or hashes it, it comes as a `Key`, which
     /// has an `Item` that is no NaN. To ask whether two are equal, no `Key` is needed: NaN is equal to itself there.
     Chosen {
@@ -185,20 +208,24 @@ impl Passed {
             Self::AsItIs(of) => of.clone(),
             Self::Borrowed { of, is_mutable } => {
                 let reference = if *is_mutable { "&mut " } else { "&" };
-                format!("{reference}{}", host.held(of))
+                format!("{reference}{}", host.held(&of.under(host)))
             }
-            Self::Copied(of) => format!("&{}", host.held(of)),
-            Self::Taken(of) => format!("{}::Object<{}>", host.crate_name(), host.held(of)),
+            Self::Copied(of) => format!("&{}", host.held(&of.under(host))),
+            Self::Taken(of) => {
+                let held = host.held(&of.under(host));
+                format!("{}::Object<{held}>", host.crate_name())
+            }
             Self::Chosen {
                 needs_key,
                 is_optional,
                 ..
             } => {
-                let of = if *needs_key { "Key" } else { "Item" };
+                let name = if *needs_key { "Key" } else { "Item" };
+                let of = format!("{}::{name}", host.crate_name());
                 if *is_optional {
-                    format!("::std::option::Option<::luau_vm::{of}>")
+                    format!("::std::option::Option<{of}>")
                 } else {
-                    format!("::luau_vm::{of}")
+                    of
                 }
             }
         }
@@ -259,7 +286,9 @@ pub enum Returns {
     Text,
     /// A value of this type, which the script holds from now on. The binding names the type, since nothing else in the call has to
     /// say what its parameters are.
-    Object(String),
+    Object(InSource),
+    /// What the script chooses, an `Item` of the host.
+    Item,
     /// A reference, and the script gets this for a clone of what it leads to.
     Borrowed(Box<Self>),
     /// An `Option`.
@@ -277,7 +306,7 @@ impl Returns {
             Self::Borrowed(inside) => inside.can_be_shorter(),
             // The first part never can: `Call::given` refuses such a pair.
             Self::Pair(both) => both[1].can_be_shorter(),
-            Self::Never | Self::Text | Self::Object(_) | Self::AsItIs(_) => false,
+            Self::Never | Self::Text | Self::Object(_) | Self::Item | Self::AsItIs(_) => false,
         }
     }
 
@@ -327,24 +356,30 @@ impl Returns {
         }
     }
 
-    /// The type, if `luau-vm` takes it as the function gives it.
-    pub fn as_it_is(&self) -> Option<String> {
+    /// The type, if the host takes it as the function gives it.
+    pub fn as_it_is(&self, host: Host) -> Option<String> {
         match self {
             Self::AsItIs(of) => Some(of.clone()),
+            Self::Item => Some(format!("{}::Item", host.crate_name())),
             Self::Never | Self::Text | Self::Object(_) | Self::Borrowed(_) => None,
             Self::Optional(inside) => {
-                Some(format!("::std::option::Option<{}>", inside.as_it_is()?))
+                let inside = inside.as_it_is(host)?;
+                Some(format!("::std::option::Option<{inside}>"))
             }
             Self::Pair(both) => {
                 let [one, other] = &**both;
-                Some(format!("({}, {})", one.as_it_is()?, other.as_it_is()?))
+                Some(format!(
+                    "({}, {})",
+                    one.as_it_is(host)?,
+                    other.as_it_is(host)?
+                ))
             }
         }
     }
 
     fn is_as_it_is(&self) -> bool {
         match self {
-            Self::AsItIs(_) => true,
+            Self::AsItIs(_) | Self::Item => true,
             Self::Never | Self::Text | Self::Object(_) | Self::Borrowed(_) => false,
             Self::Optional(inside) => inside.is_as_it_is(),
             Self::Pair(both) => both.iter().all(Self::is_as_it_is),
@@ -352,12 +387,13 @@ impl Returns {
     }
 
     /// The function that makes a script's object of what holds a value of this type.
-    fn constructor(of: &str, host: Host) -> String {
-        format!("{}::Object::<{}>::new", host.crate_name(), host.held(of))
+    fn constructor(of: &InSource, host: Host) -> String {
+        let held = host.held(&of.under(host));
+        format!("{}::Object::<{held}>::new", host.crate_name())
     }
 
     /// What makes a script's object of a value of the type.
-    fn object(of: &str, value: &str, host: Host) -> String {
+    fn object(of: &InSource, value: &str, host: Host) -> String {
         let constructor = Self::constructor(of, host);
         match host {
             Host::Embedded => format!("{constructor}({value})"),
@@ -368,7 +404,7 @@ impl Returns {
     pub fn has_object(&self) -> bool {
         match self {
             Self::Object(_) => true,
-            Self::Never | Self::Text | Self::AsItIs(_) => false,
+            Self::Never | Self::Text | Self::Item | Self::AsItIs(_) => false,
             Self::Optional(inside) | Self::Borrowed(inside) => inside.has_object(),
             Self::Pair(both) => both.iter().any(Self::has_object),
         }
@@ -390,7 +426,7 @@ impl Returns {
                 format!("{{ let (one, other) = {value}; ({one}, {other}) }}")
             }
             Self::Borrowed(inside) => inside.converted(&format!("{CLONE}({value})"), host),
-            Self::Never | Self::Text | Self::AsItIs(_) => {
+            Self::Never | Self::Text | Self::Item | Self::AsItIs(_) => {
                 format!("{}({value})", self.converter(host))
             }
         }
@@ -448,7 +484,7 @@ impl Returns {
     pub fn for_entries_of(&self, of: &HeldType) -> String {
         format!(
             "::luau_vm::ObjectType::of_iterable::<{}, _, _>({})",
-            of.in_source(),
+            of.in_source(Host::Embedded),
             self.converter(Host::Embedded)
         )
     }
@@ -463,7 +499,11 @@ impl Returns {
                 Host::Native { .. } => format!("|object| {}", Self::object(of, "object", host)),
             },
             Self::Borrowed(inside) if inside.is_as_it_is() => CLONE.to_owned(),
-            Self::Borrowed(_) | Self::Optional(_) | Self::Pair(_) | Self::AsItIs(_) => {
+            Self::Borrowed(_)
+            | Self::Optional(_)
+            | Self::Pair(_)
+            | Self::Item
+            | Self::AsItIs(_) => {
                 format!("|result| {}", self.converted("result", host))
             }
         }
@@ -518,7 +558,7 @@ impl Fitting<'_> {
             }
         }
         if let Some(room) = &self.room {
-            call = format!("{{ {} {call} }}", room.check());
+            call = format!("{{ {} {call} }}", room.check(host));
         }
         Closure { parameters, call }
     }
@@ -540,7 +580,10 @@ impl Fitting<'_> {
     fn plain_closure(&self, closure: &Closure, host: Host) -> String {
         let Closure { parameters, call } = closure;
         let returns = &self.result_in_source;
-        if let Some(result) = returns.as_it_is().filter(|_| !returns.is_flattened(host)) {
+        if let Some(result) = returns
+            .as_it_is(host)
+            .filter(|_| !returns.is_flattened(host))
+        {
             format!("{parameters} -> {result} {{ {call} }}")
         } else if let Returns::Never = returns {
             format!("{parameters} -> () {{ {call} }}")

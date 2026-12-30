@@ -83,7 +83,11 @@ fn the_checker_refuses_what_an_object_does_not_have() {
         .filter_map(|line| line.strip_prefix("./main.luau(")?.split(',').next());
     let mut lines: Vec<_> = lines.collect();
     lines.dedup();
-    assert_eq!(lines, ["4", "5", "6", "8", "11", "13"], "{printed}");
+    assert_eq!(
+        lines,
+        ["4", "5", "6", "8", "11", "13", "15", "17"],
+        "{printed}"
+    );
 }
 
 #[test]
@@ -273,6 +277,16 @@ struct Declared {
     loops: BTreeMap<String, String>,
 }
 
+/// What a list has between its commas, but for those between type parameters.
+fn parts(list: &str) -> impl Iterator<Item = &str> {
+    let mut depth = 0;
+    let parts = list.split(move |one| {
+        depth += i32::from(one == '<') - i32::from(one == '>');
+        one == ',' && depth == 0
+    });
+    parts.map(str::trim)
+}
+
 /// A function with several signatures has each in parentheses, with `&` between them.
 fn signatures(of: &str) -> Signatures {
     let all: Vec<&str> = if of.starts_with("((") {
@@ -286,7 +300,7 @@ fn signatures(of: &str) -> Signatures {
     let all = all.iter().map(|signature| {
         let (parameters, result) = signature.split_once(" -> ").expect(of);
         let parameters = parameters.trim_start_matches('(').trim_end_matches(')');
-        let parameters = parameters.split(", ").filter(|one| !one.is_empty());
+        let parameters = parts(parameters).filter(|one| !one.is_empty());
         let types = parameters.map(|one| one.split_once(": ").map_or(one, |(_, of)| of));
         (types.map(str::to_owned).collect(), result.to_owned())
     });
@@ -330,13 +344,18 @@ fn declared() -> Declared {
     let mut named = BTreeMap::new();
     while let Some(line) = lines.next() {
         if let Some(of) = line.strip_prefix("export type ") {
-            let (name, _) = of.split_once(' ').expect(line);
+            let end = of.find([' ', '<']).expect(line);
+            let name = &of[..end];
             let mut methods = Functions::new();
             let brand = lines.next().expect(name);
             assert!(brand.starts_with("[\"@type\"]: "), "{brand}");
             let mut line = lines.next();
+            // One for each type parameter.
+            while line.is_some_and(|line| line.starts_with("[\"@")) {
+                line = lines.next();
+            }
             if let Some(field) = line.and_then(|line| line.strip_prefix("__iter: ")) {
-                let entry = field.strip_prefix(&format!("({name}) -> () -> "));
+                let entry = field.split_once(") -> () -> ").map(|(_, entry)| entry);
                 let entry = entry.expect(field).trim_end_matches(',');
                 declared.loops.insert(name.to_owned(), entry.to_owned());
                 line = lines.next();
@@ -361,14 +380,23 @@ fn declared() -> Declared {
     declared
 }
 
+/// What Luau's types have for what the script chooses: the type parameters of `orchard`'s types, and `any` where nothing names one.
+const CHOSEN: [&str; 4] = ["K", "V", "Q", "any"];
+
 /// Whether Luau's types say this for a value of this kind.
 fn says(luau: &str, of: &InLibrary) -> bool {
     if let Some(object) = &of.object {
+        // Behind the name of a type are its type parameters.
+        let luau = luau.strip_suffix('?').map_or_else(
+            || luau.split('<').next().unwrap_or(luau).to_owned(),
+            |one| format!("{}?", one.split('<').next().unwrap_or(one)),
+        );
         // No two types of `orchard` have one name, so the file calls each by its own.
         return if of.kind == kind::OPTIONAL_OBJECT {
             luau.strip_suffix('?') == Some(object)
         } else {
-            luau == object
+            // A function in the table of a generic type takes its object as `any`.
+            luau == *object || luau == "any"
         };
     }
     if let Some(values) = luau.strip_prefix('(').and_then(|of| of.strip_suffix(')'))
@@ -400,6 +428,15 @@ fn says(luau: &str, of: &InLibrary) -> bool {
         "i64?" | "(number | i64)?" => &[kind::OPTIONAL_I64],
         // What can be left out, and can be `nil`.
         "number?" | "boolean?" | "string?" | "{string}?" => &[kind::DATA],
+        // An argument that the library compares is a `KEY`.
+        chosen if CHOSEN.contains(&chosen) => &[kind::ITEM, kind::KEY],
+        chosen
+            if chosen
+                .strip_suffix('?')
+                .is_some_and(|of| CHOSEN.contains(&of)) =>
+        {
+            &[kind::OPTIONAL_ITEM]
+        }
         _ => &[],
     };
     kinds.contains(&of.kind)
@@ -562,11 +599,23 @@ fn the_library_has_the_functions_that_native_luau_declares() {
     );
     assert!(!loops.is_empty());
     for (name, entry) in &loops {
-        // Luau ends a loop at `nil`, so its type for an entry can be one.
-        let declared = declared.loops[name].strip_suffix('?');
+        // Luau ends a loop at `nil`, so its type for the first value of an entry can be one.
+        let declared = &declared.loops[name];
+        let says_it = match declared
+            .strip_prefix('(')
+            .and_then(|of| of.strip_suffix(')'))
+        {
+            Some(values) => {
+                let without = values.replacen("?,", ",", 1);
+                without != values && says_several(&without, entry)
+            }
+            None => declared
+                .strip_suffix('?')
+                .is_some_and(|one| says(one, entry)),
+        };
         assert!(
-            declared.is_some_and(|declared| says(declared, entry)),
-            "a loop over {name} gives {declared:?}, not {entry:?}"
+            says_it,
+            "a loop over {name} gives {declared}, not {entry:?}"
         );
     }
     // The first interface, which has no place for the types of objects, has the same kinds.

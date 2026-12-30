@@ -11,3 +11,8 @@ for fruit in basket do
     fruit:number()
 end
 local _ = orchard.windfall(1):days()
+local pantry: orchard.Pantry<string, number> = orchard.Pantry.new()
+pantry:insert(1, 2)
+for name, number in pantry do
+    local _: number = name
+end

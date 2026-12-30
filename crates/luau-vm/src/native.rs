@@ -45,7 +45,9 @@ use crate::{
     integer::add_types,
     limits::{HeldByCall, collect, hold_for_call, no_room_for_call, room_for_call},
     schedule::{Call, Finish},
-    state::{self, State, async_c_function, c_function, set_function, set_function_with_data},
+    state::{
+        self, NO_MEMORY, State, async_c_function, c_function, set_function, set_function_with_data,
+    },
     tasks::with_tasks,
     typed::{Argument, Value, catch_panic, raise_panic_message},
     vm::Vm,
@@ -53,7 +55,7 @@ use crate::{
 
 /// The kinds with one type in Rust, for arguments and results: what it is, and how a payload has it. The others have their own places:
 ///
-/// - `DATA` is in `data.rs`.
+/// - `DATA` is in `data.rs`, and so are `ITEM`, `OPTIONAL_ITEM` and `KEY`, whose values can be of several types.
 /// - An optional 64-bit integer has its `OPTIONAL_` kind in each function of this macro.
 /// - Several results are in `is_result` and `gives_integer_types`, and in `needs_integer_types` and `give` of this macro, which give
 ///   each as one.
@@ -64,16 +66,21 @@ macro_rules! kinds {
         fn is_argument(kind: u32) -> bool {
             matches!(
                 kind,
-                kind::DATA | kind::OPTIONAL_U64 | kind::OPTIONAL_I64 $(| kind::$KIND)*
+                kind::DATA
+                    | kind::OPTIONAL_U64
+                    | kind::OPTIONAL_I64
+                    | kind::ITEM
+                    | kind::KEY
+                    $(| kind::$KIND)*
             )
         }
 
         /// Whether this is a result of one value, but for an object.
         fn is_single_result(kind: u32) -> bool {
-            is_argument(kind)
+            is_argument(kind) && kind != kind::KEY
                 || matches!(
                     kind,
-                    kind::NOTHING | kind::LIST_OF_TEXT | kind::LIST_OF_BYTES
+                    kind::NOTHING | kind::LIST_OF_TEXT | kind::LIST_OF_BYTES | kind::OPTIONAL_ITEM
                 )
         }
 
@@ -81,20 +88,24 @@ macro_rules! kinds {
         fn needs_integer_types(kind: u32) -> bool {
             match kind {
                 $(kind::$KIND => <$Type as Value>::NEEDS_INTEGER_TYPES,)*
-                kind::OPTIONAL_U64 | kind::OPTIONAL_I64 => true,
+                kind::OPTIONAL_U64 | kind::OPTIONAL_I64 | kind::ITEM | kind::OPTIONAL_ITEM => true,
                 _ => kind::is_several(kind) && kind::items_of(kind).into_iter().any(needs_integer_types),
             }
         }
 
-        /// Raises an error in the script if it passed something else.
+        /// Raises an error in the script if it passed something else. `keep` gets the text of an item, which is Luau's.
         fn read(
             state: &State<'_>,
             argument: c_int,
             kind: u32,
             copies: &mut Copies,
+            keep: &impl Fn(&mut Copies, Text) -> Result<Text, NoRoom>,
         ) -> Result<Payload, NoRoom> {
             Ok(match kind {
                 kind::DATA => data::read(state, argument, copies)?,
+                kind::ITEM | kind::KEY => {
+                    data::read_item(state, argument, kind == kind::KEY, copies, keep)?
+                }
                 $(kind::$KIND => {
                     // What this points to is Luau's, and not in `held`.
                     let mut held = <$Type as Argument>::hold(state, argument);
@@ -126,6 +137,9 @@ macro_rules! kinds {
             unsafe {
                 match kind {
                     kind::DATA => data::give(state, &*payload.data),
+                    kind::ITEM | kind::OPTIONAL_ITEM => {
+                        data::give_item(state, payload.data, kind == kind::OPTIONAL_ITEM)
+                    }
                     $(kind::$KIND => <$Type as Value>::give($from_payload(payload), state),)*
                     kind::NOTHING => <()>::give((), state),
                     kind::LIST_OF_TEXT | kind::LIST_OF_BYTES => {
@@ -672,7 +686,7 @@ impl Check {
                         }
                         // Luau ends a loop at `nil`.
                         flag::NEXT if !kind::can_be_entry(method.result.kind) => {
-                            "gives the next entry of a loop, so its result must be one value that cannot be `nil`"
+                            "gives the next entry of a loop, so its result must be 3 values at most, and the first cannot be `nil`"
                         }
                         _ => continue,
                     };
@@ -992,8 +1006,10 @@ impl<O> Arguments<O> {
         let payloads = read_payloads(state, function, &mut copies, &mut objects, |_, text| {
             Ok(text)
         });
-        let Ok(payloads) = payloads else {
-            unreachable!("nobody has as much as there is room for");
+        let payloads = match payloads {
+            Ok(payloads) => payloads,
+            Err(NoRoom::Memory) => state.raise(NO_MEMORY),
+            Err(NoRoom::Limit) => unreachable!("nobody has as much as there is room for"),
         };
         // Finishing can allocate, so it comes before anything is marked as gone.
         let kept = copies.finish().0;
@@ -1064,7 +1080,7 @@ fn read_payloads<'call, F: Callee, O: Objects<'call>>(
             *payload = objects.read(state, index, parameter, F::types(state));
             continue;
         }
-        *payload = read(state, index, parameter.kind, copies)?;
+        *payload = read(state, index, parameter.kind, copies, &keep)?;
         if matches!(parameter.kind, kind::TEXT | kind::BYTES) {
             // SAFETY: the kind says that it is a text.
             payload.text = keep(copies, unsafe { payload.text })?;
@@ -1091,11 +1107,14 @@ impl OwnArguments {
         // SAFETY: the call is running.
         unsafe {
             Self::read_if_room(state, function)
-                .or_else(|NoRoom| {
+                .or_else(|_| {
                     collect(l);
                     Self::read_if_room(state, function)
                 })
-                .unwrap_or_else(|NoRoom| state.raise(no_room_for_call(l)))
+                .unwrap_or_else(|why| match why {
+                    NoRoom::Limit => state.raise(no_room_for_call(l)),
+                    NoRoom::Memory => state.raise(NO_MEMORY),
+                })
         }
     }
 
@@ -1113,7 +1132,7 @@ impl OwnArguments {
         // Reading can take memory of Luau, for its stack.
         // SAFETY: the call is running.
         if bytes > unsafe { room_for_call(l) } {
-            return Err(NoRoom);
+            return Err(NoRoom::Limit);
         }
         Ok(Self {
             arguments: Arguments {
