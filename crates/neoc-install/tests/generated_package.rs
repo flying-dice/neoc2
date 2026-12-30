@@ -10,35 +10,27 @@
 //!
 //! It also installs `neoc-module`'s example `hive`, a package that is written by hand, with what cargo builds here.
 
-#[path = "features/github.rs"]
-#[allow(dead_code, reason = "the scenarios use all of it")]
-mod github;
+mod packages;
 
 use std::{
-    collections::BTreeMap,
-    env::{
-        self,
-        consts::{DLL_PREFIX, DLL_SUFFIX, EXE_SUFFIX},
-    },
+    env::{self, consts::DLL_SUFFIX},
     fs,
     panic::{self, AssertUnwindSafe},
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::Output,
 };
 
-use native_release::{Outcome, Record, Results, THIS, asset, record, stage};
+use native_release::{Outcome, Record, Results, THIS, asset};
 use tempfile::TempDir;
 
-use github::GitHub;
+use packages::{
+    HIVE_LUAU, HIVE_NEEDS, HIVE_TYPES, ORCHARD, asset_path, example_library, files_in,
+    github::GitHub, locked_copy, program, project, release_library, serve_release,
+    stage_of_this_build,
+};
 
-/// `target`, where cargo puts its `tmp`.
-const TARGET: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/..");
-const ORCHARD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../orchard-native");
 const PICKED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../orchard-picked-native");
 const REPOSITORY: &str = "example/orchard";
-const TAG: &str = "v1.0.0";
-/// What an installation takes from the archive of the repository.
-const PACKAGE: [&str; 3] = ["init.luau", "native.luau", "loom.config.luau"];
 const INSTALLED: &str = "neoc_packages/github.com/example/orchard@v1.0.0/orchard";
 
 /// Has a call for what only some systems have. Each system has the type of all of them.
@@ -180,7 +172,6 @@ fn a_package_offers_what_it_chose_beside_its_own_luau() {
 }
 
 const HIVE: &str = "example/hive";
-const HIVE_NEEDS: &str = r#"needs = { "defer", "objects", "optional_objects", "spawn" }"#;
 
 /// Its `async fn`s have futures that are not `Send`.
 const HIVE_SCRIPT: &str = r#"
@@ -323,34 +314,8 @@ fn a_package_that_does_not_say_what_it_needs_installs_with_each_host() {
 
 /// Builds the example, and releases it with this in the table `native` of its manifest.
 fn release_hive(github: &GitHub, needs: &str) {
-    let mut cargo = Command::new(env!("CARGO"));
-    cargo.args(["build", "--package", "neoc-module", "--example", "hive"]);
-    cargo.args(["--target-dir", TARGET]);
-    let status = cargo.current_dir(env!("CARGO_MANIFEST_DIR")).status();
-    assert!(status.unwrap().success(), "the example did not build");
-    let library = format!("debug/examples/{DLL_PREFIX}hive{DLL_SUFFIX}");
-    let library = fs::read(Path::new(TARGET).join(library)).unwrap();
-
-    let manifest = format!(
-        "return {{ package = {{ name = \"hive\" }}, native = {{ systems = {{ \"{THIS}\" }}, {needs} }} }}"
-    );
-    let files = [
-        (
-            "init.luau",
-            include_str!("../../neoc-module/examples/hive.luau"),
-        ),
-        (
-            "native.luau",
-            include_str!("../../neoc-module/examples/hive-native.luau"),
-        ),
-        ("loom.config.luau", &manifest),
-    ];
-    github.release(
-        HIVE,
-        TAG,
-        &files.map(|(name, text)| (name.to_owned(), text.to_owned())),
-    );
-    github.add_assets(HIVE, TAG, &[(asset(THIS), library)], <[u8]>::to_vec);
+    let files = [("init.luau", HIVE_LUAU), ("native.luau", HIVE_TYPES)];
+    release_library(github, HIVE, &files, example_library("hive"), needs);
 }
 
 fn assert_hive_ran(output: &Output) {
@@ -393,15 +358,6 @@ fn try_package(results: &mut Results) {
     results.run = Outcome::Passed;
 }
 
-/// An empty one.
-fn project() -> TempDir {
-    let project = TempDir::new().unwrap();
-    // Or else `neoc` could take a project around the folder for this one.
-    let manifest = "return { package = { name = \"app\" } }\n";
-    fs::write(project.path().join("loom.config.luau"), manifest).unwrap();
-    project
-}
-
 /// Of the records of a staged release, which all have the same.
 fn source_of(release: &Path) -> String {
     let files = fs::read_dir(release).unwrap();
@@ -412,50 +368,13 @@ fn source_of(release: &Path) -> String {
 }
 
 fn build_programs() {
-    let mut cargo = Command::new(env!("CARGO"));
-    cargo.arg("build");
-    for package in ["neoc-cli", "neoc-install", "luau-analyze", "minimal-host"] {
-        cargo.args(["--package", package]);
-    }
-    cargo.args(["--bins", "--target-dir", TARGET]);
-    let status = cargo.current_dir(env!("CARGO_MANIFEST_DIR")).status();
-    assert!(status.unwrap().success(), "the programs did not build");
-}
-
-/// Only has this system.
-fn stage_of_this_build(package: &Path, folder: &Path, source: &str) -> PathBuf {
-    let assets = folder.join("assets");
-    record(package, source, &assets, &["--target-dir", TARGET]).unwrap();
-    let release = folder.join("release");
-    stage(package, &assets, source, &release, true).unwrap();
-    release
+    packages::build_programs(&["neoc-cli", "neoc-install", "luau-analyze", "minimal-host"]);
 }
 
 fn serve(release: &Path) -> GitHub {
     let github = GitHub::start();
-    let files = PACKAGE.map(|name| {
-        let text = fs::read_to_string(release.join(name)).unwrap();
-        (name.to_owned(), text)
-    });
-    github.release(REPOSITORY, TAG, &files);
-    for entry in fs::read_dir(release).unwrap() {
-        let entry = entry.unwrap();
-        let name = entry.file_name().into_string().unwrap();
-        let content = fs::read(entry.path()).unwrap();
-        github.serve(&asset_path(&name), content);
-    }
+    serve_release(&github, REPOSITORY, release);
     github
-}
-
-fn asset_path(name: &str) -> String {
-    format!("/{REPOSITORY}/releases/download/{TAG}/{name}")
-}
-
-fn program(name: &str, project: &Path, arguments: &[&str]) -> Command {
-    let program = Path::new(TARGET).join(format!("debug/{name}{EXE_SUFFIX}"));
-    let mut command = Command::new(program);
-    command.args(arguments).current_dir(project);
-    command
 }
 
 fn neoc(github: &GitHub, project: &Path, arguments: &[&str]) -> Output {
@@ -471,21 +390,14 @@ fn install(github: &GitHub, project: &Path, library: &[u8]) {
     assert!(output.status.success(), "{output:?}");
     assert!(fs::read(project.join(&installed)).unwrap() == library);
 
-    let clean_copy = || {
-        let copy = TempDir::new().unwrap();
-        for file in ["loom.config.luau", "neoc.lock", ".luaurc"] {
-            fs::copy(project.join(file), copy.path().join(file)).unwrap();
-        }
-        copy
-    };
-    let locked = clean_copy();
+    let locked = locked_copy(project);
     let output = neoc(github, locked.path(), &["install", "--locked"]);
     assert!(output.status.success(), "{output:?}");
     assert!(fs::read(locked.path().join(&installed)).unwrap() == library);
 
-    let path = asset_path(&asset(THIS));
+    let path = asset_path(REPOSITORY, &asset(THIS));
     github.serve(&path, [library, b"changed"].concat());
-    let tampered = clean_copy();
+    let tampered = locked_copy(project);
     let before = files_in(tampered.path());
     let output = neoc(github, tampered.path(), &["install"]);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -493,22 +405,6 @@ fn install(github: &GitHub, project: &Path, library: &[u8]) {
     assert!(stderr.contains("is not what it should be"), "{stderr}");
     assert_eq!(files_in(tampered.path()), before);
     github.serve(&path, library.to_vec());
-}
-
-/// All files and folders, with the contents of the files.
-fn files_in(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    let mut files = BTreeMap::new();
-    for entry in fs::read_dir(folder).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            files.extend(files_in(&path));
-            files.insert(path, Vec::new());
-        } else {
-            let content = fs::read(&path).unwrap();
-            files.insert(path, content);
-        }
-    }
-    files
 }
 
 /// The checker knows the types of the package, so it also finds a mistake.
