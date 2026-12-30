@@ -1195,8 +1195,8 @@ Feature: Use a native module
   Rule: A module can bring functions of neoc to its package
 
     A library cannot call `neoc` or Luau, but it can name functions of `neoc` that are to be in its tables: those that run tasks, make another VM,
-    and compile, load and look at Luau. The script gets `neoc`'s own, under the permission for the module, and a Luau file of the package builds
-    on them. So the package needs no other package, and `neoc` offers nothing new by name.
+    compile, load and look at Luau, and give the arguments of the script. The script gets `neoc`'s own, under the permission for the module, and a
+    Luau file of the package builds on them. So the package needs no other package, and `neoc` offers nothing new by name.
 
     Background:
       Given the folder `nursery` has the example `nursery` as a package, with this in it:
@@ -1573,6 +1573,27 @@ Feature: Use a native module
         false	false	false
         nil	nil	nil	nil
         """
+
+  Rule: A module can get the arguments of the script
+
+    `script_arguments` is a function of `neoc`'s own, which a package brings as any other: the script's name as I gave it to `neoc`, and what I
+    wrote behind it, byte for byte. Each call gives a new list, and a VM of `create_vm` gets the same texts. So a package can
+    offer them as Lute's `process.args` does.
+
+    Background:
+      Given the folder `satchel` has the example `satchel`, with this function:
+        """
+        mod { script_arguments }    // of neoc
+        """
+
+    Scenario: The module gets the script and what is behind it, and none of the flags
+      Given a file `main.luau` containing:
+        """
+        local satchel = require("./satchel/native")
+        print(table.concat(satchel.script_arguments(), "|"))
+        """
+      When I run `neoc --allow satchel main.luau pears --allow plums`
+      Then stdout is "main.luau|pears|--allow|plums"
 
   Rule: A script loads only the native modules that I allow
 

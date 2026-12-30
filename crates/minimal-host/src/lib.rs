@@ -2,8 +2,9 @@
 //! at what its programs link.
 //!
 //! Each program runs the script that its first argument names, or the installer beside it if that is `install`. `NEOC_ALLOW` has the native modules that it may load, with commas between them.
+//! The script gets its name and what is behind it as `...`, and so do native modules that a program offers them to.
 
-use std::{env, error::Error, ffi::CString, fs, path::Path};
+use std::{env, error::Error, ffi::CString, fs, iter, path::Path};
 
 use luau_vm::{NativeOffer, Permissions, Vm};
 use neoc_disk::{Disk, StartDirectory};
@@ -40,5 +41,9 @@ pub fn run(offers: &'static [NativeOffer]) -> Result<(), Box<dyn Error>> {
         Allowed(env::var("NEOC_ALLOW").unwrap_or_default()),
     )?;
     vm.offer_to_native_modules(offers);
-    Ok(vm.run(&name, &fs::read(&file)?)?)
+    let behind: Vec<_> = arguments.collect();
+    let of_script: Vec<_> = (iter::once(&file).chain(&behind))
+        .map(|text| text.as_encoded_bytes())
+        .collect();
+    Ok(vm.run_with_arguments(&name, &fs::read(&file)?, &of_script)?)
 }

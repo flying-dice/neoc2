@@ -52,6 +52,11 @@ crate-type = ["cdylib"]
 name = "nursery"
 crate-type = ["cdylib"]
 
+# It gets the arguments of the script from neoc.
+[[example]]
+name = "satchel"
+crate-type = ["cdylib"]
+
 [features]
 # For `block_on`, which what `module-bindgen --native` writes uses for each `async fn`.
 async = ["dep:tokio"]

@@ -65,13 +65,20 @@ fn a_host_links_only_what_it_offers() {
 
 /// Runs `main.luau` with this content, in a folder that also has the example `nursery` of `neoc-module` as a native module.
 fn run(program: &str, script: &str) -> Output {
-    run_with(program, script, None)
+    run_with(program, "nursery", &[], script, None)
 }
 
-/// With a manifest beside `native.luau`, and then a library that cannot be opened.
-fn run_with(program: &str, script: &str, manifest: Option<&str>) -> Output {
+/// With this example as the native module, in a folder of its name, and these arguments behind `main.luau`. With a manifest beside
+/// `native.luau`, the library is one that cannot be opened.
+fn run_with(
+    program: &str,
+    example: &str,
+    arguments: &[&str],
+    script: &str,
+    manifest: Option<&str>,
+) -> Output {
     let folder = tempfile::tempdir().unwrap();
-    let module = folder.path().join("nursery");
+    let module = folder.path().join(example);
     fs::create_dir(&module).unwrap();
     // The library takes the place of this file.
     fs::write(module.join("native.luau"), "").unwrap();
@@ -80,37 +87,43 @@ fn run_with(program: &str, script: &str, manifest: Option<&str>) -> Output {
             fs::write(module.join("loom.config.luau"), manifest).unwrap();
             fs::write(module.join("native.so"), "damaged").unwrap();
         }
-        None => _ = fs::copy(nursery(), module.join("native.so")).unwrap(),
+        None => _ = fs::copy(library(example), module.join("native.so")).unwrap(),
     }
     fs::write(folder.path().join("main.luau"), script).unwrap();
     Command::new(program)
         .arg("main.luau")
-        .env("NEOC_ALLOW", "nursery")
+        .args(arguments)
+        .env("NEOC_ALLOW", example)
         .current_dir(folder.path())
         .output()
         .unwrap()
 }
 
-/// Builds the library and returns where Cargo says that it is, which depends on its settings.
-fn nursery() -> &'static Path {
-    static LIBRARY: OnceLock<PathBuf> = OnceLock::new();
-    LIBRARY.get_or_init(|| {
+/// Builds the libraries and returns where Cargo says that this one is, which depends on its settings.
+fn library(example: &str) -> &'static Path {
+    static LIBRARIES: OnceLock<Vec<(String, PathBuf)>> = OnceLock::new();
+    let libraries = LIBRARIES.get_or_init(|| {
         let output = Command::new(env!("CARGO"))
-            .args(["build", "--package", "neoc-module", "--example", "nursery"])
+            .args(["build", "--package", "neoc-module"])
+            .args(["--example", "nursery", "--example", "satchel"])
             .arg("--message-format=json-render-diagnostics")
             .args(["--target-dir", concat!(env!("CARGO_TARGET_TMPDIR"), "/..")])
             .current_dir(env!("CARGO_MANIFEST_DIR"))
             .stderr(Stdio::inherit())
             .output()
             .unwrap();
-        assert!(output.status.success(), "the library did not build");
+        assert!(output.status.success(), "the libraries did not build");
         let messages = serde_json::Deserializer::from_slice(&output.stdout).into_iter::<Value>();
-        let mut files = messages
+        messages
             .map(Result::unwrap)
-            .filter(|message| message["target"]["name"] == "nursery")
-            .filter_map(|message| message["filenames"][0].as_str().map(PathBuf::from));
-        files.next().expect("Cargo names the library")
-    })
+            .filter_map(|message| {
+                let name = message["target"]["name"].as_str()?.to_owned();
+                Some((name, message["filenames"][0].as_str()?.into()))
+            })
+            .collect()
+    });
+    let found = libraries.iter().find(|(name, _)| name == example);
+    &found.expect("Cargo names the library").1
 }
 
 #[test]
@@ -149,7 +162,7 @@ fn a_host_refuses_what_it_does_not_offer_before_it_opens_the_library() {
         (TASKS, "`create_vm`"),
         (FULL, ""),
     ] {
-        let output = run_with(program, script, Some(manifest));
+        let output = run_with(program, "nursery", &[], script, Some(manifest));
         assert!(!output.status.success(), "{output:?}");
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(
@@ -160,5 +173,31 @@ fn a_host_refuses_what_it_does_not_offer_before_it_opens_the_library() {
         // What `full-host` offers is all of it, so it tries to open the library.
         assert_eq!(error.contains("it needs"), !missing.is_empty(), "{error}");
         assert!(missing.is_empty() || error.contains(&refusal), "{error}");
+    }
+}
+
+#[test]
+fn a_host_gives_a_native_module_the_arguments_of_the_script() {
+    let script = "print(table.unpack(require('./satchel/native').script_arguments()))";
+    let output = run_with(FULL, "satchel", &["one", "two"], script, None);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"main.luau\tone\ttwo\n");
+    let manifest = r#"return { native = { needs = { "script_arguments" } } }"#;
+    for program in [MINIMAL, TASKS] {
+        for (manifest, expected) in [
+            (None, "'script_arguments' is not offered by this program"),
+            (
+                Some(manifest),
+                "it needs what is not offered by this program: `script_arguments`",
+            ),
+        ] {
+            let output = run_with(program, "satchel", &["one"], script, manifest);
+            let error = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                !output.status.success() && error.contains(expected),
+                "{output:?}"
+            );
+            assert!(output.stdout.is_empty());
+        }
     }
 }
