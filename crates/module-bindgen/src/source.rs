@@ -11,8 +11,8 @@ pub struct Alternatives {
     /// For a loop in a native module, the type of objects that it goes over, as the library names it.
     pub loops_over: Option<String>,
     pub best: Binding,
-    /// If rustc refuses the best one.
-    pub otherwise: Option<Binding>,
+    /// If rustc refuses the best one, each of these in turn.
+    pub otherwise: Vec<Binding>,
 }
 
 /// What calls the function: `luau-vm` in the program, or `neoc` with a native module.
@@ -554,7 +554,7 @@ impl Fitting<'_> {
             function: Some(self.function),
             loops_over: None,
             best,
-            otherwise,
+            otherwise: otherwise.into_iter().collect(),
         }
     }
 

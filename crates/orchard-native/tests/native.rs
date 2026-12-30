@@ -164,19 +164,6 @@ type InValues = (Vec<InLibrary>, InLibrary);
 /// The types of the parameters and of the result, for each signature.
 type Signatures = Vec<(Vec<String>, String)>;
 
-/// What is behind the parameters for a result of this kind.
-///
-/// # Safety
-/// The list must be that of the parameters of a function with this result, from [`entry`].
-unsafe fn behind<T: Copy>(parameters: &neoc_module::interface::List<T>, result: u32) -> Vec<T> {
-    let count = kind::listed_count(result);
-    if count == 0 {
-        return Vec::new();
-    }
-    // SAFETY: as above, the values follow in the same array.
-    unsafe { std::slice::from_raw_parts(parameters.first.add(parameters.count), count).to_vec() }
-}
-
 /// # Safety
 /// The module must come from [`entry`].
 unsafe fn functions_of(module: &Module, path: &str, all: &mut Functions<Kinds>) {
@@ -187,8 +174,10 @@ unsafe fn functions_of(module: &Module, path: &str, all: &mut Functions<Kinds>) 
         };
         for function in module.functions.items() {
             let parameters = function.parameters.items().to_vec();
-            let listed = behind(&function.parameters, function.result);
-            let kinds = (parameters, function.result, listed);
+            let listed = function
+                .parameters
+                .behind(kind::listed_count(function.result));
+            let kinds = (parameters, function.result, listed.to_vec());
             all.insert(name(&function.name), kinds);
         }
         for inner in module.modules.items() {
@@ -242,7 +231,8 @@ unsafe fn described(
             let parameters = parameters.map(|one| in_library(one, types)).collect();
             let name = format!("{path}{}", text(&function.name));
             let mut result = in_library(&function.result, types);
-            let listed = behind(&function.parameters, result.kind);
+            let count = kind::listed_count(result.kind);
+            let listed = function.parameters.behind(count);
             result.listed = listed.iter().map(|value| value.kind).collect();
             all.insert(name, (parameters, result));
         }

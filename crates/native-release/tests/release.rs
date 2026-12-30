@@ -8,7 +8,7 @@ use std::{
     process::Command,
 };
 
-use native_release::{Outcome, Package, Record, Results, THIS, asset, report, stage};
+use native_release::{Outcome, Package, Record, Results, THIS, asset, record, report, stage};
 use neoc_module::interface::{flag, kind};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
@@ -375,6 +375,34 @@ fn a_library_that_cargo_built_is_recorded_and_staged() {
         "{table}"
     );
     assert!(!native_release(&["report", ORCHARD, SOURCE, &results, "--require-all"]).0);
+}
+
+/// `orchard` has each kind of its listed results elsewhere too, so this library has kinds that only a listed result has.
+#[test]
+fn the_kinds_of_listed_results_are_recorded() {
+    let target = concat!(env!("CARGO_TARGET_TMPDIR"), "/..");
+    let folders = Folders::new(&[THIS]);
+    let module = concat!(env!("CARGO_MANIFEST_DIR"), "/../neoc-module");
+    let manifest = format!(
+        "[package]\nname = \"listed\"\nedition = \"2024\"\n[lib]\ncrate-type = [\"cdylib\"]\n\
+         [dependencies]\nneoc-module = {{ path = '{module}' }}\n[workspace]\n"
+    );
+    folders.write("package/Cargo.toml", manifest.as_bytes());
+    fs::create_dir(folders.package().join("src")).unwrap();
+    let source = "neoc_module::export!(|| neoc_module::Module::new().function(\"f\", || (1_u32, 2_u32, 3_u32, true)));\n";
+    folders.write("package/src/lib.rs", source.as_bytes());
+    // `record` builds only with a lock file.
+    let mut cargo = Command::new("cargo");
+    cargo.args(["generate-lockfile", "--offline"]);
+    let locked = cargo.current_dir(folders.package()).output().unwrap();
+    assert!(locked.status.success(), "{locked:?}");
+
+    let (package, assets) = (folders.package(), folders.assets());
+    let arguments = ["--target-dir", target];
+    let record = record(&package, SOURCE, &assets, &arguments).unwrap();
+    for kind in [kind::U32, kind::BOOL] {
+        assert!(record.kinds.contains(&kind), "{record:?}");
+    }
 }
 
 #[test]

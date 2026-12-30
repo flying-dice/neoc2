@@ -555,15 +555,6 @@ fn the_kind_of_several_results_says_them_all() {
     assert!(!kind::is_several(kind::OPTIONAL_I64));
 }
 
-/// The kinds that stand behind the `count` parameters.
-///
-/// # Safety
-/// The list must have as many there as `values`, in an array that is there forever.
-unsafe fn behind<T: Copy>(list: List<T>, values: usize) -> Vec<T> {
-    // SAFETY: as above.
-    unsafe { std::slice::from_raw_parts(list.first.add(list.count), values).to_vec() }
-}
-
 #[test]
 fn the_kinds_of_more_than_three_results_are_behind_the_parameters() {
     let four = [kind::U32, kind::TEXT, kind::TEXT, kind::OPTIONAL_U64];
@@ -586,21 +577,21 @@ fn the_kinds_of_more_than_three_results_are_behind_the_parameters() {
         };
         assert_eq!(f.result, declared);
         assert_eq!(f.parameters.items(), [kind::U32, kind::TEXT]);
-        assert_eq!(behind(f.parameters, 4), four);
+        assert_eq!(f.parameters.behind(4), four);
         assert_eq!((none.parameters.count, none.result), (0, kind::LISTED | 8));
         let mut eight = [kind::U8; 8];
         eight[7] = kind::BOOL;
-        assert_eq!(behind(none.parameters, 8), eight);
+        assert_eq!(none.parameters.behind(8), eight);
 
         let [f, none] = libraries.v2.module.functions.items() else {
             panic!("two functions");
         };
         assert_eq!((f.result.kind, f.result.object), (declared, 0));
         assert_eq!(f.parameters.items().len(), 2);
-        let values = behind(f.parameters, 4);
+        let values = f.parameters.behind(4);
         assert!(values.iter().all(|value| value.object == 0));
         assert!(values.iter().map(|value| value.kind).eq(four));
-        let values = behind(none.parameters, 8);
+        let values = none.parameters.behind(8);
         assert!(values.iter().map(|value| value.kind).eq(eight));
     }
 }

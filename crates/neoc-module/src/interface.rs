@@ -497,6 +497,19 @@ impl<T> List<T> {
         // SAFETY: as above.
         unsafe { std::slice::from_raw_parts(self.first, self.count) }
     }
+
+    /// The `count` values that follow the items in the same array, such as the [listed](kind::listed_count) kinds of
+    /// results behind the parameters.
+    ///
+    /// # Safety
+    /// As for [`items`](Self::items), and `first` must point into an array that has `count` more values after the items.
+    pub unsafe fn behind<'a>(&self, count: usize) -> &'a [T] {
+        if count == 0 {
+            return &[];
+        }
+        // SAFETY: as above.
+        unsafe { std::slice::from_raw_parts(self.first.add(self.count), count) }
+    }
 }
 
 impl<T> Clone for List<T> {

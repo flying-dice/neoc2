@@ -1201,7 +1201,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 source: returns.for_entries_of(&of),
                 native,
             },
-            otherwise: None,
+            otherwise: Vec::new(),
         }))
     }
 

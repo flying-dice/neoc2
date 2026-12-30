@@ -324,18 +324,6 @@ impl Table for v2::Module {
     }
 }
 
-/// What follows the items of a list in the same array.
-///
-/// # Safety
-/// There must be `count` items there, in a library that is never unloaded.
-unsafe fn behind<T>(list: &List<T>, count: usize) -> &'static [T] {
-    if count == 0 {
-        return &[];
-    }
-    // SAFETY: as above.
-    unsafe { std::slice::from_raw_parts(list.first.add(list.count), count) }
-}
-
 /// Without a type of its own, what a value is says only its kind.
 fn plain(kind: u32) -> Signature {
     Signature { kind, object: 0 }
@@ -361,7 +349,7 @@ impl Callee for Function {
 
     unsafe fn listed(&'static self) -> impl Iterator<Item = Signature> {
         // SAFETY: as above, and the pointer is that of the whole array.
-        let kinds = unsafe { behind(&self.parameters, kind::listed_count(self.result)) };
+        let kinds = unsafe { self.parameters.behind(kind::listed_count(self.result)) };
         kinds.iter().map(|kind| plain(*kind))
     }
 
@@ -397,7 +385,7 @@ impl Callee for v2::Function {
 
     unsafe fn listed(&'static self) -> impl Iterator<Item = Signature> {
         // SAFETY: as above, and the pointer is that of the whole array.
-        unsafe { behind(&self.parameters, kind::listed_count(self.result.kind)) }
+        unsafe { self.parameters.behind(kind::listed_count(self.result.kind)) }
             .iter()
             .copied()
     }

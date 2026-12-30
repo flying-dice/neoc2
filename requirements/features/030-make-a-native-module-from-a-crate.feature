@@ -372,6 +372,35 @@ Feature: Make a native module from a crate
     Then `out/native.md` has a line that begins with "- function `shop::count`: not available: rustc refuses it: "
     And the package builds with `out/native.rs` as its library
 
+  Scenario: The values of pairs in each other take no signature from a function
+    Given a Rust crate `shop` containing:
+      """
+      pub trait Split { type Parts; fn split(self) -> Self::Parts; }
+      impl Split for f64 { type Parts = (u32, u32); fn split(self) -> (u32, u32) { (1, 2) } }
+      impl Split for &str { type Parts = ((u32, u32), u32); fn split(self) -> Self::Parts { ((1, 2), 3) } }
+      pub fn split<T: Split>(value: T) -> T::Parts { value.split() }
+      pub trait Seek { type Found; fn seek(self) -> Self::Found; }
+      impl Seek for f64 { type Found = Option<u64>; fn seek(self) -> Option<u64> { Some(1) } }
+      impl Seek for &str { type Found = ((u32, u32), bool); fn seek(self) -> Self::Found { ((1, 2), true) } }
+      pub fn seek<T: Seek>(value: T) -> T::Found { value.seek() }
+      pub trait Weigh<U> { type Weight; fn weigh(self, other: U) -> Self::Weight; }
+      impl Weigh<f64> for f64 { type Weight = (u32, u32); fn weigh(self, _: f64) -> (u32, u32) { (1, 2) } }
+      impl Weigh<&str> for f64 { type Weight = ((u32, u32), (u32, u32)); fn weigh(self, _: &str) -> Self::Weight { ((1, 2), (3, 4)) } }
+      impl Weigh<&str> for &str { type Weight = u32; fn weigh(self, _: &str) -> u32 { 1 } }
+      pub fn weigh<T: Weigh<U>, U>(value: T, other: U) -> T::Weight { value.weigh(other) }
+      """
+    And a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has the line "- function `shop::split`: offered as `(f64) -> (u32, u32)`"
+    And `out/native.md` has the line "  - not `(&str) -> ((u32, u32), u32)`: a native module cannot have several results beside the other signatures of this function"
+    And `out/native.md` has the line "- function `shop::seek`: offered as `(f64) -> Option<u64>`"
+    And `out/native.md` has the line "  - not `(&str) -> ((u32, u32), bool)`: a native module cannot have several results beside the other signatures of this function"
+    And `out/native.md` has the line "- function `shop::weigh`: offered as `(&str, &str) -> u32`"
+    And `out/native.md` has the line "  - not `(f64, f64) -> (u32, u32)`: a native module cannot have several results beside the other signatures of this function"
+    And `out/native.md` has the line "  - not `(f64, &str) -> ((u32, u32), (u32, u32))`: a native module cannot have several results beside the other signatures of this function"
+    And the package builds with `out/native.rs` as its library
+
   Scenario: A new kind of result does not take a signature from a function
     Given a package that uses `shop`, `luau-vm` and `neoc-module`
     And the package has a folder `out`

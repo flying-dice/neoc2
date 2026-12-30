@@ -456,14 +456,18 @@ fn four(last: Payload) -> Payload {
     }
 }
 
-static FREED: AtomicU32 = AtomicU32::new(0);
+/// One count for each test that looks at it, as tests run at the same time.
+static FREED: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
 
-unsafe extern "C" fn count_free(_: *mut c_void) {
-    FREED.fetch_add(1, Ordering::Relaxed);
+unsafe extern "C" fn count_free(owner: *mut c_void) {
+    // SAFETY: the owner that `give` says is one of the counts.
+    let freed = unsafe { &*owner.cast::<AtomicU32>() };
+    freed.fetch_add(1, Ordering::Relaxed);
 }
 
-/// Returns what its argument asks for, which need not be what the function says.
-unsafe extern "C" fn give(arguments: *const Payload, result: *mut Returned) {
+/// Returns what its argument asks for, which need not be what the function says. Its results are counted in
+/// `FREED[TEST]`.
+unsafe extern "C" fn give<const TEST: usize>(arguments: *const Payload, result: *mut Returned) {
     // SAFETY: called with one `u32` and room for a result.
     unsafe {
         let (kind, payload) = match (*arguments).unsigned {
@@ -519,7 +523,7 @@ unsafe extern "C" fn give(arguments: *const Payload, result: *mut Returned) {
             kind,
             payload,
             free: Some(count_free),
-            owner: ptr::null_mut(),
+            owner: (&raw const FREED[TEST]).cast_mut().cast(),
         });
     }
 }
@@ -542,14 +546,14 @@ fn a_result_that_is_not_what_the_function_says_is_an_error_and_freed_once() {
         ),
     ];
     for (declared, case, expected) in cases {
-        let module = module_with(b"f", &[kind::U32], declared, give);
-        FREED.store(0, Ordering::Relaxed);
+        let module = module_with(b"f", &[kind::U32], declared, give::<0>);
+        FREED[0].store(0, Ordering::Relaxed);
         let script = format!(
             "local is_ok, problem = pcall(native.f, {case})
             assert(not is_ok and string.find(problem, \"{expected}\", 1, true), problem)"
         );
         run_in(&mut vm_with(vec![("native", Load::V1(module))]), &script).unwrap();
-        assert_eq!(FREED.load(Ordering::Relaxed), 1, "case {case}");
+        assert_eq!(FREED[0].load(Ordering::Relaxed), 1, "case {case}");
     }
 
     let can_be_missing = several(&[kind::TEXT, kind::OPTIONAL_U64], true);
@@ -566,7 +570,7 @@ fn a_result_that_is_not_what_the_function_says_is_an_error_and_freed_once() {
         ),
     ];
     for (declared, case, script) in cases {
-        let module = module_with(b"f", &[kind::U32], declared, give);
+        let module = module_with(b"f", &[kind::U32], declared, give::<0>);
         run_in(&mut vm_with(vec![("native", Load::V1(module))]), script)
             .unwrap_or_else(|error| panic!("case {case}: {error}"));
     }
@@ -589,14 +593,14 @@ fn a_listed_result_that_is_not_what_the_function_says_is_an_error_and_freed_once
         (&with_data, 12, newer),
     ];
     for (values, case, expected) in cases {
-        let [library, _] = listed_libraries(&[kind::U32], values, FOUR, give);
-        FREED.store(0, Ordering::Relaxed);
+        let [library, _] = listed_libraries(&[kind::U32], values, FOUR, give::<1>);
+        FREED[1].store(0, Ordering::Relaxed);
         let script = format!(
             "local is_ok, problem = pcall(native.f, {case})
             assert(not is_ok and string.find(problem, \"{expected}\", 1, true), problem)"
         );
         run_in(&mut vm_with(vec![("native", library)]), &script).unwrap();
-        assert_eq!(FREED.load(Ordering::Relaxed), 1, "case {case}");
+        assert_eq!(FREED[1].load(Ordering::Relaxed), 1, "case {case}");
     }
 
     let cases = [
@@ -608,11 +612,11 @@ fn a_listed_result_that_is_not_what_the_function_says_is_an_error_and_freed_once
         ),
     ];
     for (declared, case, script) in cases {
-        for library in listed_libraries(&[kind::U32], &values, declared, give) {
-            FREED.store(0, Ordering::Relaxed);
+        for library in listed_libraries(&[kind::U32], &values, declared, give::<1>) {
+            FREED[1].store(0, Ordering::Relaxed);
             run_in(&mut vm_with(vec![("native", library)]), script)
                 .unwrap_or_else(|error| panic!("case {case}: {error}"));
-            assert_eq!(FREED.load(Ordering::Relaxed), 1, "case {case}");
+            assert_eq!(FREED[1].load(Ordering::Relaxed), 1, "case {case}");
         }
     }
 }
