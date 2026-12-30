@@ -249,11 +249,15 @@ neoc_module::export!(|| Module::new().function("open", open));
 ```
 
 To let scripts [loop over](#loops) the keys, implement `IntoIterator` for `&Prices` with `btree_map::Keys`, and name `methods.iterable(Item::clone)`.
+For `for item, price in prices do`, take `btree_map::Iter`, and name `methods.iterable(|(item, price): (&Item, &Item)| (item.clone(), price.clone()))`.
 
 - Items are ordered and hashed as in `@rust/std`: booleans, numbers, texts by their bytes. `5` and the `u64` 5 are one key.
-- A function returns an `Item`, or an `Option<Item>` for one that need not be there. It cannot take an `Option`, and an entry of a loop cannot be one.
+- A function returns an `Item`, or an `Option<Item>` for one that need not be there, also as one of several results. It cannot take an `Option`.
+- The first value of an entry of a loop cannot be an `Option`, since Luau ends a loop at `nil`. The others can be.
 - **No tables, functions or objects.** A script gets an error that says so.
 - **`neoc` does not count what a container holds for the memory limit of the script.** A script that fills one without end can fill the memory of the process.
+  Rust ends the program when a container needs memory and there is none. Call `neoc_module::room_for_one(&mut list)` before a `push`, or
+  `neoc_module::room_for_parts()` before an insertion into a tree, and the script gets the error `not enough memory` instead.
 - A text that a function returns as an item can have 256 MB at most.
 - A `neoc` that does not know items refuses the whole module: "'set' needs a newer version of neoc".
 
@@ -376,13 +380,15 @@ in the module, and the report says so.
 It writes `native.rs`, `native.luau`, which is then where a release needs it, and the report `native.md`. Commit the three. After an update of the
 crate, run it again. The diff then shows each function that has come, changed or been lost, and `native.md` says why one is not there.
 
-Scripts hold values of the crate's types as [objects](#objects), if the crate has a public name for the type and each of its type
-parameters has a default. Their methods are the functions in the table of the type that take such a value first, so `shop.Basket.count(basket)` and
+Scripts hold values of the crate's types as [objects](#objects), if the crate has a public name for the type. A type parameter without a default is
+what the script chooses, as in [a container](#containers): a map of the crate, or one of Rust that the crate passes on with `pub use`, takes booleans,
+numbers, texts, `u64` and `i64`. A function cannot take an `Option` of such a value, or one that can be anything, as Rust's `drop` does. Before a
+call that makes a container grow, the module asks for memory, as the bindings do, and a script gets the error `not enough memory` without it. Their methods are the functions in the table of the type that take such a value first, so `shop.Basket.count(basket)` and
 `basket:count()` are the same. A function can return an `Option` of one, which `native.luau` types as `Basket?`.
 
 Scripts can [loop over](#loops) such a value if Rust can loop over a reference to it, and `native.luau` says what each entry is. The entries are what the
-bindings give, so a text or a value that Rust copies is a copy, and an object is the script's own. An entry has to be one value that the library can give:
-`native.md` says why a type has no loop, such as for the pairs of a map. A system can have another loop than the next, or none. A `for` there
+bindings give, so a text or a value that Rust copies is a copy, and an object is the script's own. An entry is one value or a pair of them, as for the
+keys and values of a map: `native.md` says why a type has no loop, such as for a pair with an object in it. A system can have another loop than the next, or none. A `for` there
 is Luau's own error then.
 
 Once one function takes or returns an object, the module needs a `neoc` that knows objects: an older one refuses

@@ -28,6 +28,10 @@ The interface has plain data, but no 64-bit integers in it, and [an older `neoc`
   `kind::can_be_entry` says this for `neoc` and for `neoc-module`. An older `neoc` refuses a library with such a loop, since its result was to be one value.
 - **`neoc` checks a value before the call,** also that a `KEY` is not NaN. So the library refuses nothing, and a function that takes an object can have such an argument too.
 - **`neoc-module` has `Item` and `Key`** with the order, equality and hash of those in `luau-vm`. Both use the same code for these, so a map in a library behaves as one that is built in.
+- **Generated modules name `Item` and `Key` of `neoc-module`** where bindings name those of `luau-vm`, so they have containers. A function that takes a value that can be anything, as
+  `std::mem::drop` does, is not in them, and neither is one that takes an `Option` of an item.
+- **A library asks for memory before a container grows,** as [the bindings do](../requirements/MODULE-BINDGEN.md): Rust would end the program without it. The functions for that are now
+  in `neoc-module`, and `luau-vm` has them from there. A library also asks before it copies the text of an item.
 - **Tables, functions and objects are no items.** They have an identity, which is for [another change](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/work_items/57).
 
 ## Consequences
