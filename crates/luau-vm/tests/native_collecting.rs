@@ -24,8 +24,12 @@ struct Counts {
     held: AtomicIsize,
     made: AtomicU32,
     freed: AtomicU32,
+    /// How many are there now. A number of its own, because another thread can change `made` and `freed` between two reads.
+    alive: AtomicU32,
+    /// Of those that `make` made.
+    freed_of_one: AtomicU32,
     /// Of those that `make_for_other` made.
-    made_for_other: AtomicU32,
+    alive_for_other: AtomicU32,
     freed_for_other: AtomicU32,
     /// The most that were there at once.
     most: AtomicU32,
@@ -39,7 +43,9 @@ impl Counts {
             held: AtomicIsize::new(0),
             made: AtomicU32::new(0),
             freed: AtomicU32::new(0),
-            made_for_other: AtomicU32::new(0),
+            alive: AtomicU32::new(0),
+            freed_of_one: AtomicU32::new(0),
+            alive_for_other: AtomicU32::new(0),
             freed_for_other: AtomicU32::new(0),
             most: AtomicU32::new(0),
             most_for_other: AtomicU32::new(0),
@@ -59,9 +65,7 @@ impl Counts {
     }
 
     fn alive(&self) -> u32 {
-        // In this order, so that another thread that makes and frees one in between cannot make this wrap.
-        let freed = self.freed();
-        self.made() - freed
+        self.alive.load(Ordering::Relaxed)
     }
 
     fn most(&self) -> u32 {
@@ -81,11 +85,11 @@ impl Large {
         counts.held.fetch_add(size as isize * MB, Ordering::Relaxed);
         counts.made.fetch_add(1, Ordering::Relaxed);
         if is_for_other {
-            let made = counts.made_for_other.fetch_add(1, Ordering::Relaxed) + 1;
-            let alive = made - counts.freed_for_other.load(Ordering::Relaxed);
+            let alive = counts.alive_for_other.fetch_add(1, Ordering::Relaxed) + 1;
             counts.most_for_other.fetch_max(alive, Ordering::Relaxed);
         }
-        counts.most.fetch_max(counts.alive(), Ordering::Relaxed);
+        let alive = counts.alive.fetch_add(1, Ordering::Relaxed) + 1;
+        counts.most.fetch_max(alive, Ordering::Relaxed);
         Object::new(Self {
             counts,
             size,
@@ -112,8 +116,12 @@ impl Drop for Large {
             .held
             .fetch_sub(self.size as isize * MB, Ordering::Relaxed);
         self.counts.freed.fetch_add(1, Ordering::Relaxed);
+        self.counts.alive.fetch_sub(1, Ordering::Relaxed);
         if self.is_for_other {
+            self.counts.alive_for_other.fetch_sub(1, Ordering::Relaxed);
             self.counts.freed_for_other.fetch_add(1, Ordering::Relaxed);
+        } else {
+            self.counts.freed_of_one.fetch_add(1, Ordering::Relaxed);
         }
     }
 }
@@ -319,6 +327,122 @@ fn objects_that_grow_are_seen_at_the_next_call_with_one() {
     );
 }
 
+/// A value whose iterator has a copy of all that it has, of 1 MB.
+struct Basket;
+
+struct Snapshot(std::vec::IntoIter<u32>);
+
+/// The iterators that are there, and the most that were there at once.
+static SNAPSHOTS: AtomicU32 = AtomicU32::new(0);
+static MOST_SNAPSHOTS: AtomicU32 = AtomicU32::new(0);
+static HELD_BY_SNAPSHOTS: AtomicIsize = AtomicIsize::new(0);
+
+impl IntoIterator for &Basket {
+    type Item = u32;
+    type IntoIter = Snapshot;
+
+    fn into_iter(self) -> Snapshot {
+        HELD_BY_SNAPSHOTS.fetch_add(MB, Ordering::Relaxed);
+        let alive = SNAPSHOTS.fetch_add(1, Ordering::Relaxed) + 1;
+        MOST_SNAPSHOTS.fetch_max(alive, Ordering::Relaxed);
+        Snapshot(vec![1, 2, 3].into_iter())
+    }
+}
+
+impl Iterator for Snapshot {
+    type Item = u32;
+
+    fn next(&mut self) -> Option<u32> {
+        self.0.next()
+    }
+}
+
+impl Drop for Snapshot {
+    fn drop(&mut self) {
+        HELD_BY_SNAPSHOTS.fetch_sub(MB, Ordering::Relaxed);
+        SNAPSHOTS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+impl ScriptObject for Basket {
+    const NAME: &'static str = "Basket";
+
+    fn methods(methods: Methods<Self>) -> Methods<Self> {
+        methods.iterable(|entry: u32| entry)
+    }
+}
+
+#[test]
+fn iterators_of_loops_that_end_early_do_not_pile_up() {
+    let _alone = alone();
+    let library = Module::new()
+        .function("basket", || Object::new(Basket))
+        .into_libraries()
+        .v2;
+    count_held_by_library(&HELD_BY_SNAPSHOTS);
+    let mut vm = vm_with(library);
+    run(
+        &mut vm,
+        "local basket = native.basket()
+        for _ = 1, 300 do
+            for entry in basket do
+                assert(entry == 1)
+                break
+            end
+        end",
+    )
+    .unwrap();
+    let most = MOST_SNAPSHOTS.load(Ordering::Relaxed);
+    assert!(most <= 66, "{most} at once");
+    drop(vm);
+    assert_eq!(SNAPSHOTS.load(Ordering::Relaxed), 0);
+    run(&mut vm_with(library), "native.basket()").unwrap();
+    assert_eq!(seen(), 0);
+}
+
+/// A value of this program, which says that it holds 1 MB.
+struct Linked;
+
+static LINKED: AtomicU32 = AtomicU32::new(0);
+static MOST_LINKED: AtomicU32 = AtomicU32::new(0);
+
+impl Linked {
+    fn new() -> luau_vm::Object<Self> {
+        neoc_module::hold_elsewhere(MB);
+        let alive = LINKED.fetch_add(1, Ordering::Relaxed) + 1;
+        MOST_LINKED.fetch_max(alive, Ordering::Relaxed);
+        luau_vm::Object::new(Self)
+    }
+}
+
+impl Drop for Linked {
+    fn drop(&mut self) {
+        neoc_module::hold_elsewhere(-MB);
+        LINKED.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn what_a_closed_native_object_held_does_not_delay_other_collections() {
+    let _alone = alone();
+    let (library, counts) = library!();
+    count_held_by_library(&counts.held);
+    let mut vm = vm_with(library);
+    vm.offer(c"linked", Linked::new).unwrap();
+    run(
+        &mut vm,
+        "native.close(native.make(400))
+        for _ = 1, 300 do linked() end",
+    )
+    .unwrap();
+    // The first collection can come at twice 64 MB, as the threshold goes down only once more than 64 MB are held.
+    let most = MOST_LINKED.load(Ordering::Relaxed);
+    assert!(most <= 132, "{most} at once");
+    drop(vm);
+    assert_eq!(LINKED.load(Ordering::Relaxed), 0);
+    assert_eq!((counts.freed(), counts.held(), seen()), (1, 0, 0));
+}
+
 #[test]
 fn what_a_function_makes_is_seen_before_its_object_has_a_handle() {
     let _alone = alone();
@@ -386,8 +510,7 @@ fn each_vm_collects_only_its_own_objects() {
     let freed_for_other = || counts.freed_for_other.load(Ordering::Relaxed);
     assert!(freed_for_other() >= 200, "{}", freed_for_other());
     assert_eq!(counts.freed(), freed_for_other());
-    let of_other = counts.made_for_other.load(Ordering::Relaxed);
-    let left_of_other = of_other - freed_for_other();
+    let left_of_other = counts.alive_for_other.load(Ordering::Relaxed);
 
     drop(vm);
     assert_eq!(counts.freed(), freed_for_other() + 2);
@@ -507,7 +630,7 @@ fn two_vms_on_two_threads_add_each_change_once() {
         // More than what was closed, so each has collected some of what it forgot.
         let of_other = counts.freed_for_other.load(Ordering::Relaxed);
         assert!(of_other > ROUNDS, "{of_other}");
-        let of_one = counts.freed() - of_other;
+        let of_one = counts.freed_of_one.load(Ordering::Relaxed);
         assert!(of_one > ROUNDS, "{of_one}");
         for (_, end) in workers {
             end.send(()).unwrap();
@@ -528,7 +651,7 @@ fn a_vm_can_end_while_another_one_allocates() {
     let _alone = alone();
     let (library, counts) = library!();
     count_held_by_library(&counts.held);
-    let freed_of_one = || counts.freed() - counts.freed_for_other.load(Ordering::Relaxed);
+    let freed_of_one = || counts.freed_of_one.load(Ordering::Relaxed);
     // Channels, so that a thread that fails ends the test. The second one has no room, so both go on from there together.
     let (set_up, is_set_up) = mpsc::channel();
     let (halfway, is_halfway) = mpsc::sync_channel(0);

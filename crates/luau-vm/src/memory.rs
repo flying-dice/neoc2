@@ -49,9 +49,17 @@ pub fn count_held_by_library(held: &'static AtomicIsize) {
     }
 }
 
-/// Brings the count up to date with what libraries hold now.
-pub(crate) fn update_held_by_libraries() {
-    let mut next = LIBRARIES.get();
+/// Brings the count up to date with what libraries hold now. With no library, this costs one load.
+#[inline]
+fn update_held_by_libraries() {
+    if let Some(first) = LIBRARIES.get() {
+        update_held_from(first);
+    }
+}
+
+/// The same for this library and those after it.
+fn update_held_from(first: &Library) {
+    let mut next = Some(first);
     while let Some(library) = next {
         let now = library.held.load(Ordering::Relaxed);
         if now != library.added.load(Ordering::Relaxed) {
@@ -59,7 +67,7 @@ pub(crate) fn update_held_by_libraries() {
             let before = library.added.swap(now, Ordering::Relaxed);
             neoc_module::held().fetch_add(now.wrapping_sub(before), Ordering::Relaxed);
         }
-        next = library.next.get();
+        next = library.next.get().map(Box::as_ref);
     }
 }
 
@@ -75,6 +83,8 @@ fn held() -> isize {
 /// `l` must be running a call, with room for a few values.
 #[inline]
 pub(crate) unsafe fn collect_if_due(l: *mut lua_State) {
+    // A library can have made or freed much since the last time, also without an object of it in the call.
+    update_held_by_libraries();
     if held() > LEAST_GROWTH {
         // SAFETY: as above.
         unsafe { collect_if_over_threshold(l) };

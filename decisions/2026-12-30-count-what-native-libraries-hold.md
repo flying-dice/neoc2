@@ -27,7 +27,8 @@ linked and installed, makes 300 objects of 1 MB and forgets them: linked, at mos
 - **`neoc` adds its changes to the count that it already has.** Everything else is as for linked objects: when a collection is due, and that each VM collects only its own garbage.
 - **Each library counts once, however many VMs load it.** The last value that `neoc` has seen is kept once for the process. A VM swaps in the new one atomically and adds the difference, so two VMs
   on two threads add each change once, and neither takes it from the other: both read the same count. Only the threshold is each VM's own. When a VM ends, its objects are freed and the number falls.
-- **`neoc` reads it only around objects:** before a call that has one, before it makes a handle, and after a collection. Other calls pay nothing.
+- **`neoc` reads it where it already asks whether a collection is due:** before a call or loop that has an object, before it makes a handle, and after a collection. That is so for linked
+  objects too, so an installed object that is gone delays no collection of theirs. Other calls pay nothing.
 - **`neoc-module` has the allocator that keeps the number,** the same one that `neoc` uses. `export!` makes the symbol, and the author installs the allocator, because a
   program can have only one. Generated libraries install it, unless the crate or one that it uses has a global allocator already. Such a crate can wrap its own in `neoc_module::Counting`.
 - **An author can add bytes that the allocator does not see,** such as those of C code or a memory map. [Four of the six consultants](../.journal/2026-12-30-consult-memory-of-native-libraries.md) named that gap first.
@@ -52,6 +53,6 @@ Nothing that exists changes:
   - If two VMs allocate at the same time, what one has forgotten also raises what the other waits for. Each still collects its own, but no fixed number says how much can be there at once.
   - A VM that runs no script, or uses no objects, collects nothing, whatever it holds.
   - C code inside of a library counts only if the author adds it.
-- What other threads of a library allocate is seen at the next call with an object.
+- What other threads of a library allocate is seen at the next use of an object.
 - `neoc` trusts the number, as it trusts all of a library. A wrong one makes it collect too often or too late, for all VMs of the process.
 - A limit for what a script holds in libraries would be something else: it needs to know which VM each byte belongs to, and this number cannot say that.
