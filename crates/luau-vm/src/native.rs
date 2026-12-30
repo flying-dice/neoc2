@@ -821,6 +821,11 @@ unsafe fn c_text(name: &Text) -> CString {
 /// What native functions are in Luau, but for those of [`call_on_thread`].
 fn call<F: Callee, H: Holding>(state: State<'_>) -> state::Returned<'_> {
     let function: &'static F = called_function(&state);
+    // Values in the library can have grown since the last time. Before the arguments are read, so that a collection finds
+    // no object in use by this call.
+    if <H::During<'_> as Objects>::CAN_HOLD {
+        state.collect_if_due();
+    }
     let answer = Arguments::<H::During<'_>>::read(&state, function).pass_to(function);
     // SAFETY: the function has returned this, and it is there until `answer` is dropped.
     unsafe { give_or_raise::<F, H::During<'_>>(state, function, &answer.returned, F::types) }

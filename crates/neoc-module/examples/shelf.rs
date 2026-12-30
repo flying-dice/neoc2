@@ -5,7 +5,11 @@ use std::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
-use neoc_module::{ErrorCode, Methods, Module, Object, ScriptObject};
+use neoc_module::{CountingAllocator, ErrorCode, Methods, Module, Object, ScriptObject};
+
+/// So that forgotten shelves with much fruit are collected in time.
+#[global_allocator]
+static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 /// How many shelves were freed, of all VMs.
 static FREED: AtomicU32 = AtomicU32::new(0);

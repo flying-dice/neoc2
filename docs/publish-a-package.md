@@ -162,14 +162,30 @@ neoc_module::export!(|| Module::new().function("open", open));
   A type needs no other mention than in the functions and methods that use it.
 - To close an object, offer a function that takes it, as `close` does. After that, use of it is an error that names the function. Without one, the object is freed only when Luau's collector
   finds that the script cannot reach it, or when the script ends, and what is slow then holds up the script.
-- **Scripts have to close large objects,** so offer a function for that. Their memory is the library's: `neoc` does not count it for the limit of the script, and it does not make `neoc` collect garbage. A script that
-  opens many large ones in a loop and forgets them can fill the memory of the process.
+- **Scripts should close large objects,** so offer a function for that. Their memory is the library's, and `neoc` does not count it for the limit of the script. Forgotten objects are collected
+  in time only if the library [says how much it holds](#say-how-much-memory-the-library-holds). Without that, a script that opens many large ones in a loop and forgets them can fill the memory of the process.
 - An object stays on the thread of the script. So a function on another thread cannot have one, and a method cannot run there. **A slow method holds up the whole script,** and no limit can end it.
   For what takes long, offer a function with `function_on_thread` that opens what it needs itself and returns plain data. If it needs something that
   stays open, see [below](#wait-for-something-that-stays-open).
 - A function can return an `Option<Object<T>>`, and a `Result` of one: a script gets `nil` for a `None`. It cannot take one. Two functions that share a name with `Either` cannot have objects. A function that takes an `Object<T>` cannot also have an
   argument that is an `Option` or a list of texts: `neoc` has given the object away when these are checked, so a wrong value would destroy it.
 - A `neoc` that does not know objects, or what a module does with them, refuses the whole module: "'open' needs a newer version of neoc".
+
+#### Say how much memory the library holds
+
+Luau's collector sees only a small handle for each object. So that it also runs when forgotten objects hold a lot, let `neoc-module` count what the library allocates:
+
+```rust
+#[global_allocator]
+static ALLOCATOR: neoc_module::CountingAllocator = neoc_module::CountingAllocator;
+```
+
+A library that `module-bindgen` generates has this already. `neoc` then collects as for its own objects: when the process holds 64 MB, and later twice as much as after the last collection, but at least 64 MB more.
+
+- **It is no limit.** It only makes garbage go away sooner. What a script still holds stays, and no script is stopped for it.
+- **It sees what Rust allocates.** For what C code or a memory map holds, call `neoc_module::hold_elsewhere` with the bytes when you get them, and with the same number below zero when you give them back.
+- **A program has one global allocator.** So put it into the library itself, and not into a crate that others link too. If you use another allocator, wrap it: `neoc_module::Counting(Other)`.
+- An older `neoc` loads such a library and does not collect for it.
 
 #### Loops
 
@@ -348,6 +364,10 @@ in the module, and the report says so.
 
 It writes `native.rs`, `native.luau`, which is then where a release needs it, and the report `native.md`. Commit the three. After an update of the
 crate, run it again. The diff then shows each function that has come, changed or been lost, and `native.md` says why one is not there.
+
+The command sees the crate as a debug build has it. If a crate has its [global allocator](#say-how-much-memory-the-library-holds), or other items,
+only in release builds, use `--release`: `module-bindgen --native . --release shop`. The sign is that `cargo build --release` fails, and rustc says
+that there are two global allocators.
 
 Scripts hold values of the crate's types as [objects](#objects), if the crate has a public name for the type and each of its type
 parameters has a default. Their methods are the functions in the table of the type that take such a value first, so `shop.Basket.count(basket)` and

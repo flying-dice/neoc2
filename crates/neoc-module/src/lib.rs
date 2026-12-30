@@ -25,6 +25,7 @@ mod coded;
 mod data;
 pub mod files;
 pub mod interface;
+mod memory;
 mod module;
 mod neoc_function;
 mod object;
@@ -36,6 +37,9 @@ pub use coded::Coded;
 pub use data::Data;
 #[doc(hidden)]
 pub use data::{KeptData, too_deep};
+#[doc(hidden)]
+pub use memory::held;
+pub use memory::{Counting, CountingAllocator, hold_elsewhere};
 pub use module::Module;
 #[doc(hidden)]
 pub use module::{Libraries, make_once};
