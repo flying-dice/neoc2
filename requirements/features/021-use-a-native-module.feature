@@ -222,7 +222,9 @@ Feature: Use a native module
       | file             | manifest                                | advice                                                  |
       | loom.config.luau | return { native = { needs = { "spawn" } | Delete the folder neoc_packages and run `neoc install`  |
       | other.luau       | return {}                               | Delete the folder neoc_packages and run `neoc install`  |
-      | loom.config.luau | return { native = { needs = 1 } }       | `needs` in `native` is not a list of names              |
+      | loom.config.luau | return { package = {}, native = false } | Delete the folder neoc_packages and run `neoc install`  |
+      | loom.config.luau | return { native = { needs = {} } }      | its `native` has no list `systems`                      |
+      | loom.config.luau | return { native = { systems = { "a" }, needs = 1 } } | `needs` in `native` is not a list of names              |
 
   Scenario: The permission comes before what a package needs
     Given a file `plums/native.luau` containing:

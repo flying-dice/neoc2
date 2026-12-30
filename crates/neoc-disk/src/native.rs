@@ -154,21 +154,35 @@ fn source_of(folder: &Path, place: &Place) -> Vec<u8> {
 /// says nothing, and what neoc finds in the library is the last word.
 pub fn needs_of(library: &Path, directory: &StartDirectory) -> Result<BTreeSet<String>, String> {
     let failed = |error: String| format!("{}: {error}", luau_data::FILE);
-    let file = match read_manifest(library, directory) {
-        Ok(file) => file,
-        Err(error) if is_installed(library, directory) => {
-            return Err(failed(format!(
+    let manifest = read_manifest(library, directory);
+    if is_installed(library, directory) {
+        let checked = manifest.as_ref().map_err(Clone::clone);
+        checked.and_then(expect_systems).map_err(|error| {
+            failed(format!(
                 "{error}. Delete the folder {} and run `neoc install`",
                 neoc_packages::PACKAGES
-            )));
-        }
-        Err(_) => return Ok(BTreeSet::new()),
-    };
-    let native = file.get("native").and_then(Value::table);
+            ))
+        })?;
+    }
+    let native = manifest.as_ref().ok().and_then(native_in);
     native.map_or_else(
         || Ok(BTreeSet::new()),
         |native| luau_data::needs(native).map_err(failed),
     )
+}
+
+fn native_in(manifest: &Table) -> Option<&Table> {
+    manifest.get("native").and_then(Value::table)
+}
+
+/// `neoc install` puts no library into a package that names no systems.
+fn expect_systems(manifest: &Table) -> Result<(), String> {
+    let systems = native_in(manifest).and_then(|native| native.get("systems"));
+    let systems = systems.and_then(Value::table);
+    if systems.is_some_and(|systems| !systems.items.is_empty()) {
+        return Ok(());
+    }
+    Err("its `native` has no list `systems`".to_owned())
 }
 
 fn read_manifest(library: &Path, directory: &StartDirectory) -> Result<Table, String> {
