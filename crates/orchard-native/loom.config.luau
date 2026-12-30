@@ -10,5 +10,13 @@ return {
 			"x86_64-pc-windows-msvc",
 			"x86_64-unknown-linux-gnu",
 		},
+		needs = {
+			"can_ask",
+			"loops",
+			"objects",
+			"optional_integers",
+			"optional_objects",
+			"several_results",
+		},
 	},
 }

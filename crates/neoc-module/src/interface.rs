@@ -189,7 +189,7 @@ pub struct NamedData {
     pub value: Data,
 }
 
-/// What else `neoc` must know to call a function. A bit that has a meaning here keeps it.
+/// What else `neoc` must know to call a function. A bit that has a meaning here keeps it. A new one needs a name in `needs.rs`.
 pub mod flag {
     /// It can take long. `neoc` calls it on another thread, and the script's other coroutines go on. If something stops the script, the
     /// function goes on, but one that has not started is not called any more. The end of `neoc` ends it wherever it is. `neoc` may call `free` of the result on yet another thread.
@@ -212,7 +212,7 @@ pub mod flag {
     pub const CAN_ASK: u32 = 16;
 }
 
-/// What a value is. A number that has a meaning here keeps it.
+/// What a value is. A number that has a meaning here keeps it. A new one needs a name in `needs.rs`.
 pub mod kind {
     /// Only what a call returns, or a [`Data`](super::Data). It has no payload.
     pub const NOTHING: u32 = 0;

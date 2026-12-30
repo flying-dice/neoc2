@@ -14,6 +14,7 @@ use neoc_module::{
     files,
     interface::{ENTRY, Entry, HELD_ENTRY, HeldEntry, v2},
 };
+use neoc_packages::luau_data::{self, Value};
 
 use crate::start_directory::StartDirectory;
 
@@ -144,6 +145,19 @@ fn source_of(folder: &Path, place: &Place) -> Vec<u8> {
         _ => (b"folder\0", folder),
     };
     [kind, path.as_os_str().as_encoded_bytes()].concat()
+}
+
+/// What the manifest next to the library lists as `needs`. Nothing without a manifest that neoc can read: what it finds in the library stays
+/// the last word.
+pub fn needs_of(library: &Path, directory: &StartDirectory) -> Result<BTreeSet<String>, String> {
+    let manifest = directory.read(&library.with_file_name(luau_data::FILE));
+    let file = manifest.ok().and_then(|text| String::from_utf8(text).ok());
+    let file = file.and_then(|text| luau_data::parse(&text).ok());
+    let native = file.as_ref().and_then(|file| file.get("native"));
+    let Some(native) = native.and_then(Value::table) else {
+        return Ok(BTreeSet::new());
+    };
+    luau_data::needs(native).map_err(|error| format!("{}: {error}", luau_data::FILE))
 }
 
 /// `file` must be a full path: for a name alone, the system would look in folders of its own.

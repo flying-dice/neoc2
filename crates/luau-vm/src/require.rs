@@ -5,6 +5,7 @@
 
 use std::{
     borrow::Cow,
+    collections::BTreeSet,
     ffi::{CStr, c_char, c_int, c_void},
     io, mem,
     path::{Path, PathBuf},
@@ -46,7 +47,8 @@ use crate::{
 /// The paths that lead from one module to another come from [`Self::locate`] or [`Self::alias`], or are made
 /// from one of those by adding names and taking them away. Such a path is empty where nothing is left to
 /// take away. Only [`Self::read`], [`Self::native_library`] and
-/// [`Self::module_to_allow`] get another kind, the one from [`Self::real_path`]. [`Self::load_native`] gets the one from [`Self::native_library`].
+/// [`Self::module_to_allow`] get another kind, the one from [`Self::real_path`]. [`Self::native_needs`] and
+/// [`Self::load_native`] get the one from [`Self::native_library`].
 ///
 /// A path that [`Self::locate`] or [`Self::alias`] returns must have no `..`, and on Windows no name like `D:pears` in the middle. Nothing is
 /// found by one that has.
@@ -92,6 +94,12 @@ pub trait Files {
     /// [`NativeLibrary::module_to_allow`] names, and not the one of [`Self::module_to_allow`].
     fn native_library(&self, _file: &Path) -> Result<Option<NativeLibrary>, String> {
         Ok(None)
+    }
+
+    /// What a library from [`Self::native_library`] needs, as the `needs` of its package names it, once scripts are allowed its module.
+    /// If this program does not have all of it, the library is not loaded. The default is nothing.
+    fn native_needs(&self, _library: &Path) -> Result<BTreeSet<String>, String> {
+        Ok(BTreeSet::new())
     }
 
     /// Loads a library from [`Self::native_library`], once scripts are allowed its module.

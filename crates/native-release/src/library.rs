@@ -11,7 +11,11 @@ use std::{
 };
 
 use libloading::Library;
-use neoc_module::interface::{DEEPEST_MODULE, ENTRY, Entry, Module, v2};
+use neoc_module::{
+    NeocFunction,
+    interface::{DEEPEST_MODULE, ENTRY, Entry, Module, Text, flag, v2},
+    needs,
+};
 use object::{
     Architecture, Endianness, File, Object, ObjectKind, elf::DT_NEEDED, read::elf::ElfFile64,
 };
@@ -24,6 +28,41 @@ pub struct Uses {
     pub flags: u32,
     /// Whether it has types of objects, which only the second interface has.
     pub has_objects: bool,
+    pub functions_of_neoc: BTreeSet<&'static str>,
+}
+
+impl Uses {
+    /// The names of all of it.
+    pub fn needs(&self) -> Result<BTreeSet<String>, String> {
+        let unnamed = |what| format!("this native-release has no name for its {what}");
+        let mut names = self.functions_of_neoc.clone();
+        for &kind in &self.kinds {
+            names.extend(needs::of_kind(kind).ok_or_else(|| unnamed(format!("kind {kind}")))?);
+        }
+        let flags = self.flags;
+        names.extend(needs::of_flags(flags).ok_or_else(|| unnamed(format!("flags {flags:#b}")))?);
+        if self.has_objects {
+            names.insert(needs::OBJECTS);
+        }
+        Ok(names.into_iter().map(str::to_owned).collect())
+    }
+
+    /// Notes which function of neoc this is, if it is one.
+    ///
+    /// # Safety
+    /// The name must be that of a function of a library that is loaded.
+    unsafe fn function_of_neoc(&mut self, name: &Text, flags: u32) -> Result<(), String> {
+        if flags & flag::FROM_NEOC == 0 {
+            return Ok(());
+        }
+        // SAFETY: as above, so the name is there.
+        let name = String::from_utf8_lossy(unsafe { name.items() });
+        let function = NeocFunction::from_name(&name);
+        let function = function
+            .ok_or_else(|| format!("this native-release knows no function `{name}` of neoc"))?;
+        self.functions_of_neoc.insert(function.name());
+        Ok(())
+    }
 }
 
 /// Builds the library of the package in `folder`, and returns its path, which cargo says.
@@ -201,7 +240,7 @@ pub fn uses(path: &Path) -> Result<Uses, String> {
             let types = second.types.items();
             uses.has_objects = !types.is_empty();
             for of in types {
-                values(of.methods.items(), &mut uses);
+                values(of.methods.items(), &mut uses)?;
             }
         }
     }
@@ -246,6 +285,7 @@ unsafe fn first_interface(module: &Module, depth: usize, uses: &mut Uses) -> Res
             uses.kinds.extend(function.parameters.items());
             uses.kinds.insert(function.result);
             uses.flags |= function.flags;
+            uses.function_of_neoc(&function.name, function.flags)?;
         }
         for inner in module.modules.items() {
             first_interface(inner, depth + 1, uses)?;
@@ -266,7 +306,7 @@ unsafe fn second_interface(
     }
     // SAFETY: as above.
     unsafe {
-        values(module.functions.items(), uses);
+        values(module.functions.items(), uses)?;
         for inner in module.modules.items() {
             second_interface(inner, depth + 1, uses)?;
         }
@@ -276,12 +316,15 @@ unsafe fn second_interface(
 
 /// # Safety
 /// As for [`first_interface`].
-unsafe fn values(functions: &[v2::Function], uses: &mut Uses) {
+unsafe fn values(functions: &[v2::Function], uses: &mut Uses) -> Result<(), String> {
     for function in functions {
         // SAFETY: as above.
         let parameters = unsafe { function.parameters.items() };
         uses.kinds.extend(parameters.iter().map(|value| value.kind));
         uses.kinds.insert(function.result.kind);
         uses.flags |= function.flags;
+        // SAFETY: as above.
+        unsafe { uses.function_of_neoc(&function.name, function.flags)? };
     }
+    Ok(())
 }

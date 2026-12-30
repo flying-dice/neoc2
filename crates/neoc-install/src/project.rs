@@ -92,7 +92,7 @@ impl Project {
     }
 
     /// Whether the record of what was installed there is about exactly this package, for this system, and the folder that its alias
-    /// leads to and its native module are there. The other files are not looked at. A folder only gets its name once everything is in it.
+    /// leads to and its native module, with the manifest that says what that needs, are there. The other files are not looked at. A folder only gets its name once everything is in it.
     pub fn is_installed(&self, package: &Package) -> bool {
         let around = folder_from_project(package);
         let start = starts_in(&around, package);
@@ -103,10 +103,16 @@ impl Project {
         };
         let record = self.folder.join(around.join(RECORD));
         let library = self.folder.join(library_in(&around, &package.source));
+        let manifest = library.with_file_name(manifest::FILE);
+        let has_native_files = || {
+            [library, manifest]
+                .iter()
+                .all(|file| has_file(file).unwrap_or(false))
+        };
         // From the project on, so that nothing is asked about what a link leads to.
         folders.into_iter().rev().all(is_folder)
             && has_content(&record, record_of(package).as_bytes()).unwrap_or(false)
-            && (package.native.is_empty() || has_file(&library).unwrap_or(false))
+            && (package.native.is_empty() || has_native_files())
     }
 
     /// The packages that are there, whether the project needs them or not. Links in the folders are left

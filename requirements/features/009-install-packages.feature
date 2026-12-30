@@ -730,6 +730,17 @@ Feature: Install packages
       And stderr contains "has no native module for <my system>, only for z80-sharp-mz700"
       And my project is as it was
 
+    Scenario: That there is no module for my system is known from `neoc.lock`
+      Given the release `v1.2.0` of `example/pears` has native modules for all its systems
+      And I ran `neoc install example/pears`
+      And I deleted `neoc_packages`
+      And I deleted the line with "<my system>" in `neoc.lock`
+      When I run `neoc install --locked`
+      Then it exits with status 1
+      And stderr contains "has no native module for <my system>, only for z80-sharp-mz700"
+      And the server was not asked for anything
+      And my project is as it was
+
     @linux
     Scenario: A module for another C library is not one for my system
       Given `example/pears` has released `v1.2.1` with the files:
@@ -747,6 +758,70 @@ Feature: Install packages
       Then it exits with status 1
       And stderr contains "is not what it should be"
       And my project is as it was
+
+  Rule: A package says what its native modules need
+
+    A package lists the names under `needs` in `native`. If the program that installs or runs the package does not have all of them, the
+    installation fails before the library is downloaded.
+
+    Scenario: A package gets what it needs, and works
+      Given `example/pears` has released `v1.0.0` with a native module that needs `{ "objects", "spawn" }`
+      And a file `main.luau` containing:
+        """
+        print(require("@pears").count())
+        """
+      When I run `neoc install example/pears`
+      Then the server was asked for a native module
+      When I run `neoc --allow pears main.luau`
+      Then stdout is "3"
+
+    Scenario Outline: A package that needs more than there is, is refused
+      Given `example/pears` has released `v1.0.0` with a native module that needs `<needs>`
+      When a host that offers "<offers>" to native modules runs `neoc install example/pears`
+      Then it exits with status 1
+      And stderr contains "`example/pears@v1.0.0`: <reason>"
+      And the server was not asked for a native module
+      And my project is as it was
+
+      Examples:
+        | needs                         | offers           | reason                                                              |
+        | { "futures" }                 | objects          | it needs a newer version of neoc, for `futures`                     |
+        | { "objects", "new_objects" }  | objects          | it needs a newer version of neoc, for `new_objects`                 |
+        | { "objects" }                 |                  | it needs a newer version of neoc, for `objects`                     |
+        | { "objects", "loops" }        | objects          | it needs a newer version of neoc, for `loops`                       |
+        | { "objects", "spawn" }        | objects,wait     | it needs what is not offered by this program: `spawn`               |
+
+    Scenario: `neoc` refuses a name that it does not know
+      Given `example/pears` has released `v1.0.0` with a native module that needs `{ "futures" }`
+      When I run `neoc install example/pears`
+      Then it exits with status 1
+      And stderr contains "`example/pears@v1.0.0`: it needs a newer version of neoc, for `futures`"
+      And my project is as it was
+
+    Scenario: What a package needs is a list of names
+      Given `example/pears` has released `v1.0.0` with a native module that needs `"objects"`
+      When I run `neoc install example/pears`
+      Then it exits with status 1
+      And stderr contains "`needs` in `native` is not a list of names"
+      And my project is as it was
+
+    Scenario Outline: A package from `neoc.lock`, or one that is there already, is checked too
+      Given `example/pears` has released `v1.0.0` with a native module that needs `{ "objects" }`
+      And I ran `neoc install example/pears`
+      And <state>
+      When a host that offers "" to native modules runs `neoc install <arguments>`
+      Then it exits with status 1
+      And stderr contains "`example/pears@v1.0.0`: it needs a newer version of neoc, for `objects`"
+      And the server was not asked for a native module
+      And my project is as it was
+
+      Examples:
+        | state                      | arguments |
+        | I deleted `neoc_packages`  | --locked  |
+        | I deleted `neoc_packages`  |           |
+        | I deleted `neoc_packages/github.com/example/pears@v1.0.0/pears/loom.config.luau` | --locked |
+        | nothing has changed        | --locked  |
+        | nothing has changed        |           |
 
   Rule: A failed install changes nothing
 

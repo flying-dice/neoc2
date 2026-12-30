@@ -1,9 +1,10 @@
-//! Where packages are in a project, and what a `neoc.json` asks to allow: what `neoc install` and `neoc` must both know. It is a
-//! small crate, so that `neoc` does not start later for what only an installation needs.
+//! Where packages are in a project, what a `neoc.json` asks to allow, and how a manifest is read: what `neoc install` and `neoc` must both
+//! know. It is a small crate, so that `neoc` does not start later for what only an installation needs.
 
 pub mod allow_list;
 
 pub mod installer;
+pub mod luau_data;
 
 use std::path::{Path, PathBuf};
 

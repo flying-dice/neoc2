@@ -90,8 +90,9 @@ fn the_hive_package_installs_and_runs() {
     let library = fs::read(Path::new(TARGET).join(library)).unwrap();
 
     let repository = "example/hive";
+    let needs = r#""defer", "objects", "optional_objects", "spawn""#;
     let manifest = format!(
-        "return {{ package = {{ name = \"hive\" }}, native = {{ systems = {{ \"{THIS}\" }} }} }}"
+        "return {{ package = {{ name = \"hive\" }}, native = {{ systems = {{ \"{THIS}\" }}, needs = {{ {needs} }} }} }}"
     );
     let files = [
         (
