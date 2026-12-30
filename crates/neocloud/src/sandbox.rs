@@ -691,22 +691,40 @@ mod tests {
         }
     }
 
-    /// NeoCloud offers native modules nothing of neoc, so also not this.
+    fn wants(function: NeocFunction) -> neoc_module::Module {
+        neoc_module::Module::new().from_neoc(function)
+    }
+
     #[test]
-    fn a_native_module_cannot_give_the_input_away() {
+    fn a_native_module_gets_nothing_of_neoc() {
+        let modules: [(_, fn() -> neoc_module::Module); 6] = [
+            ("share_input", || wants(NeocFunction::ShareInput)),
+            ("parse", || wants(NeocFunction::Parse)),
+            ("parse_expr", || wants(NeocFunction::ParseExpr)),
+            ("create_span", || wants(NeocFunction::CreateSpan)),
+            ("resume", || wants(NeocFunction::Resume)),
+            ("defer_self", || wants(NeocFunction::DeferSelf)),
+        ];
+        for (name, module) in modules {
+            let error = error_with(module);
+            let refusal = format!("'{name}' is not offered by this program");
+            assert!(error.contains(&refusal), "{error}");
+        }
+    }
+
+    /// Of a script that gets this module instead of that of sqlx.
+    fn error_with(module: fn() -> neoc_module::Module) -> String {
         let files = CountsLoads {
             files: FilesOfApp {
                 app: app(&[]),
                 packages: Packages::DEPLOYED,
             },
             loads: Rc::default(),
-            instead: Some(|| neoc_module::Module::new().from_neoc(NeocFunction::ShareInput)),
+            instead: Some(module),
         };
         let mut vm = Vm::new().unwrap();
         vm.add_require(files, &[], Allowed).unwrap();
         let result = vm.run(c"@./main.luau", b"require('@sqlx/native')");
-        let error = result.unwrap_err().to_string();
-        let refusal = "'share_input' is not offered by this program";
-        assert!(error.contains(refusal), "{error}");
+        result.unwrap_err().to_string()
     }
 }

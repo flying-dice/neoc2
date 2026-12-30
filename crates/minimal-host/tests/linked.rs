@@ -17,12 +17,20 @@ const TASKS: &str = env!("CARGO_BIN_EXE_tasks-host");
 const FULL: &str = env!("CARGO_BIN_EXE_full-host");
 
 /// Parts of the names of symbols. Those of Rust are in the old and the new way to mangle.
-const LEFT_OUT: [&str; 5] = [
+const LEFT_OUT: [&str; 11] = [
     // The type checker.
     "lute_type_of_module",
     "_ZN4Luau11TypeChecker",
     "_ZN4Luau19ConstraintGenerator",
     "7luau_vm4luau13typeof_module",
+    // The trees of sources. Luau's own parser is in every host, because each compiles its scripts.
+    "lute_parse",
+    "lute_create_span",
+    "12AstSerialize",
+    "7luau_vm4luau5parse",
+    // What schedules and is not in `NativeOffer::TASKS`.
+    "7luau_vm5tasks6resume",
+    "7luau_vm5tasks10defer_self",
     // Other VMs.
     "7luau_vm5child6create",
 ];
@@ -218,7 +226,7 @@ fn only_a_host_that_offers_what_a_native_module_wants_loads_it() {
     let output = run(FULL, script);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, b"function\n");
-    for (program, missing) in [(MINIMAL, "spawn"), (TASKS, "create_vm")] {
+    for (program, missing) in [(MINIMAL, "spawn"), (TASKS, "resume")] {
         let output = run(program, script);
         let error = String::from_utf8_lossy(&output.stderr);
         let expected = format!("'{missing}' is not offered by this program");

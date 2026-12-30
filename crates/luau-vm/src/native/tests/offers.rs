@@ -48,6 +48,19 @@ fn all_offers_each_function_of_neoc_once() {
     }
 }
 
+/// A host that names `TASKS` must not offer more after an update.
+#[test]
+fn tasks_stay_the_same_four() {
+    let functions: Vec<_> = NativeOffer::TASKS.iter().map(|it| it.function).collect();
+    let expected = [
+        NeocFunction::Spawn,
+        NeocFunction::Defer,
+        NeocFunction::Delay,
+        NeocFunction::Wait,
+    ];
+    assert_eq!(functions, expected);
+}
+
 #[test]
 fn a_library_that_wants_only_what_is_offered_works() {
     for library in [Load::V1(of_tasks().v1), Load::V2(of_tasks().v2)] {

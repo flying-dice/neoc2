@@ -50,13 +50,12 @@ const COUNTER_FOR_TOOLS: lute_NativeMemory = {
 
 /// Lute's `parse`, `parseExpr`, `compile`, `load`, `resolveModule` and `typeofModule`, and the `create` of its `span`. For a [`Module`](crate::Module).
 pub fn luau_functions() -> Vec<Offer> {
-    let function = |call| NativeFunction { call, resume: None };
     // SAFETY: all of them are made for scripts to call, and check their arguments.
     unsafe {
         vec![
-            Offer::without_integers(c"parse", function(parse)),
-            Offer::without_integers(c"parseExpr", function(parse_expression)),
-            Offer::without_integers(c"create", function(lute_create_span)),
+            Offer::without_integers(c"parse", PARSE),
+            Offer::without_integers(c"parseExpr", PARSE_EXPR),
+            Offer::without_integers(c"create", CREATE_SPAN),
             Offer::without_integers(c"compile", COMPILE),
             Offer::without_integers(c"load", LOAD),
             Offer::without_integers(c"resolveModule", RESOLVE_MODULE),
@@ -66,6 +65,18 @@ pub fn luau_functions() -> Vec<Offer> {
 }
 
 // These are also what native modules get under their names. Any script may call them.
+pub(crate) const PARSE: NativeFunction = NativeFunction {
+    call: parse,
+    resume: None,
+};
+pub(crate) const PARSE_EXPR: NativeFunction = NativeFunction {
+    call: parse_expression,
+    resume: None,
+};
+pub(crate) const CREATE_SPAN: NativeFunction = NativeFunction {
+    call: lute_create_span,
+    resume: None,
+};
 pub(crate) const COMPILE: NativeFunction = NativeFunction {
     call: compile,
     resume: None,

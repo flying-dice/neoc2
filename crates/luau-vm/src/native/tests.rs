@@ -24,6 +24,7 @@ use crate::{Everything, Files, NativeLibrary, Permissions, Vm};
 
 mod anything;
 mod arguments;
+mod as_lute;
 mod asking;
 mod from_neoc;
 mod hives;

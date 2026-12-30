@@ -115,6 +115,14 @@ const TIME: crate::Module = crate::Module {
     modules: Vec::new,
 };
 
+const LUAU: crate::Module = crate::Module {
+    name: c"@neoc/luau",
+    functions: crate::luau_functions,
+    refused: Vec::new,
+    methods_of: None,
+    modules: Vec::new,
+};
+
 thread_local! {
     pub(super) static NOTES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
@@ -137,7 +145,7 @@ pub(super) fn vm_with_sources(
 ) -> Vm {
     let mut vm = Vm::new().unwrap();
     let shop = Shop { libraries, sources };
-    vm.add_require(shop, &[TASK, REQUESTS, VMS, TIME], Everything)
+    vm.add_require(shop, &[TASK, REQUESTS, VMS, TIME, LUAU], Everything)
         .unwrap();
     vm.offer(c"note", |text: &str| {
         NOTES.with_borrow_mut(|notes| notes.push(text.to_owned()));

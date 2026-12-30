@@ -22,7 +22,7 @@ can load. [An installed package](2026-12-25-let-native-modules-only-describe-the
 
 - **A function with the flag `FROM_NEOC` has only a name.** When `neoc` loads the library, it puts its own function of that name into the table that the package's Luau files get. The library never calls it.
 - **Each is a function of Lute 1.0.0, oddities included,** which our tests compare with Lute already. So what a name means never changes and is written down once. Other behaviour gets another name. `neoc` refuses a name that it does not know: "'spawn' needs a newer version of neoc".
-- **There are nine:** what only the VM can do. The rest is Luau in the package.
+- **There are nine:** what only the VM can do. The rest is Luau in the package. [Five more](2026-12-30-offer-the-other-operations-of-task-and-luau.md) came later, instead of what the second table says of them.
 
 | Name | As in Lute | Why Luau or the library cannot do it |
 |---|---|---|

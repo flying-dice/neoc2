@@ -1209,22 +1209,26 @@ Feature: Use a native module
   Rule: A module can bring functions of neoc to its package
 
     A library cannot call `neoc` or Luau, but it can name functions of `neoc` that are to be in its tables: those that run tasks, make another VM,
-    compile, load and look at Luau, and give the arguments of the script. The script gets `neoc`'s own, under the permission for the module, and a
+    parse, compile, load and look at Luau, and give the arguments of the script. The script gets `neoc`'s own, under the permission for the module, and a
     Luau file of the package builds on them. So the package needs no other package, and `neoc` offers nothing new by name.
 
     Background:
       Given the folder `nursery` has the example `nursery` as a package, with this in it:
         """
         -- init.luau, which builds on what follows
-        function yield()                                         // lets those run whose turn it is already
+        function yield()                                         // as `defer_self`, but queues nothing where it cannot wait
         function grow(name, milliseconds): string                // canceled if the calling coroutine is closed
         function grow_each(names, milliseconds, on_tree)         // calls `on_tree` after each one
         function run_source(name, source, ...): ...any           // compiles, loads and runs
-        spawn, defer, delay, wait, create_vm, resolve_module, type_of_module    // those of `native.neoc`, as they are
+        spawn, defer, delay, wait, resume, defer_self, create_vm          // those of `native.neoc`, as they are
+        parse, parse_expr, create_span, resolve_module, type_of_module    // the same
         tend(milliseconds)                                       // `native.tend`, as it is
 
         -- native, the library
-        mod neoc { spawn, defer, delay, wait, create_vm, compile, load, resolve_module, type_of_module }    // of neoc
+        mod neoc {    // of neoc
+            spawn, defer, delay, wait, resume, defer_self, create_vm,
+            parse, parse_expr, create_span, compile, load, resolve_module, type_of_module
+        }
         fn start(name: &str, milliseconds: u32) -> Result<Seedling, NurseryError>  // grows on a thread, and is canceled when it is freed
         fn wait(ticket: &str) -> Result<Option<String>, NurseryError>              // can take long
         fn running() -> u32                                                        // how many seedlings grow
@@ -1546,6 +1550,46 @@ Feature: Use a native module
       When I run `neoc --allow nursery main.luau`
       Then it prints a line containing "hello pear"
       And it prints a line containing "false	wrong:1: Expected identifier when parsing expression, got <eof>"
+
+    Scenario: A package looks at the syntax of a source
+      Given a file `main.luau` containing:
+        """
+        local nursery = require("./nursery")
+        local tree = nursery.parse("local pears = 3 -- ripe")
+        print(tree.root.statements[1].tag, table.isfrozen(tree))
+        local sum = nursery.parse_expr("1 + 2")
+        local place = nursery.create_span({ beginLine = 2, beginColumn = 1, endLine = 2, endColumn = 4 })
+        print(sum.tag, sum.location < place, place < sum.location)
+        print((pcall(nursery.parse, "local =")))
+        """
+      When I run `neoc --allow nursery main.luau`
+      Then stdout is:
+        """
+        local	true
+        binary	true	false
+        false
+        """
+
+    Scenario: A package resumes a coroutine, but no function
+      Given a file `main.luau` containing:
+        """
+        local nursery = require("./nursery")
+        local routine = coroutine.create(function(name)
+          print(name)
+          nursery.defer_self()
+          print("its next turn")
+        end)
+        print(nursery.resume(routine, "pear") == routine)
+        print((pcall(nursery.resume, print)))
+        """
+      When I run `neoc --allow nursery main.luau`
+      Then stdout is:
+        """
+        pear
+        true
+        false
+        its next turn
+        """
 
     Scenario: A package finds a module and its types
       Given a file `fruit.luau` containing:
