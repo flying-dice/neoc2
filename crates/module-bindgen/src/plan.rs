@@ -81,7 +81,7 @@ impl NotNative {
 pub(crate) enum Needs {
     Async,
     Objects,
-    /// More than a pair of single values, or a pair beside signatures that it cannot be combined with.
+    /// An `Option` of a pair inside another pair, or several results beside signatures that they cannot be combined with.
     SeveralResults,
     /// A value whose type the script chooses, or that the function only takes.
     AnyValue,

@@ -12,6 +12,7 @@ return {
 		},
 		needs = {
 			"can_ask",
+			"listed_results",
 			"loops",
 			"objects",
 			"optional_integers",

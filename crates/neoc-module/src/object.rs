@@ -337,6 +337,7 @@ impl<T: ScriptObject> Methods<T> {
             types: const { &[Some(TypeOf::of::<T>())] },
             result: kind::OBJECT,
             result_type: Some(TypeOf::of_iterator::<T, F, R>()),
+            listed: &[],
             flags: flag::STARTS_LOOP,
             call: start_loop::<T>,
         });
@@ -410,6 +411,8 @@ where
             types: const { &[Some(TypeOf::of_iterator::<T, F, R>())] },
             result: R::KIND,
             result_type: R::TYPE,
+            // An entry is one value.
+            listed: &[],
             flags: flag::NEXT,
             call: next_entry::<T, F, R>,
         }],
