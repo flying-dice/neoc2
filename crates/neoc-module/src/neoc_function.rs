@@ -49,12 +49,25 @@ neoc_functions! {
     ///
     /// As with all that waits, something else can resume the coroutine meanwhile.
     Wait = "wait",
+    /// `task.resume` of `@lute/task`: as [`Self::Spawn`], but takes only a coroutine.
+    Resume = "resume",
+    /// `task.deferSelf` of `@lute/task`: gives the running coroutine a turn after those that have one already, and lets them have theirs.
+    ///
+    /// As with all that waits, something else can resume the coroutine meanwhile. It still gets that turn then.
+    DeferSelf = "defer_self",
     /// `vm.create` of `@lute/vm`: loads a module in a new VM on another thread, and returns its functions. The other VM has the permissions of
     /// this one.
     ///
     /// A relative path starts at the file of the Luau function that calls this. So a package that passes it on as it is gives its users their
     /// own paths, and a function around it starts at the file of the package. If `pcall` calls it, there is no such file, and it fails.
     CreateVm = "create_vm",
+    /// `luau.parse` of `@lute/luau`: makes a frozen tree of a source, with its spaces and comments. A mistake in the source is an error.
+    Parse = "parse",
+    /// `luau.parseExpr` of `@lute/luau`: as [`Self::Parse`], for a source that is one expression.
+    ParseExpr = "parse_expr",
+    /// `luau.span.create` of `@lute/luau`: makes a place in a source, as the trees of [`Self::Parse`] have them, from a table with its four
+    /// numbers.
+    CreateSpan = "create_span",
     /// `luau.compile` of `@lute/luau`: makes bytecode for the Luau of this `neoc`. For a mistake in the source, [`Self::Load`] raises the error.
     Compile = "compile",
     /// `luau.load` of `@lute/luau`: makes a function of what [`Self::Compile`] has returned.

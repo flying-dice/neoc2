@@ -31,7 +31,12 @@ impl NativeOffer {
     pub const DEFER: Self = Self::new(NeocFunction::Defer, tasks::DEFER);
     pub const DELAY: Self = Self::new(NeocFunction::Delay, tasks::DELAY);
     pub const WAIT: Self = Self::new(NeocFunction::Wait, tasks::WAIT);
+    pub const RESUME: Self = Self::new(NeocFunction::Resume, tasks::RESUME);
+    pub const DEFER_SELF: Self = Self::new(NeocFunction::DeferSelf, tasks::DEFER_SELF);
     pub const CREATE_VM: Self = Self::new(NeocFunction::CreateVm, child::CREATE);
+    pub const PARSE: Self = Self::new(NeocFunction::Parse, luau::PARSE);
+    pub const PARSE_EXPR: Self = Self::new(NeocFunction::ParseExpr, luau::PARSE_EXPR);
+    pub const CREATE_SPAN: Self = Self::new(NeocFunction::CreateSpan, luau::CREATE_SPAN);
     pub const COMPILE: Self = Self::new(NeocFunction::Compile, luau::COMPILE);
     pub const LOAD: Self = Self::new(NeocFunction::Load, luau::LOAD);
     pub const RESOLVE_MODULE: Self = Self::new(NeocFunction::ResolveModule, luau::RESOLVE_MODULE);
@@ -68,7 +73,8 @@ impl NativeOffer {
         Self::new(NeocFunction::Exit, native)
     }
 
-    /// Those that only schedule.
+    /// The first four that schedule. It never gets more, so that a host that names it offers nothing new after an update:
+    /// [`Self::RESUME`] and [`Self::DEFER_SELF`] are apart.
     pub const TASKS: &'static [Self] = &[Self::SPAWN, Self::DEFER, Self::DELAY, Self::WAIT];
 
     /// All of them, as `neoc` offers them.
@@ -77,7 +83,12 @@ impl NativeOffer {
         Self::DEFER,
         Self::DELAY,
         Self::WAIT,
+        Self::RESUME,
+        Self::DEFER_SELF,
         Self::CREATE_VM,
+        Self::PARSE,
+        Self::PARSE_EXPR,
+        Self::CREATE_SPAN,
         Self::COMPILE,
         Self::LOAD,
         Self::RESOLVE_MODULE,
