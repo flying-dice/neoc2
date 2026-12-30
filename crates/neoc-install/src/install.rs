@@ -15,7 +15,7 @@ use crate::{
     disk::{check_size, in_file},
     downloads::Downloads,
     layout::{
-        FROM_PACKAGE, FROM_PROJECT, PACKAGES, aliases_for_package, aliases_for_project,
+        FROM_PACKAGE, FROM_PROJECT, PACKAGES, aliases_for_package, aliases_for_project, files_in,
         folder_from_project,
     },
     lock::{self, Lock, Package, Packages},
@@ -51,13 +51,17 @@ pub struct Report {
 
 /// Installs into the project around the current directory, completely or not at all. Old packages
 /// that cannot be removed are only a warning.
-pub fn install(request: &Request, reserved: &ReservedAliases) -> Result<Report, Error> {
+pub fn install(
+    request: &Request,
+    reserved: &ReservedAliases,
+    offered: &[&str],
+) -> Result<Report, Error> {
     let project = Project::find()?;
     let before = UserFiles::read(&project)?;
     let mut manifest = before.manifest(&project)?;
     let mut old_lock = before.lock(&project)?;
     let web = Web::new();
-    let mut downloads = Downloads::new(&web, &project, reserved)?;
+    let mut downloads = Downloads::new(&web, &project, reserved, offered)?;
     let added = match request {
         Request::Package(wanted) => {
             let folder = project.current_folder()?;
@@ -109,6 +113,7 @@ pub fn install(request: &Request, reserved: &ReservedAliases) -> Result<Report, 
     };
     check_native_names(&lock.packages)?;
     let missing = missing_packages(&project, &lock.packages);
+    check_installed(&project, &lock.packages, &missing, offered)?;
 
     // Nothing in the project changes before all of it is ready.
     let mut prepared = Prepared::new(&project)?;
@@ -174,6 +179,27 @@ fn missing_packages<'a>(project: &Project, packages: &'a Packages) -> BTreeSet<&
         .values()
         .filter(|package| !project.is_installed(package));
     missing.map(|package| &package.source).collect()
+}
+
+/// Whether the host has what the native modules need that are there already, which another one can have installed. Those that are missing
+/// are checked when they are written.
+fn check_installed(
+    project: &Project,
+    packages: &Packages,
+    missing: &BTreeSet<&Source>,
+    offered: &[&str],
+) -> Result<(), Error> {
+    let installed = packages
+        .values()
+        .filter(|package| !package.native.is_empty() && !missing.contains(&package.source));
+    for package in installed {
+        let folder = files_in(&folder_from_project(package), &package.source);
+        let file = folder.join(manifest::FILE);
+        if let Some(text) = project.read(&file.to_string_lossy())? {
+            Manifest::parse(&text, &file)?.check_offered(&package.source, offered)?;
+        }
+    }
+    Ok(())
 }
 
 /// Finds out what the packages that are folders have in them now. Returns whether they still need what the lock file says.

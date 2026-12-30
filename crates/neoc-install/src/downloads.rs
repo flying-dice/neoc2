@@ -41,6 +41,8 @@ pub struct Downloads<'a> {
     github: GitHub<'a>,
     project: &'a Project,
     reserved: &'a ReservedAliases,
+    /// What the host has for native modules.
+    offered: &'a [&'a str],
     /// Not in memory, which many packages could fill.
     archives: BTreeMap<Source, Archive<TempPath>>,
 }
@@ -57,12 +59,14 @@ impl<'a> Downloads<'a> {
         web: &'a Web,
         project: &'a Project,
         reserved: &'a ReservedAliases,
+        offered: &'a [&'a str],
     ) -> Result<Self, Error> {
         Ok(Self {
             web,
             github: GitHub::new(web)?,
             project,
             reserved,
+            offered,
             archives: BTreeMap::new(),
         })
     }
@@ -224,10 +228,14 @@ impl<'a> Downloads<'a> {
     /// Writes a package into this folder, with the native module for this system. Returns what to tell the user about it.
     pub fn write(&mut self, package: &Package, folder: &Path) -> Result<Vec<String>, Error> {
         let source = &package.source;
-        let library = self.library(package)?;
+        // Known without a download.
+        let library = asset_for_this_system(package)?;
         let contents = self.unpack_and_drop(package)?;
         contents.check_unchanged(package)?;
         contents.check_needs(package)?;
+        contents.manifest.check_offered(source, self.offered)?;
+        // Only now, so that a library that the host cannot load is never asked for.
+        let library = library.map(|asset| self.library(&asset)).transpose()?;
         let files = contents.files;
 
         let in_folder = |error| in_file(folder, &error);
@@ -251,31 +259,50 @@ impl<'a> Downloads<'a> {
         Ok(lines)
     }
 
-    fn library(&self, package: &Package) -> Result<Option<Vec<u8>>, Error> {
-        let Some(release) = package.source.release() else {
-            return Ok(None);
-        };
-        if package.native.is_empty() {
-            return Ok(None);
-        }
-        let Some(checksum) = package.native.get(system::THIS) else {
-            let systems: Vec<_> = package.native.keys().map(String::as_str).collect();
-            return Err(format!(
-                "`{release}` has no native module for {}, only for {}",
-                system::THIS,
-                systems.join(", ")
-            ));
-        };
+    fn library(&self, wanted: &LibraryAsset) -> Result<Vec<u8>, Error> {
+        let LibraryAsset {
+            source,
+            release,
+            checksum,
+        } = wanted;
         let asset = system::asset(system::THIS);
         let library = self.github.asset(release, &asset)?;
         verify_checksum(
             &checksum::of(&library),
             checksum,
             &format!("{asset} of {release}"),
-            &package.source,
+            source,
         )?;
-        Ok(Some(library))
+        Ok(library)
     }
+}
+
+/// The native module of a package for this system, in its release.
+struct LibraryAsset<'a> {
+    source: &'a Source,
+    release: &'a Release,
+    checksum: &'a str,
+}
+
+/// `None` if the package has no native modules. Fails if it has some, and none for this system.
+fn asset_for_this_system(package: &Package) -> Result<Option<LibraryAsset<'_>>, Error> {
+    let source = &package.source;
+    let Some(release) = source.release().filter(|_| !package.native.is_empty()) else {
+        return Ok(None);
+    };
+    let Some(checksum) = package.native.get(system::THIS) else {
+        let systems: Vec<_> = package.native.keys().map(String::as_str).collect();
+        return Err(format!(
+            "`{release}` has no native module for {}, only for {}",
+            system::THIS,
+            systems.join(", ")
+        ));
+    };
+    Ok(Some(LibraryAsset {
+        source,
+        release,
+        checksum,
+    }))
 }
 
 /// Names what was left out of a folder, if anything was. `folder` is how the sentence calls that.

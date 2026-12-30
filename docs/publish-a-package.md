@@ -389,6 +389,42 @@ A library for Linux works with the C library it was built with, and with newer o
 `neoc install` takes the library for the exact name of the system that it was built for, so one for `-gnu` and one for `-musl` are apart, and
 a package with only one of them is refused on the other.
 
+#### Say what the library needs
+
+A library that uses more than the first native modules could needs a `neoc` that knows it. Name that in `loom.config.luau`, so that nobody installs a package that does not work for them:
+
+```luau
+native = {
+    systems = { "x86_64-unknown-linux-gnu", "aarch64-apple-darwin" },
+    needs = { "objects", "spawn" },
+}
+```
+
+| Name | The library has |
+|---|---|
+| `objects` | an [object](#objects) as an argument or a result, or a type with methods |
+| `optional_objects` | a function that returns an `Option` of an object. Name `objects` too |
+| `loops` | a type that scripts can [loop over](#loops). Name `objects` too |
+| `optional_integers` | an `Option<u64>` or `Option<i64>` as an argument or a result |
+| `several_results` | a function that returns a tuple |
+| `can_ask` | a function that [asks whether anybody waits](#stop-when-nobody-waits), also each `async fn` of a generated module |
+| `spawn`, `wait`, `create_vm` and so on | this [function of neoc](#use-functions-of-neoc), by the name that it has in scripts |
+
+- **`neoc install` refuses the package before it downloads the library,** also with `--locked`, and if the package is there already: "it needs a newer version of neoc, for `objects`".
+- **A script that loads the module gets the same error before the library is opened,** so none of its code has run. That happens if another `neoc` has installed the package.
+- **In an installed package, a `loom.config.luau` that is missing or broken is an error too,** before the library is opened. In any other folder, `neoc` never needed one, so there it counts as no list.
+- **A program that hosts scripts can leave out functions of `neoc`.** Then the error is "it needs what is not offered by this program: `spawn`", and an update does not help.
+- **Without `needs`, a package works as before:** `neoc` finds out what the library needs once it has opened it.
+- **A name that is missing in the list brings back that late error, and one too many locks out users for nothing.** [`native-release`](../crates/native-release/src/main.rs), which is in this repository, compares the list with the libraries that you have built, and says what to write.
+- One list is for all systems, so name what any of the libraries needs.
+- Do not list [how much memory the library holds](#say-how-much-memory-the-library-holds): an older `neoc` loads such a library too.
+
+What the list cannot do:
+
+- **A `neoc` from before `needs` does not look at it.** It installs the package, opens the library, which runs code of it, and only then refuses it: "'open' needs a newer version of neoc". This includes version 0.0.1.
+- **It says nothing about the system.** `systems` names the systems, processors and C libraries that you have built for, and a package without yours has an error of its own. A `neoc` that has all that
+  a library needs can still be on a system for which there is no library, or one that is too old for it.
+
 Scripts need `--allow` with the name of the repository in lower case, whatever the `name` in `loom.config.luau` says: `--allow pears` for `Example/Pears`. `neoc install` refuses two packages with native modules
 whose repositories have the same name, so choose one that no other is likely to have.
 
@@ -433,8 +469,7 @@ keys and values of a map: `native.md` says why a type has no loop, such as for a
 is Luau's own error then.
 
 Once one function takes or returns an object, the module needs a `neoc` that knows objects: an older one refuses
-the whole module, also its other functions. A package cannot say yet which `neoc` it needs, so that is only refused when a script loads
-the module, not when it is installed.
+the whole module, also its other functions. [Say so](#say-what-the-library-needs) in `loom.config.luau`, so that this is refused when the package is installed.
 
 Without `--target`, the files are for the system on which the command ran, and a crate can offer other functions on others.
 

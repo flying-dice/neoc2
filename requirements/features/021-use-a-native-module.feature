@@ -147,6 +147,103 @@ Feature: Use a native module
     Then it exits with status 1
     And stderr says what the system has against it
 
+  Scenario Outline: A library is loaded if neoc has what its package needs
+    A package says it in its `loom.config.luau`. A folder that is not from `neoc install` needs none, so there one that neoc cannot read says nothing.
+
+    Given a file `main.luau` containing:
+      """
+      print(require("./pears/native").count())
+      """
+    And a file `pears/loom.config.luau` containing:
+      """
+      <manifest>
+      """
+    When I run `neoc --allow pears main.luau`
+    Then stdout is "3"
+
+    Examples:
+      | manifest                                                 |
+      | return { native = { needs = { "objects", "spawn" } } }   |
+      | return { native = { needs = {} } }                       |
+      | return { package = { name = "pears" } }                  |
+      | return 1 +                                               |
+
+  Scenario Outline: A library that needs what neoc does not have is not opened
+    The library is damaged, so to open it would be another error.
+
+    Given a file `plums/native.luau` containing:
+      """
+      return nil
+      """
+    And a file `plums/loom.config.luau` containing:
+      """
+      return { native = { needs = <needs> } }
+      """
+    And the library `plums/native` is damaged
+    And a file `main.luau` containing:
+      """
+      require("./plums/native")
+      """
+    When I run `neoc --allow plums main.luau`
+    Then it exits with status 1
+    And stderr contains "main.luau:1: could not load the native module './plums/native.luau': <reason>"
+
+    Examples:
+      | needs                  | reason                                              |
+      | { "futures" }          | it needs a newer version of neoc, for `futures`     |
+      | { "spawn", "teleport" } | it needs a newer version of neoc, for `teleport`   |
+      | "objects"              | loom.config.luau: `needs` in `native` is not a list |
+
+  Scenario Outline: A package from `neoc install` whose manifest is broken is not opened
+    The library is damaged, so to open it would be another error. `neoc install` leaves a file `.installed` with each package.
+
+    Given a file `neoc_packages/github.com/example/plums@v1.0.0/.installed` containing:
+      """
+      """
+    And a file `neoc_packages/github.com/example/plums@v1.0.0/plums/native.luau` containing:
+      """
+      return nil
+      """
+    And a file `neoc_packages/github.com/example/plums@v1.0.0/plums/<file>` containing:
+      """
+      <manifest>
+      """
+    And the library `neoc_packages/github.com/example/plums@v1.0.0/plums/native` is damaged
+    And a file `main.luau` containing:
+      """
+      require("./neoc_packages/github.com/example/plums@v1.0.0/plums/native")
+      """
+    When I run `neoc --allow plums main.luau`
+    Then it exits with status 1
+    And stderr contains "plums/native.luau': loom.config.luau: "
+    And stderr contains "<advice>"
+
+    Examples:
+      | file             | manifest                                | advice                                                  |
+      | loom.config.luau | return { native = { needs = { "spawn" } | Delete the folder neoc_packages and run `neoc install`  |
+      | other.luau       | return {}                               | Delete the folder neoc_packages and run `neoc install`  |
+      | loom.config.luau | return { package = {}, native = false } | Delete the folder neoc_packages and run `neoc install`  |
+      | loom.config.luau | return { native = { needs = {} } }      | its `native` has no list `systems`                      |
+      | loom.config.luau | return { native = { systems = { "a" }, needs = 1 } } | `needs` in `native` is not a list of names              |
+
+  Scenario: The permission comes before what a package needs
+    Given a file `plums/native.luau` containing:
+      """
+      return nil
+      """
+    And a file `plums/loom.config.luau` containing:
+      """
+      return { native = { needs = { "futures" } } }
+      """
+    And the library `plums/native` is damaged
+    And a file `main.luau` containing:
+      """
+      require("./plums/native")
+      """
+    When I run `neoc main.luau`
+    Then it exits with status 1
+    And stderr contains "main.luau:1: permission denied for module `plums`"
+
   Scenario: Several VMs share a library
     Given a file `main.luau` containing:
       """

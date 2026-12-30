@@ -28,6 +28,8 @@ pub mod interface;
 mod item;
 mod memory;
 mod module;
+#[doc(hidden)]
+pub mod needs;
 mod neoc_function;
 mod object;
 mod room;

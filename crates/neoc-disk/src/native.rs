@@ -14,6 +14,7 @@ use neoc_module::{
     files,
     interface::{ENTRY, Entry, HELD_ENTRY, HeldEntry, v2},
 };
+use neoc_packages::luau_data::{self, Table, Value};
 
 use crate::start_directory::StartDirectory;
 
@@ -144,6 +145,56 @@ fn source_of(folder: &Path, place: &Place) -> Vec<u8> {
         _ => (b"folder\0", folder),
     };
     [kind, path.as_os_str().as_encoded_bytes()].concat()
+}
+
+/// What the manifest next to the library lists as `needs`.
+///
+/// `neoc install` puts a native module only next to a manifest that it has read. So in a package from there, one that is missing or broken is
+/// an error. Limit: any other folder never needed one, and it can be a program that only Lute runs. So there, one that neoc cannot read
+/// says nothing, and what neoc finds in the library is the last word.
+pub fn needs_of(library: &Path, directory: &StartDirectory) -> Result<BTreeSet<String>, String> {
+    let failed = |error: String| format!("{}: {error}", luau_data::FILE);
+    let manifest = read_manifest(library, directory);
+    if is_installed(library, directory) {
+        let checked = manifest.as_ref().map_err(Clone::clone);
+        checked.and_then(expect_systems).map_err(|error| {
+            failed(format!(
+                "{error}. Delete the folder {} and run `neoc install`",
+                neoc_packages::PACKAGES
+            ))
+        })?;
+    }
+    let native = manifest.as_ref().ok().and_then(native_in);
+    native.map_or_else(
+        || Ok(BTreeSet::new()),
+        |native| luau_data::needs(native).map_err(failed),
+    )
+}
+
+fn native_in(manifest: &Table) -> Option<&Table> {
+    manifest.get("native").and_then(Value::table)
+}
+
+/// `neoc install` puts no library into a package that names no systems.
+fn expect_systems(manifest: &Table) -> Result<(), String> {
+    let systems = native_in(manifest).and_then(|native| native.get("systems"));
+    let systems = systems.and_then(Value::table);
+    if systems.is_some_and(|systems| !systems.items.is_empty()) {
+        return Ok(());
+    }
+    Err("its `native` has no list `systems`".to_owned())
+}
+
+fn read_manifest(library: &Path, directory: &StartDirectory) -> Result<Table, String> {
+    let manifest = directory.read(&library.with_file_name(luau_data::FILE));
+    let text = String::from_utf8(manifest.map_err(|error| error.to_string())?);
+    luau_data::parse(&text.map_err(|_| "it is not UTF-8")?)
+}
+
+/// Whether `neoc install` has put the library there. Its record is next to the folder with the files.
+fn is_installed(library: &Path, directory: &StartDirectory) -> bool {
+    let package = library.parent().and_then(Path::parent);
+    package.is_some_and(|package| directory.is_file(&package.join(neoc_packages::RECORD)))
 }
 
 /// `file` must be a full path: for a name alone, the system would look in folders of its own.

@@ -6,13 +6,11 @@
 mod library;
 mod report;
 
-// The installer is a program only, so these are its files: a release has the names and checksums that it looks for, and
-// its reader takes the manifest.
+// The installer is a program only, so these are its files: a release has the names and checksums that it looks for.
 #[path = "../../neoc-install/src"]
 #[allow(dead_code, unused_imports, reason = "the installer uses all of it")]
 mod installer {
     pub mod checksum;
-    pub mod luau_data;
     pub mod system;
 }
 
@@ -23,17 +21,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use installer::{checksum, luau_data, system};
+use installer::{checksum, system};
 use neoc_module::files;
+use neoc_packages::luau_data::{self, FILE as MANIFEST};
 use serde::{Deserialize, Serialize};
 
 pub use report::{Outcome, Results, report};
 pub use system::{THIS, asset};
 
-/// What [`installer`] calls what went wrong.
-type Error = String;
-
-const MANIFEST: &str = "loom.config.luau";
 const INIT: &str = "init.luau";
 
 /// What is known of a library, from the system that it was built on. It is the file `SYSTEM.json` beside its asset.
@@ -53,6 +48,8 @@ pub struct Record {
     pub kinds: BTreeSet<u32>,
     /// All [flags](neoc_module::interface::flag) of its functions together.
     pub flags: u32,
+    /// The [names](neoc_module::needs) of what it needs, which the manifest must list.
+    pub needs: BTreeSet<String>,
     /// The oldest glibc that loads it, such as `2.34`. Only for Linux with glibc.
     pub glibc: Option<String>,
 }
@@ -60,6 +57,8 @@ pub struct Record {
 /// A package with native modules, as its folder has it.
 pub struct Package {
     pub systems: BTreeSet<String>,
+    /// What its manifest lists as `needs`.
+    needs: BTreeSet<String>,
     init: Vec<u8>,
     manifest: String,
     /// Where the list of systems is in the manifest.
@@ -104,6 +103,8 @@ impl Package {
                 "{MANIFEST}: `{system}` is not the name of a system"
             ));
         }
+        let needs = native.map(luau_data::needs).transpose();
+        let needs = needs.map_err(|error| format!("{MANIFEST}: {error}"))?;
         let types = folder.join(files::TYPES);
         let types = if types.exists() {
             types
@@ -112,6 +113,7 @@ impl Package {
         };
         Ok(Self {
             systems: systems.into_iter().map(str::to_owned).collect(),
+            needs: needs.unwrap_or_default(),
             init: read(&folder.join(INIT))?,
             list,
             manifest,
@@ -150,6 +152,7 @@ pub fn record(
         sha256: checksum::of(&content),
         types_sha256: checksum::of(&package.types),
         needs_v2: uses.has_objects,
+        needs: uses.needs()?,
         flags: uses.flags,
         kinds: uses.kinds,
         glibc,
@@ -176,7 +179,9 @@ pub struct Staged {
 /// Writes the files of the package and of its release into `output`, which must not be there yet. It writes all of it or
 /// nothing. With `allow_missing`, the manifest only names the systems that have an asset.
 ///
-/// Limits: `needs_v2`, `kinds` and `flags` are taken from the record, since only the system of a library can load it. They
+/// Refuses a manifest whose `needs` is not what the libraries need. With a system left out, it can list more.
+///
+/// Limits: `needs_v2`, `kinds`, `flags` and `needs` are taken from the record, since only the system of a library can load it. They
 /// say what its `neoc` must know, which only a `neoc` that loads it checks. A Windows library for MinGW is not told apart
 /// from one for MSVC.
 pub fn stage(
@@ -215,11 +220,26 @@ pub fn stage(
     if mistakes.is_empty() && records.is_empty() {
         mistakes.push("no system has an asset".to_owned());
     }
+    if mistakes.is_empty() {
+        mistakes.extend(wrong_needs(&package, &records, !missing.is_empty()));
+    }
     if !mistakes.is_empty() {
         return Err(mistakes.join("\n"));
     }
     write_release(&package, &records, &libraries, output)?;
     Ok(Staged { records, missing })
+}
+
+/// What the manifest must list instead, if its `needs` is not right. A library that is missing can need more than the others.
+fn wrong_needs(package: &Package, records: &[Record], some_are_missing: bool) -> Option<String> {
+    let needed = records.iter().flat_map(|record| &record.needs);
+    let mut wanted: BTreeSet<_> = needed.collect();
+    if some_are_missing {
+        wanted.extend(&package.needs);
+    }
+    (!wanted.iter().copied().eq(&package.needs)).then(|| {
+        format!("{MANIFEST}: write `needs = {wanted:?}` in `native`, for what the libraries need")
+    })
 }
 
 /// What is in `assets` and belongs to no system of the package.

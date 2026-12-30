@@ -6,7 +6,7 @@ use std::{
 };
 
 use neoc_module::files as native_files;
-pub use neoc_packages::{DEPTH, PACKAGES};
+pub use neoc_packages::{DEPTH, PACKAGES, RECORD};
 
 use crate::{
     aliases::Aliases,
@@ -21,8 +21,6 @@ use crate::{
 /// How the paths to them start, from the project and from the aliases that neoc writes for a package: see [`folder_from_project`].
 pub const FROM_PROJECT: &str = "./neoc_packages/";
 pub const FROM_PACKAGE: &str = "../../../";
-/// In the folder for a package, has what `neoc.lock` said about it when it was installed: see [`write_record`].
-pub const RECORD: &str = ".installed";
 /// Which checks a package has passed. A new one gets the next number, so that packages from before are installed and checked again.
 /// Since 2, no library was among the files in its archive. Those that belong to the release are downloaded apart from it.
 const CHECKS: u32 = 2;
