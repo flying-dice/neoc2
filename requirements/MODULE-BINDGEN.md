@@ -87,9 +87,11 @@ object is gone for the script then, and freed if the function drops it. A panic 
 `Option<u32>`, nor can it be one of several signatures. Before a call that makes one of Rust's containers grow, the module
 asks for memory as the bindings do.
 A function can give two results, also of a pair that can be missing, and take and give a 64-bit integer that can be missing. The values of
-pairs in each other are each a result, as with bindings, up to 8. A pair with an object in it is not there, nor is one that ends with an
-`Option` of a pair inside another pair, such as `(u32, Option<(u32, u32)>)`: its `None` is one `nil` in place of two results. Such a module
-needs a `neoc` that knows these kinds, and an older one refuses it. One with 4 results or more needs a newer `neoc` than one with 2 or 3. Where Rust's caller could
+pairs in each other are each a result, as with bindings, up to 8. Objects, and an `Option` of one, can be among them. A pair that ends with an
+`Option` of a pair inside another pair is not there, such as `(u32, Option<(u32, u32)>)`: its `None` is one `nil` in place of two results. Such
+a module needs a `neoc` that knows these kinds, and an older one refuses it. One with 4 results or more, or with an object among several, needs
+a newer `neoc` than one with 2 or 3 results without. A function with several signatures gives up those with an object among several results
+first, so that such a result takes no signature that the module had before. Where Rust's caller could
 pass a number or a text, the module converts neither into the other, so `std.cmp.max(10, 9)` is an error. A function that takes only a text in
 Rust takes a number too, as with bindings:
 

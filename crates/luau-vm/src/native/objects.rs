@@ -19,7 +19,8 @@ use neoc_module::interface::{
 };
 
 use super::{
-    Arguments, Callee, c_text, called_function, give_or_raise, refuse_result, set_functions, utf8,
+    Arguments, Callee, c_text, called_function, give as give_value, give_or_raise, refuse_result,
+    set_functions, utf8,
 };
 use crate::{
     loops::{Loops, Progress, about_ended, begin},
@@ -283,12 +284,64 @@ pub(super) fn give<'call>(
         refuse_result(&state)
     };
     // From here on it is freed if anything fails.
+    let value = NativeValue {
+        pointer,
+        free: of.free,
+    };
+    give_handle(state, of, value)
+}
+
+/// Gives each of several results of a function with objects. All objects among them are `neoc`'s from here on, also if one
+/// of the values raises an error.
+///
+/// # Safety
+/// As for `give_several`, with a listed result, and `types` must be those of the library of the function.
+#[inline(never)]
+pub(super) unsafe fn give_several<'call, F: Callee>(
+    state: State<'call>,
+    function: &'static F,
+    types: &'static [ObjectType],
+    values: *const Payload,
+) -> state::Returned<'call> {
+    if values.is_null() {
+        refuse_result(&state)
+    }
+    // SAFETY: the call is running.
+    let listed = || unsafe { function.listed() }.enumerate();
+    // Taken before anything can raise an error, which then frees those that have no handle yet.
+    let owned: [Cell<Option<NativeValue>>; kind::MOST_RESULTS] = Default::default();
+    for (place, value) in listed() {
+        if is_object_result(value.kind) {
+            // SAFETY: there is a value for each item, and its kind says which field it is.
+            let pointer = unsafe { (*values.add(place)).object };
+            let free = types[value.object as usize].free;
+            owned[place].set(NonNull::new(pointer).map(|pointer| NativeValue { pointer, free }));
+        }
+    }
+    // SAFETY: the call is running.
+    unsafe { luaL_checkstack(state.as_raw(), LUA_MINSTACK, c"results".as_ptr()) };
+    state.return_each(listed(), |state, (place, value)| {
+        if !is_object_result(value.kind) {
+            // SAFETY: as above.
+            return unsafe { give_value(state, function, value.kind, &*values.add(place)) };
+        }
+        match owned[place].take() {
+            Some(object) => give_handle(state, &types[value.object as usize], object),
+            None if value.kind == kind::OPTIONAL_OBJECT => state.return_nil(),
+            None => refuse_result(&state),
+        }
+    })
+}
+
+/// The handle for a value, which frees it from here on.
+fn give_handle<'call>(
+    state: State<'call>,
+    of: &'static ObjectType,
+    value: NativeValue,
+) -> state::Returned<'call> {
     let object = NativeObject {
         of,
-        content: RefCell::new(Content::Here(NativeValue {
-            pointer,
-            free: of.free,
-        })),
+        content: RefCell::new(Content::Here(value)),
         loops: Loops::default(),
     };
     // SAFETY: the call is running, in a VM that is prepared for objects, and has room for these two values. The module has made the

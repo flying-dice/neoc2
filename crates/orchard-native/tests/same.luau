@@ -172,6 +172,31 @@ local calls = {
     end,
     function(m) return m.packed("plum"):count() end,
     function(m) return m.packed("rotten") end,
+    -- Objects among several results: two of their own types, or an error and neither.
+    function(m)
+        local basket, ripeness = m.crated("pear", 3)
+        return select("#", m.crated("fig", 1)), basket, ripeness, basket:count(), basket:top(), ripeness:days()
+    end,
+    function(m) return m.crated("rotten", 3) end,
+    function(m) return m.crated("pear", -1) end,
+    -- An object beside a number. The one that the function took is gone.
+    function(m)
+        local pantry = m.Pantry.new()
+        pantry:insert("a", 1)
+        local same, count = pantry:counted()
+        return select("#", m.Pantry.new():counted()), same, count, same:len(), same:first(), pcall(pantry.len, pantry)
+    end,
+    -- What `first` copies, `into_first` takes.
+    function(m)
+        local pantry = m.Pantry.new()
+        pantry:insert("b", 2)
+        pantry:insert("a", 1)
+        local key, value = pantry:first()
+        local left = pantry:len()
+        local taken, its = pantry:into_first()
+        return key, value, left, taken, its, pcall(pantry.len, pantry)
+    end,
+    function(m) return m.Pantry.new():into_first() end,
     function(m) return m.stamp() end,
     function(m) return m.season(3), m.season(3):name(), m.season(9):name(), m.Season.name(m.season(1)) end,
     -- Two types that give each other.
@@ -720,9 +745,7 @@ for _, name in { "gather", "pruned", "worm" } do
     assert(bound[name] ~= nil, name)
     assert(native[name] == nil, name)
 end
-for _, name in { "counted", "set" } do
-    assert(bound.Pantry[name] ~= nil and native.Pantry[name] == nil, name)
-end
+assert(bound.Pantry.set ~= nil and native.Pantry.set == nil)
 assert(native.Stock.empty():size() == 0 and bound.Stock.empty():size() == 0)
 
 -- What stays on the thread of the script only the bindings have, and there it sees what that thread has done.

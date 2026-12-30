@@ -11,14 +11,14 @@ Feature: Make a native module from a crate
   `any` in its place.
 
   Several results are the values of a pair, and of pairs in it, up to 8, which can be missing together. A 64-bit integer can be
-  missing as an argument, as a result, or in a pair. A pair with an object in it is not in a native module, nor is one that ends
-  with an `Option` of a pair.
+  missing as an argument, as a result, or in a pair. Objects, and an `Option` of one, can be among these results. A pair that ends
+  with an `Option` of a pair is not in a native module, nor is a loop with an object among several values of each entry.
 
   A native module cannot combine every signature of a function with what a script chooses, an object of a type with a type
   parameter, several results, or a 64-bit integer that can be missing, with the others of that name. It then leaves out those with
   what a script chooses, if that is not enough those with a pair in a pair, and then all of these. The report names them. It cannot combine several
-  signatures if one has an object. It then leaves out those with such results, and if that is not enough, those that give an
-  object that can be missing. It keeps what is left if that is one signature, or several without objects. Otherwise it has none.
+  signatures if one has an object. It then leaves out those with an object among several results, if that is not enough those with
+  such results, and if that is not enough either, those that give an object that can be missing. It keeps what is left if that is one signature, or several without objects. Otherwise it has none.
 
   A native module converts no number to a text, and no text to a number, where Rust's caller could pass either. A function can
   demand only an order of a type, which texts and whole numbers have, and scripts only get the signature for texts. `max(10, 9)`
@@ -128,7 +128,7 @@ Feature: Make a native module from a crate
     And the package has a folder `out`
     When I run `module-bindgen --native out shop` in this folder
     Then it writes `native.luau`, `native.md` and `native.rs` into `out`
-    And it says on stderr "functions of `shop` in the native module: 33, not in it: 16."
+    And it says on stderr "functions of `shop` in the native module: 34, not in it: 15."
     And `out/native.rs` has the line "::neoc_module::export!(|| ::neoc_module::Module::new()"
 
   Scenario: The report says why a native module does not have an item
@@ -141,7 +141,7 @@ Feature: Make a native module from a crate
     And `out/native.md` has the line "- method `shop::Basket::count`: offered as `(&Basket) -> usize`"
     And `out/native.md` has the line "- function `shop::corners`: offered as `() -> ((u32, u32), u32)`"
     And `out/native.md` has the line "- function `shop::edges`: not available: a native module cannot return `(u32, Option<(u32, u32)>)`: an `Option` of a pair inside another pair gives one `nil` in place of two results, which a native module cannot say"
-    And `out/native.md` has the line "- function `shop::filled`: not available: a native module cannot return `(Basket, u32)`: an object cannot be one of several results"
+    And `out/native.md` has the line "- function `shop::filled`: offered as `() -> (Basket, u32)`"
     And `out/native.md` has the line "- function `shop::ripen`: offered as `(u32) -> u32`"
 
   Scenario: A native module waits for an `async` function
@@ -447,6 +447,78 @@ Feature: Make a native module from a crate
     And `out/native.md` has the line "- function `shop::seek`: offered as `(&str) -> Option<Stamp>`"
     And `out/native.md` has the line "- function `shop::render`: offered as `(f64, &str, f64) -> u32` or `(f64, &str, &str) -> u32`"
     And `out/native.md` has the line "  - not `(f64) -> Option<u64>`: a native module cannot have a 64-bit integer in an `Option` beside the other signatures of this function"
+    And the package builds with `out/native.rs` as its library
+
+  Scenario: A native module gives objects among several results
+    Given a Rust crate `shop` containing:
+      """
+      mod back {
+          pub struct Crate;
+      }
+      pub struct Reader;
+      pub struct Writer;
+      impl Writer {
+          pub fn split(self) -> (Reader, Writer) { (Reader, self) }
+      }
+      pub fn pipe() -> (Reader, Writer) { (Reader, Writer) }
+      pub fn nested(there: bool) -> Option<((Reader, u32), (Option<Writer>, &'static str))> { None }
+      pub fn lent(both: &(u32, u32)) -> Result<(Reader, usize), std::fmt::Error> { Ok((Reader, 1)) }
+      pub fn packed() -> (back::Crate, u32) { (back::Crate, 1) }
+      pub fn trailing() -> (Reader, Option<(u32, u32)>) { (Reader, None) }
+      """
+    And a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    And a file `right.luau` containing:
+      """
+      --!strict
+      local shop = require("./package/out/native")
+      local reader: shop.Reader, writer: shop.Writer = shop.pipe()
+      local again: shop.Reader = writer:split()
+      local first: shop.Reader?, number: number?, second: shop.Writer?, name: string? = shop.nested(true)
+      print(reader, again, first, number, second, name)
+      """
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has the line "- function `shop::pipe`: offered as `() -> (Reader, Writer)`"
+    And `out/native.md` has the line "- method `shop::Writer::split`: offered as `(Writer) -> (Reader, Writer)`"
+    And `out/native.md` has the line "- function `shop::nested`: offered as `(bool) -> Option<((Reader, u32), (Option<Writer>, &str))>`"
+    And `out/native.md` has the line "- function `shop::packed`: not available: a native module cannot return `(shop::back::Crate, u32)`: the crate has no public name for the type"
+    And `out/native.md` has the line "- function `shop::trailing`: not available: a native module cannot return `(Reader, Option<(u32, u32)>)`: an `Option` of a pair inside another pair gives one `nil` in place of two results, which a native module cannot say"
+    When I check `right.luau` with Luau's type checker
+    Then it finds nothing
+    And the package builds with `out/native.rs` as its library
+
+  Scenario: An object among several results does not take a signature from a function
+    A module that had a signature before such results keeps it.
+
+    Given a Rust crate `shop` containing:
+      """
+      pub struct Stamp;
+      pub trait Find { type Found; fn find(self) -> Self::Found; }
+      impl Find for f64 { type Found = u32; fn find(self) -> u32 { 1 } }
+      impl Find for &str { type Found = (Stamp, u32); fn find(self) -> (Stamp, u32) { (Stamp, 2) } }
+      pub fn find<T: Find>(value: T) -> T::Found { value.find() }
+      pub trait Seek { type Found; fn seek(self) -> Self::Found; }
+      impl Seek for f64 { type Found = (Stamp, u32); fn seek(self) -> (Stamp, u32) { (Stamp, 1) } }
+      impl Seek for &str { type Found = Option<Stamp>; fn seek(self) -> Option<Stamp> { Some(Stamp) } }
+      pub fn seek<T: Seek>(value: T) -> T::Found { value.seek() }
+      pub trait Render { type Output; fn render(self) -> Self::Output; }
+      impl Render for f64 { type Output = u32; fn render(self) -> u32 { 1 } }
+      impl Render for &str { type Output = (Option<Stamp>, u32); fn render(self) -> (Option<Stamp>, u32) { (None, 2) } }
+      pub fn render<T: Render, U: ToString>(value: T, label: U) -> T::Output { value.render() }
+      pub trait Both { fn both(self) -> (Stamp, u32); }
+      impl Both for f64 { fn both(self) -> (Stamp, u32) { (Stamp, 1) } }
+      impl Both for &str { fn both(self) -> (Stamp, u32) { (Stamp, 2) } }
+      pub fn both<T: Both>(value: T) -> (Stamp, u32) { value.both() }
+      """
+    And a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has the line "- function `shop::find`: offered as `(f64) -> u32`"
+    And `out/native.md` has the line "  - not `(&str) -> (Stamp, u32)`: a native module cannot have an object among several results beside the other signatures of this function"
+    And `out/native.md` has the line "- function `shop::seek`: offered as `(&str) -> Option<Stamp>`"
+    And `out/native.md` has the line "  - not `(f64) -> (Stamp, u32)`: a native module cannot have an object among several results beside the other signatures of this function"
+    And `out/native.md` has the line "- function `shop::render`: offered as `(f64, f64) -> u32` or `(f64, &str) -> u32`"
+    And `out/native.md` has the line "- function `shop::both`: not available: a native module cannot have several signatures with objects"
     And the package builds with `out/native.rs` as its library
 
   Scenario: An argument that is a 64-bit integer needs no check against texts

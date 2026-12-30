@@ -60,7 +60,7 @@ pub fn native_bindings(bindings: &[Binding]) -> Vec<Binding> {
 /// refuses that too, no signature of the function can be in the native module.
 ///
 /// `neoc-module` has no `Either` with objects, so where a signature has one, the function first
-/// [gives up some](refuse_beside_objects).
+/// [gives up some](refuse_beside_objects), of which those with an [object among several results](against_object_result) are the first.
 pub fn build_native_functions(
     rustc: &Rustc<'_>,
     crates: &str,
@@ -175,16 +175,20 @@ fn together(of: &[Binding]) -> Binding {
 /// left, which are one, or several without objects.
 ///
 /// The newer ones go first, and what is left is then judged as if they had never been there, so that they take no other signature.
-/// Those that give an object that can be missing only go if that is not enough.
+/// Those that give an object that can be missing only go if that is not enough. Those with an object among several results are the
+/// newest, so each step gives them up.
 fn refuse_beside_objects(bindings: &mut [Binding], native: &[Binding]) -> Vec<Binding> {
     let against_optional: fn(&_) -> _ =
         |one| against_newer(one).or_else(|| against_optional_object(one));
-    for against in [
+    let nothing: Against = |_| None;
+    for step in [
+        nothing,
         against_chosen,
         against_nested,
         against_newer,
         against_optional,
     ] {
+        let against = |one: &Binding| step(one).or_else(|| against_object_result(one));
         let left = left_without(native, against);
         if left.len() == 1 || (!left.is_empty() && !left.iter().any(has_object)) {
             refuse_native(bindings, against);
@@ -241,6 +245,20 @@ fn against_results(binding: &Binding, fewest: usize) -> Option<NotNative> {
     has_them.then(|| {
         let reason = "a native module cannot have several results beside the other signatures of this function";
         NotNative::needing(Needs::SeveralResults, reason)
+    })
+}
+
+/// Why a signature with an object among several results is left out before all others: native modules had none of these.
+fn against_object_result(binding: &Binding) -> Option<NotNative> {
+    let result = match &binding.result.luau {
+        LuauType::Optional(inside) => inside,
+        other => other,
+    };
+    let has_one =
+        matches!(result, LuauType::Several(all) if all.iter().any(|one| !one.held().is_empty()));
+    has_one.then(|| {
+        let reason = "a native module cannot have an object among several results beside the other signatures of this function";
+        NotNative::needing(Needs::Objects, reason)
     })
 }
 

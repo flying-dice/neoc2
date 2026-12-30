@@ -403,10 +403,8 @@ fn listed_results_that_this_program_does_not_know_are_refused() {
         kind::NOTHING,
         kind::ERROR,
         kind::PANIC,
-        kind::OBJECT,
         kind::OBJECT_TO_CHANGE,
         kind::OBJECT_TO_TAKE,
-        kind::OPTIONAL_OBJECT,
         99,
         several(&[TEXT, TEXT], false),
         LISTED | 4,
@@ -416,6 +414,14 @@ fn listed_results_that_this_program_does_not_know_are_refused() {
         for library in listed_libraries(&[], &values, LISTED | 4, no_call) {
             assert!(refused(library).contains(newer), "{item:#x}");
         }
+    }
+    // Only the second interface has objects, and this library has no types for them.
+    for object in [kind::OBJECT, kind::OPTIONAL_OBJECT] {
+        let values = [value(TEXT), value(TEXT), value(TEXT), value(object)];
+        let [v1, v2] = listed_libraries(&[], &values, LISTED | 4, no_call);
+        assert!(refused(v1).contains(newer), "{object}");
+        let missing = "'f' has an object of a type that its module does not have";
+        assert!(refused(v2).contains(missing), "{object}");
     }
     // Only the second interface can say it.
     let mut values = [value(TEXT); 4];

@@ -4,7 +4,7 @@ Date: 2026-12-30
 
 ## Status
 
-Proposed.
+Proposed. [Passing objects among several results](2026-12-30-pass-objects-among-several-results.md) lists the kinds of 2 or 3 values too, if one is an object.
 
 ## Context
 

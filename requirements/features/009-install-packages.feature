@@ -784,13 +784,14 @@ Feature: Install packages
       And my project is as it was
 
       Examples:
-        | needs                                   | offers          | reason                                                 |
-        | { "futures" }                           | objects         | it needs a newer version of neoc, for `futures`        |
-        | { "objects", "new_objects" }            | objects         | it needs a newer version of neoc, for `new_objects`    |
-        | { "objects" }                           |                 | it needs a newer version of neoc, for `objects`        |
-        | { "objects", "loops" }                  | objects         | it needs a newer version of neoc, for `loops`          |
-        | { "objects", "spawn" }                  | objects,wait    | it needs what is not offered by this program: `spawn`  |
-        | { "listed_results", "several_results" } | several_results | it needs a newer version of neoc, for `listed_results` |
+        | needs                                   | offers          | reason                                                     |
+        | { "futures" }                           | objects         | it needs a newer version of neoc, for `futures`            |
+        | { "objects", "new_objects" }            | objects         | it needs a newer version of neoc, for `new_objects`        |
+        | { "objects" }                           |                 | it needs a newer version of neoc, for `objects`            |
+        | { "objects", "loops" }                  | objects         | it needs a newer version of neoc, for `loops`              |
+        | { "objects", "spawn" }                  | objects,wait    | it needs what is not offered by this program: `spawn`      |
+        | { "listed_results", "several_results" } | several_results | it needs a newer version of neoc, for `listed_results`     |
+        | { "objects", "objects_in_results" }     | objects         | it needs a newer version of neoc, for `objects_in_results` |
 
     Scenario: `neoc` refuses a name that it does not know
       Given `example/pears` has released `v1.0.0` with a native module that needs `{ "futures" }`

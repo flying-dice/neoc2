@@ -37,8 +37,8 @@ pub trait ErrorCode: Display {
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, whole numbers of \
             up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of one of these but `()`, a tuple of \
             2 to 8 of all these, or an `Option` of such a tuple, a `neoc_module::Object<T>` of a `neoc_module::ScriptObject` or an \
-            `Option` of one, a `neoc_module::Item` or an `Option` of one, also in a tuple, or a `Result` of one of these and an error \
-            with a `neoc_module::ErrorCode`",
+            `Option` of one, or a `neoc_module::Item` or an `Option` of one, both also in a tuple, or a `Result` of one of these and \
+            an error with a `neoc_module::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
 pub trait Function<'call, Arguments, R>: Sized {
@@ -49,6 +49,9 @@ pub trait Function<'call, Arguments, R>: Sized {
     /// The kinds of the values of a result of the kind [`LISTED`](kind::LISTED), which go behind those of the parameters.
     #[doc(hidden)]
     const RESULT_LISTED: &'static [u32];
+    /// The type of each value in [`Self::RESULT_LISTED`] that is an object.
+    #[doc(hidden)]
+    const RESULT_LISTED_TYPES: &'static [Option<TypeOf>];
     /// The type of each parameter that is an object.
     #[doc(hidden)]
     const TYPES: &'static [Option<TypeOf>];
@@ -138,6 +141,8 @@ pub trait FunctionThatCanAsk<'call, Arguments, R>: Sized {
     #[doc(hidden)]
     const RESULT_LISTED: &'static [u32];
     #[doc(hidden)]
+    const RESULT_LISTED_TYPES: &'static [Option<TypeOf>];
+    #[doc(hidden)]
     const TYPES: &'static [Option<TypeOf>];
     #[doc(hidden)]
     const RESULT_TYPE: Option<TypeOf>;
@@ -176,6 +181,7 @@ where
     const PARAMETERS: &'static [u32] = &[];
     const RESULT: u32 = R::KIND;
     const RESULT_LISTED: &'static [u32] = R::LISTED;
+    const RESULT_LISTED_TYPES: &'static [Option<TypeOf>] = R::LISTED_TYPES;
     const TYPES: &'static [Option<TypeOf>] = &[];
     const RESULT_TYPE: Option<TypeOf> = R::TYPE;
 
@@ -252,7 +258,7 @@ pub trait CanBeLeftOut: Argument {}
 /// ```
 pub struct Exact<T>(pub T);
 
-/// A [`Value`] that can be one of several results: not `()`, an object or several itself.
+/// A [`Value`] that can be one of several results: not `()` or several itself.
 pub trait Single: Value {}
 
 /// A type that a function can return, or that can be in the `Ok` of its `Result`.
@@ -268,6 +274,12 @@ pub trait Value: Sealed {
     /// The kinds of its values, if [`Self::KIND`] is [`LISTED`](kind::LISTED).
     #[doc(hidden)]
     const LISTED: &'static [u32] = &[];
+    /// The type of each of [`Self::LISTED`] that is an object.
+    #[doc(hidden)]
+    const LISTED_TYPES: &'static [Option<TypeOf>] = &[];
+    /// Frees the object that the payload of [`Self::give`] has, if it is one.
+    #[doc(hidden)]
+    const FREE_OBJECT: Option<unsafe extern "C" fn(*mut c_void)> = None;
 
     #[doc(hidden)]
     fn give(value: Self::During<'_>) -> Returned;
@@ -284,6 +296,8 @@ pub trait Outcome: Sealed {
     const TYPE: Option<TypeOf> = None;
     #[doc(hidden)]
     const LISTED: &'static [u32];
+    #[doc(hidden)]
+    const LISTED_TYPES: &'static [Option<TypeOf>];
 
     #[doc(hidden)]
     fn give(outcome: Self::During<'_>) -> Returned;
@@ -324,6 +338,7 @@ where
     const PARAMETERS: &'static [u32] = &[];
     const RESULT: u32 = R::KIND;
     const RESULT_LISTED: &'static [u32] = R::LISTED;
+    const RESULT_LISTED_TYPES: &'static [Option<TypeOf>] = R::LISTED_TYPES;
     const TYPES: &'static [Option<TypeOf>] = &[];
     const RESULT_TYPE: Option<TypeOf> = R::TYPE;
 
@@ -360,6 +375,7 @@ macro_rules! function {
             const PARAMETERS: &'static [u32] = &[$($Argument::KIND),*];
             const RESULT: u32 = R::KIND;
             const RESULT_LISTED: &'static [u32] = R::LISTED;
+            const RESULT_LISTED_TYPES: &'static [Option<TypeOf>] = R::LISTED_TYPES;
             const TYPES: &'static [Option<TypeOf>] = {
                 // Here, as this is evaluated for every function that scripts get.
                 assert!(
@@ -409,6 +425,7 @@ macro_rules! function {
             const PARAMETERS: &'static [u32] = &[$($Argument::KIND),*];
             const RESULT: u32 = R::KIND;
             const RESULT_LISTED: &'static [u32] = R::LISTED;
+            const RESULT_LISTED_TYPES: &'static [Option<TypeOf>] = R::LISTED_TYPES;
             // `function_that_can_ask` refuses objects.
             const TYPES: &'static [Option<TypeOf>] = &[$($Argument::TYPE),*];
             const RESULT_TYPE: Option<TypeOf> = R::TYPE;
@@ -585,6 +602,19 @@ fn refused(place: usize, expected: &str) -> Returned {
 ///
 /// Module::new().function("weigh", Either(|_: Object<Basket>| 1.0, |weight: f64| weight));
 /// ```
+///
+/// Also not with one among several results:
+///
+/// ```compile_fail
+/// use neoc_module::{Either, Module, Object, ScriptObject};
+///
+/// struct Basket;
+/// impl ScriptObject for Basket {
+///     const NAME: &'static str = "Basket";
+/// }
+///
+/// Module::new().function("fill", Either(|_: f64| (Object::new(Basket), 1.0), |_: &str| (Object::new(Basket), 1.0)));
+/// ```
 pub struct Either<A, B>(pub A, pub B);
 
 /// There is never an `Either` of arguments or of results. The two types only keep this apart from the functions that
@@ -612,9 +642,11 @@ where
         result_of_both(A::RESULT, B::RESULT)
     };
     const RESULT_LISTED: &'static [u32] = A::RESULT_LISTED;
+    const RESULT_LISTED_TYPES: &'static [Option<TypeOf>] = A::RESULT_LISTED_TYPES;
     const TYPES: &'static [Option<TypeOf>] = {
         assert!(
-            !has_object(A::TYPES, A::RESULT_TYPE) && !has_object(B::TYPES, B::RESULT_TYPE),
+            !has_object(A::TYPES, A::RESULT_TYPE, A::RESULT_LISTED_TYPES)
+                && !has_object(B::TYPES, B::RESULT_TYPE, B::RESULT_LISTED_TYPES),
             "the functions of an `Either` cannot have objects"
         );
         assert!(
@@ -729,13 +761,42 @@ const fn is_64_bit(kind: u32) -> bool {
 }
 
 /// A result that is only part of another one. Frees it, once, when it is dropped.
-struct Inner(Returned);
+struct Inner {
+    returned: Returned,
+    /// Frees the object that the payload has, which is not for [`Returned::free`], until the whole result is there for `neoc`.
+    free_object: Option<unsafe extern "C" fn(*mut c_void)>,
+}
+
+impl Inner {
+    fn of<T: Value>(value: T::During<'_>) -> Self {
+        Self {
+            returned: T::give(value),
+            free_object: T::FREE_OBJECT,
+        }
+    }
+
+    fn without_object(returned: Returned) -> Self {
+        Self {
+            returned,
+            free_object: None,
+        }
+    }
+}
 
 impl Drop for Inner {
     fn drop(&mut self) {
-        if let Some(free) = self.0.free {
+        if let Some(free) = self.returned.free {
             // SAFETY: it is called once, with its owner, and nothing uses the payload after this.
-            unsafe { free(self.0.owner) };
+            unsafe { free(self.returned.owner) };
+        }
+        let is_object = matches!(self.returned.kind, kind::OBJECT | kind::OPTIONAL_OBJECT);
+        if let Some(free) = self.free_object.filter(|_| is_object) {
+            // SAFETY: the kind says which field it is.
+            let object = unsafe { self.returned.payload.object };
+            if !object.is_null() {
+                // SAFETY: `give` of this type has made the object, which nobody else has.
+                unsafe { free(object) };
+            }
         }
     }
 }
@@ -743,12 +804,19 @@ impl Drop for Inner {
 /// The values as one result, of this kind of [several](kind::several). If one of them has failed, that is the result, and
 /// the others are freed.
 fn together<const N: usize>(kind: u32, mut values: [Inner; N]) -> Returned {
-    let failed = values.iter_mut().find(|value| value.0.kind == kind::PANIC);
+    let failed = values
+        .iter_mut()
+        .find(|value| value.returned.kind == kind::PANIC);
     if let Some(failed) = failed {
         // What is left in its place has nothing to free.
-        return mem::replace(&mut failed.0, plain(kind::NOTHING, Payload { unsigned: 0 }));
+        let nothing = plain(kind::NOTHING, Payload { unsigned: 0 });
+        return mem::replace(&mut failed.returned, nothing);
     }
-    let payloads = values.each_ref().map(|value| value.0.payload);
+    let payloads = values.each_ref().map(|value| value.returned.payload);
+    // The result is complete, so the objects are `neoc`'s. Its `free` must not touch them.
+    for value in &mut values {
+        value.free_object = None;
+    }
     owned(kind, (payloads, values), |(payloads, _)| Payload {
         several: payloads.as_ptr(),
     })
@@ -763,12 +831,13 @@ fn into_data(returned: Returned) -> Returned {
     if matches!(returned.kind, kind::DATA | kind::ERROR | kind::PANIC) {
         return returned;
     }
-    let inner = Inner(returned);
-    let payload = inner.0.payload;
+    // An `Either` has no objects.
+    let inner = Inner::without_object(returned);
+    let payload = inner.returned.payload;
     let mut items = Vec::new();
     // SAFETY: the kind says which field it is. What it points to stays until `inner` is dropped.
     let (kind, payload) = unsafe {
-        match inner.0.kind {
+        match inner.returned.kind {
             same @ (kind::F64 | kind::BOOL | kind::TEXT | kind::BYTES) => (same, payload),
             kind::U8 | kind::U16 | kind::U32 => {
                 let number = payload.unsigned as f64;
@@ -1125,12 +1194,12 @@ macro_rules! optional_integer {
     )*};
 }
 
-/// What several results of these kinds have behind the parameters.
-const fn listed(items: &'static [u32]) -> &'static [u32] {
-    if items.len() > kind::MOST_IN_ONE_KIND {
-        items
-    } else {
+/// What several results with this kind have behind the parameters, of these `items`: their kinds, or their types.
+const fn listed<T>(several: u32, items: &'static [T]) -> &'static [T] {
+    if kind::listed_count(several) == 0 {
         &[]
+    } else {
+        items
     }
 }
 
@@ -1142,11 +1211,12 @@ macro_rules! several {
         impl<$($Value: Single),*> Value for ($($Value,)*) {
             type During<'call> = ($($Value::During<'call>,)*);
             const KIND: u32 = kind::several(&[$($Value::KIND),*], false);
-            const LISTED: &'static [u32] = listed(&[$($Value::KIND),*]);
+            const LISTED: &'static [u32] = listed(<Self as Value>::KIND, &[$($Value::KIND),*]);
+            const LISTED_TYPES: &'static [Option<TypeOf>] = listed(<Self as Value>::KIND, &[$($Value::TYPE),*]);
 
             fn give(($($value,)*): Self::During<'_>) -> Returned {
-                // Each is kept at once, so that it is freed if a later one panics.
-                $(let $value = Inner($Value::give($value));)*
+                // Each is kept at once, so that it is freed if a later one fails or panics.
+                $(let $value = Inner::of::<$Value>($value);)*
                 together(<Self as Value>::KIND, [$($value),*])
             }
         }
@@ -1154,13 +1224,14 @@ macro_rules! several {
         impl<$($Value: Single),*> Value for Option<($($Value,)*)> {
             type During<'call> = Option<($($Value::During<'call>,)*)>;
             const KIND: u32 = kind::several(&[$($Value::KIND),*], true);
-            const LISTED: &'static [u32] = listed(&[$($Value::KIND),*]);
+            const LISTED: &'static [u32] = listed(<Self as Value>::KIND, &[$($Value::KIND),*]);
+            const LISTED_TYPES: &'static [Option<TypeOf>] = listed(<Self as Value>::KIND, &[$($Value::TYPE),*]);
 
             fn give(value: Self::During<'_>) -> Returned {
                 let Some(($($value,)*)) = value else {
                     return plain(kind::NOTHING, Payload { unsigned: 0 });
                 };
-                $(let $value = Inner($Value::give($value));)*
+                $(let $value = Inner::of::<$Value>($value);)*
                 together(<Self as Value>::KIND, [$($value),*])
             }
         }
@@ -1521,6 +1592,7 @@ impl<T: Value> Outcome for T {
     const KIND: u32 = <T as Value>::KIND;
     const TYPE: Option<TypeOf> = <T as Value>::TYPE;
     const LISTED: &'static [u32] = <T as Value>::LISTED;
+    const LISTED_TYPES: &'static [Option<TypeOf>] = <T as Value>::LISTED_TYPES;
 
     fn give(value: T::During<'_>) -> Returned {
         T::give(value)
@@ -1534,6 +1606,7 @@ impl<T: Value, E: ErrorCode> Outcome for Result<T, E> {
     const KIND: u32 = T::KIND;
     const TYPE: Option<TypeOf> = T::TYPE;
     const LISTED: &'static [u32] = T::LISTED;
+    const LISTED_TYPES: &'static [Option<TypeOf>] = T::LISTED_TYPES;
 
     fn give(result: Result<T::During<'_>, E>) -> Returned {
         let error = match result {

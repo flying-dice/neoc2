@@ -24,15 +24,17 @@ pub const SEVERAL_RESULTS: &str = "several_results";
 pub const SEVERAL_IN_LOOPS: &str = "several_in_loops";
 /// [`kind::ITEM`], [`kind::OPTIONAL_ITEM`] and [`kind::KEY`]
 pub const ITEMS: &str = "items";
-/// [`kind::LISTED`]: [`kind::several`] of 4 or more values
+/// [`kind::LISTED`] of 4 or more values
 pub const LISTED_RESULTS: &str = "listed_results";
+/// [`kind::OBJECT`] or [`kind::OPTIONAL_OBJECT`] as one of [`kind::several`] results
+pub const OBJECTS_IN_RESULTS: &str = "objects_in_results";
 /// [`flag::CAN_ASK`]
 pub const CAN_ASK: &str = "can_ask";
 /// [`kind::ANYTHING`]
 pub const ANYTHING: &str = "anything";
 
 /// The names of what is in the interface. Those of the functions of `neoc` are apart from them.
-pub const INTERFACE: [&str; 10] = [
+pub const INTERFACE: [&str; 11] = [
     OBJECTS,
     OPTIONAL_OBJECTS,
     LOOPS,
@@ -42,6 +44,7 @@ pub const INTERFACE: [&str; 10] = [
     ITEMS,
     LISTED_RESULTS,
     CAN_ASK,
+    OBJECTS_IN_RESULTS,
     ANYTHING,
 ];
 
@@ -75,9 +78,15 @@ pub fn of_kind(kind: u32) -> Option<Vec<&'static str>> {
 }
 
 fn of_several(several: u32) -> Option<Vec<&'static str>> {
-    // The kinds of listed items stand by themselves, behind the parameters.
+    // The kinds of listed items stand by themselves, behind the parameters. Only an object makes 2 or 3 of them listed, and
+    // [`of_listed`] says what one needs among more.
     if several & kind::LISTED != 0 {
-        return kind::is_listed_result(several).then(|| vec![LISTED_RESULTS]);
+        let needs = if kind::listed_count(several) > kind::MOST_IN_ONE_KIND {
+            LISTED_RESULTS
+        } else {
+            OBJECTS_IN_RESULTS
+        };
+        return kind::is_listed_result(several).then(|| vec![needs]);
     }
     // The three lowest bytes have the items.
     if several & !(0x00ff_ffff | kind::ALL_CAN_BE_MISSING) != 0 {
@@ -101,6 +110,11 @@ pub fn of_flags(flags: u32) -> Option<Vec<&'static str>> {
 /// What a function with these flags and this result needs besides what [`of_flags`] and [`of_kind`] say of each.
 pub fn of_both(flags: u32, result: u32) -> Option<&'static str> {
     (flags & flag::NEXT != 0 && kind::is_several(result)).then_some(SEVERAL_IN_LOOPS)
+}
+
+/// What a value of this kind needs as one of [listed](kind::LISTED) results, besides what [`of_kind`] says of it.
+pub fn of_listed(kind: u32) -> Option<&'static str> {
+    matches!(kind, kind::OBJECT | kind::OPTIONAL_OBJECT).then_some(OBJECTS_IN_RESULTS)
 }
 
 /// Why a host that has `offered` cannot have a library that needs `needs`. `None` if it can. A host can leave out functions of `neoc`, but
@@ -187,9 +201,26 @@ mod tests {
             assert_eq!(of_kind(several | 1 << 8), None, "{count}");
             assert_eq!(of_kind(several | 1 << 26), None, "{count}");
         }
-        for count in [3, 9] {
+        for count in [1, 9] {
             assert_eq!(of_kind(kind::LISTED | count), None, "{count}");
         }
+    }
+
+    #[test]
+    fn objects_among_several_results_have_a_name_of_their_own() {
+        let needs = Some(vec![OBJECTS_IN_RESULTS]);
+        for object in [kind::OBJECT, kind::OPTIONAL_OBJECT] {
+            for count in [2, 3] {
+                let several = kind::several(&[object; 3][..count], false);
+                assert_eq!(of_kind(several), needs, "{count}");
+                assert_eq!(of_kind(several | kind::ALL_CAN_BE_MISSING), needs);
+            }
+            let four = kind::several(&[kind::F64, kind::F64, kind::F64, object], false);
+            assert_eq!(of_kind(four), Some(vec![LISTED_RESULTS]));
+            assert_eq!(of_listed(object), Some(OBJECTS_IN_RESULTS));
+        }
+        assert_eq!(of_listed(kind::OBJECT_TO_TAKE), None);
+        assert_eq!(of_listed(kind::F64), None);
     }
 
     #[test]
