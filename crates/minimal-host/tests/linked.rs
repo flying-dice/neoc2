@@ -144,13 +144,20 @@ fn neither_the_host_nor_the_installer_depends_on_what_neoc_gives_scripts() {
 
 /// Runs `main.luau` with this content, in a folder that also has the example `nursery` of `neoc-module` as a native module.
 fn run(program: &str, script: &str) -> Output {
-    run_with(program, script, None)
+    run_with(program, "nursery", &[], script, None)
 }
 
-/// With a manifest beside `native.luau`, and then a library that cannot be opened.
-fn run_with(program: &str, script: &str, manifest: Option<&str>) -> Output {
+/// With this example as the native module, in a folder of its name, and these arguments behind `main.luau`. With a manifest beside
+/// `native.luau`, the library is one that cannot be opened.
+fn run_with(
+    program: &str,
+    example: &str,
+    arguments: &[&str],
+    script: &str,
+    manifest: Option<&str>,
+) -> Output {
     let folder = tempfile::tempdir().unwrap();
-    let module = folder.path().join("nursery");
+    let module = folder.path().join(example);
     fs::create_dir(&module).unwrap();
     // The library takes the place of this file.
     fs::write(module.join("native.luau"), "").unwrap();
@@ -159,12 +166,13 @@ fn run_with(program: &str, script: &str, manifest: Option<&str>) -> Output {
             fs::write(module.join("loom.config.luau"), manifest).unwrap();
             fs::write(module.join("native.so"), "damaged").unwrap();
         }
-        None => _ = fs::copy(nursery(), module.join("native.so")).unwrap(),
+        None => _ = fs::copy(library(example), module.join("native.so")).unwrap(),
     }
     fs::write(folder.path().join("main.luau"), script).unwrap();
     Command::new(program)
         .arg("main.luau")
-        .env("NEOC_ALLOW", "nursery")
+        .args(arguments)
+        .env("NEOC_ALLOW", example)
         .current_dir(folder.path())
         .output()
         .unwrap()
@@ -173,14 +181,19 @@ fn run_with(program: &str, script: &str, manifest: Option<&str>) -> Output {
 /// The flush hook is a symbol of its own, which only a library that has one exports.
 #[test]
 fn a_library_without_a_flush_hook_exports_no_symbol_for_it() {
-    let file = fs::read(nursery()).unwrap();
+    let file = fs::read(library("nursery")).unwrap();
     assert!(has(&file, "neoc_module_v1"));
     assert!(!has(&file, "neoc_module_flush_v1"));
 }
 
-fn nursery() -> &'static Path {
-    static LIBRARY: OnceLock<PathBuf> = OnceLock::new();
-    LIBRARY.get_or_init(|| built("neoc-module", "--example", "nursery"))
+/// Where the library of this example of `neoc-module` is.
+fn library(example: &str) -> &'static Path {
+    static LIBRARIES: OnceLock<[(&str, PathBuf); 2]> = OnceLock::new();
+    let libraries = LIBRARIES.get_or_init(|| {
+        ["nursery", "satchel"].map(|name| (name, built("neoc-module", "--example", name)))
+    });
+    let found = libraries.iter().find(|(name, _)| *name == example);
+    &found.expect("it is one of these").1
 }
 
 #[test]
@@ -219,7 +232,7 @@ fn a_host_refuses_what_it_does_not_offer_before_it_opens_the_library() {
         (TASKS, "`create_vm`"),
         (FULL, ""),
     ] {
-        let output = run_with(program, script, Some(manifest));
+        let output = run_with(program, "nursery", &[], script, Some(manifest));
         assert!(!output.status.success(), "{output:?}");
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(
@@ -230,5 +243,31 @@ fn a_host_refuses_what_it_does_not_offer_before_it_opens_the_library() {
         // What `full-host` offers is all of it, so it tries to open the library.
         assert_eq!(error.contains("it needs"), !missing.is_empty(), "{error}");
         assert!(missing.is_empty() || error.contains(&refusal), "{error}");
+    }
+}
+
+#[test]
+fn a_host_gives_a_native_module_the_arguments_of_the_script() {
+    let script = "print(table.unpack(require('./satchel/native').script_arguments()))";
+    let output = run_with(FULL, "satchel", &["one", "two"], script, None);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"main.luau\tone\ttwo\n");
+    let manifest = r#"return { native = { needs = { "script_arguments" } } }"#;
+    for program in [MINIMAL, TASKS] {
+        for (manifest, expected) in [
+            (None, "'script_arguments' is not offered by this program"),
+            (
+                Some(manifest),
+                "it needs what is not offered by this program: `script_arguments`",
+            ),
+        ] {
+            let output = run_with(program, "satchel", &["one"], script, manifest);
+            let error = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                !output.status.success() && error.contains(expected),
+                "{output:?}"
+            );
+            assert!(output.stdout.is_empty());
+        }
     }
 }

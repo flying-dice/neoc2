@@ -52,6 +52,11 @@ crate-type = ["cdylib"]
 name = "nursery"
 crate-type = ["cdylib"]
 
+# It gets the arguments of the script from neoc.
+[[example]]
+name = "satchel"
+crate-type = ["cdylib"]
+
 # What a package can do about the program that runs it.
 [[example]]
 name = "bell"

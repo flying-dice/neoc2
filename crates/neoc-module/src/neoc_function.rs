@@ -6,7 +6,8 @@ macro_rules! neoc_functions {
         ///
         /// Each is the function of Lute 1.0.0 that it names here, with the same arguments, results, errors and oddities, and it stays that.
         /// `neoc`'s tests compare them with Lute, and list the differences. What is said here is only what a package should know besides.
-        /// Another behaviour gets another name.
+        /// Some can be `neoc`'s own, which name no function of Lute: what is said here is then what they do, and it stays that too. Another
+        /// behaviour gets another name.
         #[non_exhaustive]
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
         pub enum NeocFunction {
@@ -67,14 +68,18 @@ neoc_functions! {
     ResolveModule = "resolve_module",
     /// `luau.typeofModule` of `@lute/luau`: finds out the types of what a module returns, without running it.
     TypeOfModule = "type_of_module",
-    /// Writes out what `print` has left in the buffer of C, and what Rust's stdout still has. A package calls it before its library writes to
+    /// `neoc`'s own. Takes nothing, and returns the arguments that the host gave the script, in a new list of texts on each call. The first is
+    /// the script's name as the host gave it. They are bytes, which need not be UTF-8. The list is empty if the host gave none, as with
+    /// `Vm::run` of `luau-vm`. A VM of [`Self::CreateVm`] gets those of the VM that created it, at any depth.
+    ScriptArguments = "script_arguments",
+    /// `neoc`'s own. Writes out what `print` has left in the buffer of C, and what Rust's stdout still has. A package calls it before its library writes to
     /// stdout, or what was printed earlier can come out later. It waits while the output is full.
     FlushOutput = "flush_output",
-    /// Ends the program with the status that it takes, a whole number. It never returns. What `print` has written gets out, and so does what
+    /// `neoc`'s own. Ends the program with the status that it takes, a whole number. It never returns. What `print` has written gets out, and so does what
     /// libraries with a [flush hook](crate::interface::FlushEntry) had queued, unless one of these takes too long. A host can have more of
     /// its own to do first.
     Exit = "exit",
-    /// Waits for input, while the other coroutines go on. Returns up to 64 KiB of stdin as bytes: a line from a terminal, and from a pipe or
+    /// `neoc`'s own. Waits for input, while the other coroutines go on. Returns up to 64 KiB of stdin as bytes: a line from a terminal, and from a pipe or
     /// a file what is there. `nil` at the end of the input. An error of the system is raised with its message. If the coroutine is closed
     /// meanwhile, what comes next is lost.
     ReadInput = "read_input",

@@ -22,14 +22,23 @@ pub(super) enum Load {
     V2(&'static v2::Library),
 }
 
-/// Each file is one of these libraries, by its name.
-struct Shop(Vec<(&'static str, Load)>);
+/// Each file is one of these libraries, or else of these sources, by its name.
+struct Shop {
+    libraries: Vec<(&'static str, Load)>,
+    sources: &'static [(&'static str, &'static str)],
+}
 
 impl Shop {
     fn library(&self, file: &Path) -> Option<Load> {
         let name = file.file_stem()?.to_str()?;
-        let found = self.0.iter().find(|(known, _)| *known == name);
+        let found = self.libraries.iter().find(|(known, _)| *known == name);
         found.map(|(_, library)| *library)
+    }
+
+    fn source(&self, file: &Path) -> Option<&'static str> {
+        let name = file.file_stem()?.to_str()?;
+        let found = self.sources.iter().find(|(known, _)| *known == name);
+        found.map(|(_, source)| *source)
     }
 }
 
@@ -46,19 +55,23 @@ impl Files for Shop {
         let is_types = file
             .extension()
             .is_some_and(|extension| extension == "luau");
-        (is_types && self.library(file).is_some()).then(|| file.to_owned())
+        let is_here = self.library(file).is_some() || self.source(file).is_some();
+        (is_types && is_here).then(|| file.to_owned())
     }
 
     fn is_directory(&self, path: &Path) -> bool {
         path == Path::new("/shop")
     }
 
-    fn read(&self, _: &Path) -> io::Result<Vec<u8>> {
-        unreachable!("the library takes the place of the file")
+    fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
+        let source = self.source(file);
+        Ok(source
+            .expect("a library takes the place of its file")
+            .into())
     }
 
     fn native_library(&self, file: &Path) -> Result<Option<NativeLibrary>, String> {
-        Ok(Some(NativeLibrary {
+        Ok(self.library(file).map(|_| NativeLibrary {
             path: file.with_extension("so"),
             module_to_allow: "shelf".to_owned(),
             origin: "shelf/native.luau".to_owned(),
@@ -114,8 +127,17 @@ pub(super) fn vm_with(libraries: Vec<(&'static str, Load)>) -> Vm {
 }
 
 pub(super) fn vm_without_offers(libraries: Vec<(&'static str, Load)>) -> Vm {
+    vm_with_sources(libraries, &[])
+}
+
+/// Also without offers.
+pub(super) fn vm_with_sources(
+    libraries: Vec<(&'static str, Load)>,
+    sources: &'static [(&'static str, &'static str)],
+) -> Vm {
     let mut vm = Vm::new().unwrap();
-    vm.add_require(Shop(libraries), &[TASK, REQUESTS, VMS, TIME], Everything)
+    let shop = Shop { libraries, sources };
+    vm.add_require(shop, &[TASK, REQUESTS, VMS, TIME], Everything)
         .unwrap();
     vm.offer(c"note", |text: &str| {
         NOTES.with_borrow_mut(|notes| notes.push(text.to_owned()));

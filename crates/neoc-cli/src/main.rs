@@ -53,6 +53,7 @@ const OFFERS: &[NativeOffer] = &[
     NativeOffer::LOAD,
     NativeOffer::RESOLVE_MODULE,
     NativeOffer::TYPE_OF_MODULE,
+    NativeOffer::SCRIPT_ARGUMENTS,
     NativeOffer::FLUSH_OUTPUT,
     // neoc has files to close and errors to tell first.
     NativeOffer::exit(program::exit),

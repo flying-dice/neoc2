@@ -432,6 +432,8 @@ impl Vm {
 
     /// Like [`run`](Self::run), for a script that gets these texts as `...`. More than Luau has room for, which are about 8000, are an error.
     ///
+    /// Native modules with [`NativeOffer::SCRIPT_ARGUMENTS`] get them too, and so do the VMs that the script creates.
+    ///
     /// ```
     /// # let mut vm = luau_vm::Vm::new()?;
     /// vm.run_with_arguments(c"=example", b"assert(select(2, ...) == 'pears')", &[b"shop", b"pears"])?;
@@ -452,6 +454,7 @@ impl Vm {
             name,
             source,
             arguments,
+            of_host: arguments,
         };
         // SAFETY: the VM is open, and `&mut self` means it is idle.
         unsafe { self.run_with_globals(&script, |_| ()) }
@@ -498,6 +501,7 @@ impl Vm {
         &mut self,
         script: &CStr,
         path: &[u8],
+        of_host: &[&[u8]],
         parent: Parent,
     ) -> Result<(), Error> {
         // SAFETY: the VM is open and idle. The globals are set in a protected call.
@@ -508,6 +512,7 @@ impl Vm {
                 name: script,
                 source: child::SOURCE,
                 arguments: &[],
+                of_host,
             };
             let result = self.run_with_globals(&script, |l| child::set_globals(l, path));
             result.map_err(|error| {
@@ -531,8 +536,23 @@ impl Vm {
         script: &Script<'_>,
         set_globals: impl Fn(*mut lua_State),
     ) -> Result<(), Error> {
-        // SAFETY: as above. `run_script` has Luau catch all errors.
-        unsafe { self.limiter.within(|| self.run_script(script, set_globals)) }
+        /// So that nothing is left of them however the run ends.
+        struct Forget(*mut Tasks);
+        impl Drop for Forget {
+            fn drop(&mut self) {
+                // SAFETY: the VM is still open, and idle again.
+                unsafe { (*self.0).script_arguments = &[] };
+            }
+        }
+
+        // SAFETY: as above. The arguments outlive this call, and no Luau runs after it. `run_script` has Luau catch all errors.
+        unsafe {
+            #[expect(clippy::unnecessary_cast, reason = "it changes the lifetime")]
+            let of_host = ptr::from_ref(script.of_host) as *const [&'static [u8]];
+            (*self.tasks).script_arguments = of_host;
+            let _forget = Forget(self.tasks);
+            self.limiter.within(|| self.run_script(script, set_globals))
+        }
     }
 
     /// # Safety
@@ -698,6 +718,8 @@ struct Script<'a> {
     source: &'a [u8],
     /// What it gets as `...`.
     arguments: &'a [&'a [u8]],
+    /// What the host gave the script, for native modules. In a VM of `vm.create`, it gave them to the first one.
+    of_host: &'a [&'a [u8]],
 }
 
 /// Leaves the script on top of its coroutine as a function.

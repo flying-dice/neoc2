@@ -36,7 +36,8 @@ impl NativeOffer {
     pub const LOAD: Self = Self::new(NeocFunction::Load, luau::LOAD);
     pub const RESOLVE_MODULE: Self = Self::new(NeocFunction::ResolveModule, luau::RESOLVE_MODULE);
     pub const TYPE_OF_MODULE: Self = Self::new(NeocFunction::TypeOfModule, luau::TYPEOF_MODULE);
-
+    pub const SCRIPT_ARGUMENTS: Self =
+        Self::new(NeocFunction::ScriptArguments, tasks::SCRIPT_ARGUMENTS);
     pub const FLUSH_OUTPUT: Self = Self::new(NeocFunction::FlushOutput, program::FLUSH_OUTPUT);
     /// Ends the process with [`end_program`]. A host that has something of its own to do first uses [`Self::exit`].
     pub const EXIT: Self = Self::exit(|_| {});
@@ -78,6 +79,7 @@ impl NativeOffer {
         Self::LOAD,
         Self::RESOLVE_MODULE,
         Self::TYPE_OF_MODULE,
+        Self::SCRIPT_ARGUMENTS,
         Self::FLUSH_OUTPUT,
         Self::EXIT,
         Self::READ_INPUT,
