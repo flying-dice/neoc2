@@ -3,17 +3,24 @@
 //!
 //! [`required_names`] looks into ordinary scripts with the same reader.
 
-use std::{collections::BTreeMap, ops::Range};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::Range,
+};
 
-use crate::Error;
-
-pub use neoc_packages::check_parsable;
+pub use crate::check_parsable;
 
 pub use edit::{apply, insert, key, remove, replace};
 pub use requires::required_names;
 
 mod edit;
 mod requires;
+
+/// What went wrong.
+type Error = String;
+
+/// The manifest of Lute's package manager, Loom, and of the old neoc.
+pub const FILE: &str = "loom.config.luau";
 
 /// Enough for any file that a person writes. A file without a limit could use up the stack.
 const DEEPEST: usize = 32;
@@ -107,6 +114,19 @@ pub fn parse(file: &str) -> Result<Table, Error> {
         let line = file[..at].matches('\n').count() + 1;
         format!("line {line}: {what}")
     })
+}
+
+/// The names in `needs` of the table `native` of a manifest: what the native modules need. Empty without it.
+pub fn needs(native: &Table) -> Result<BTreeSet<String>, Error> {
+    let Some(needs) = native.get("needs") else {
+        return Ok(BTreeSet::new());
+    };
+    let mistake =
+        || "`needs` in `native` is not a list of names, such as { \"objects\" }".to_owned();
+    let list = needs.table().filter(|list| list.fields.is_empty());
+    let names = list.ok_or_else(mistake)?.items.iter();
+    let names: Option<_> = names.map(|name| name.text().map(str::to_owned)).collect();
+    names.ok_or_else(mistake)
 }
 
 struct Mistake {
@@ -487,12 +507,34 @@ impl<'a> Reader<'a> {
 
 #[cfg(test)]
 mod tests {
-    use neoc_packages::LARGEST;
+    use crate::LARGEST;
 
     use super::*;
 
     fn error(file: &str) -> Error {
         parse(file).err().unwrap()
+    }
+
+    #[test]
+    fn needs_are_a_list_of_texts() {
+        let needs_of = |native: &str| {
+            let file = parse(&format!("return {{ native = {native} }}")).unwrap();
+            needs(file.get("native").unwrap().table().unwrap())
+        };
+        assert_eq!(needs_of("{}"), Ok(BTreeSet::new()));
+        assert_eq!(needs_of("{ needs = {} }"), Ok(BTreeSet::new()));
+        let both = BTreeSet::from(["a".to_owned(), "b".to_owned()]);
+        assert_eq!(needs_of("{ needs = { \"b\", \"a\", \"b\" } }"), Ok(both));
+        for wrong in [
+            "\"a\"",
+            "{ 1 }",
+            "{ a = \"b\" }",
+            "{ \"a\", b = true }",
+            "nil",
+        ] {
+            let error = needs_of(&format!("{{ needs = {wrong} }}")).unwrap_err();
+            assert!(error.contains("is not a list of names"), "{error}");
+        }
     }
 
     #[test]

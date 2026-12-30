@@ -6,12 +6,13 @@ use std::{
     path::Path,
 };
 
+use neoc_packages::luau_data;
+
 use crate::{
     aliases::{Aliases, ConfigurationFile},
     archive::Files,
     layout::FROM_PROJECT,
     lock::Package,
-    luau_data,
     names::ReservedAliases,
     shown::start_of,
 };

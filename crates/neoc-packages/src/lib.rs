@@ -1,9 +1,10 @@
-//! Where packages are in a project, and what a `neoc.json` asks to allow: what `neoc install` and `neoc` must both know. It is a
-//! small crate, so that `neoc` does not start later for what only an installation needs.
+//! Where packages are in a project, what a `neoc.json` asks to allow, and how a manifest is read: what `neoc install` and `neoc` must both
+//! know. It is a small crate, so that `neoc` does not start later for what only an installation needs.
 
 pub mod allow_list;
 
 pub mod installer;
+pub mod luau_data;
 
 use std::path::{Path, PathBuf};
 
@@ -11,6 +12,10 @@ use std::path::{Path, PathBuf};
 pub const PACKAGES: &str = "neoc_packages";
 /// How many folders are around a package in [`PACKAGES`], with its own: the host, the owner, and the name with the version.
 pub const DEPTH: usize = 3;
+
+/// In the folder for a package, has what `neoc.lock` said about it when it was installed. `neoc install` writes it once everything is there, so
+/// a folder without it is not from there.
+pub const RECORD: &str = ".installed";
 
 const HOST: &str = "github.com";
 /// In the place of the host, for packages from anywhere else.

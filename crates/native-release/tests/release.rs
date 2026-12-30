@@ -17,6 +17,7 @@ const ORCHARD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../orchard-native");
 const SOURCE: &str = "0123abc";
 const LINUX: &str = "x86_64-unknown-linux-gnu";
 const MUSL: &str = "x86_64-unknown-linux-musl";
+const ARM: &str = "aarch64-unknown-linux-gnu";
 
 fn checksum(content: &[u8]) -> String {
     let digest = Sha256::digest(content);
@@ -130,12 +131,22 @@ impl Folders {
             needs_v2: false,
             kinds: BTreeSet::new(),
             flags: 0,
+            needs: BTreeSet::new(),
             glibc: None,
         };
         change(&mut record);
         self.write(&format!("assets/{}", asset(system)), library);
         let record = serde_json::to_vec(&record).unwrap();
         self.write(&format!("assets/{system}.json"), &record);
+    }
+
+    /// Writes the manifest again, with these `needs`.
+    fn need(&self, needs: &str) {
+        let file = self.package().join("loom.config.luau");
+        let manifest = fs::read_to_string(&file).unwrap();
+        let start = manifest.split(", needs").next().unwrap();
+        let start = start.trim_end_matches(" } }\n");
+        fs::write(file, format!("{start}, needs = {needs} }} }}\n")).unwrap();
     }
 
     fn stage(&self, allow_missing: bool) -> Result<Vec<String>, String> {
@@ -240,6 +251,46 @@ fn what_is_not_as_recorded_is_refused() {
 }
 
 #[test]
+fn the_manifest_must_list_what_the_libraries_need() {
+    let folders = Folders::new(&[LINUX, ARM]);
+    folders.add(LINUX, &library_for(LINUX), |record| {
+        record.needs = BTreeSet::from(["objects".to_owned()]);
+    });
+    folders.add(ARM, &library_for(ARM), |record| {
+        record.needs = BTreeSet::from(["spawn".to_owned()]);
+    });
+    let expected = r#"write `needs = {"objects", "spawn"}` in `native`"#;
+    folders.refuses(expected);
+    for wrong in [r#"{ "objects" }"#, r#"{ "objects", "spawn", "loops" }"#] {
+        folders.need(wrong);
+        folders.refuses(expected);
+    }
+    folders.need(r#"{ "spawn", "objects" }"#);
+    assert_eq!(folders.stage(false).unwrap(), Vec::<String>::new());
+    let release = fs::read_to_string(folders.output().join("loom.config.luau")).unwrap();
+    assert!(
+        release.contains(r#"needs = { "spawn", "objects" }"#),
+        "{release}"
+    );
+}
+
+#[test]
+fn a_library_that_is_left_out_can_need_more() {
+    let folders = Folders::new(&[LINUX, ARM]);
+    folders.add(LINUX, &library_for(LINUX), |record| {
+        record.needs = BTreeSet::from(["objects".to_owned()]);
+    });
+    folders.need(r#"{ "loops" }"#);
+    let error = folders.stage(true).unwrap_err();
+    assert!(
+        error.contains(r#"`needs = {"loops", "objects"}`"#),
+        "{error}"
+    );
+    folders.need(r#"{ "loops", "objects" }"#);
+    assert_eq!(folders.stage(true).unwrap(), [ARM]);
+}
+
+#[test]
 fn a_manifest_that_the_installer_refuses_is_refused() {
     let list = format!("native = {{ systems = {{ \"{LINUX}\" }} }}");
     let named = format!("native = {{ systems = {{ \"{LINUX}\", more = \"x\" }} }}");
@@ -252,6 +303,12 @@ fn a_manifest_that_the_installer_refuses_is_refused() {
         (
             format!("return {{ package = {{}}, {named} }}"),
             "needs a list `systems`",
+        ),
+        (
+            format!(
+                "return {{ package = {{}}, native = {{ systems = {{ \"{LINUX}\" }}, needs = 1 }} }}"
+            ),
+            "`needs` in `native` is not a list of names",
         ),
     ] {
         let folders = Folders::new(&[LINUX]);
@@ -338,6 +395,9 @@ fn a_library_that_cargo_built_is_recorded_and_staged() {
     assert!(record.needs_v2);
     for kind in [kind::OBJECT_TO_TAKE, kind::OPTIONAL_OBJECT] {
         assert!(record.kinds.contains(&kind), "{record:?}");
+    }
+    for name in ["objects", "optional_objects", "loops"] {
+        assert!(record.needs.contains(name), "{record:?}");
     }
     let of_loops = flag::STARTS_LOOP | flag::NEXT;
     assert_eq!(record.flags & of_loops, of_loops, "{record:?}");

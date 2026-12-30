@@ -21,7 +21,6 @@ mod github;
 mod install;
 mod layout;
 mod lock;
-mod luau_data;
 mod manifest;
 mod names;
 mod package_aliases;
@@ -44,6 +43,7 @@ use std::{
     process::ExitCode,
 };
 
+use neoc_module::needs;
 use neoc_packages::installer;
 
 use install::{Request, install};
@@ -77,9 +77,9 @@ enum Asked {
 
 fn main() -> ExitCode {
     let mut arguments = env::args_os().skip(1).peekable();
-    let Some(reserved) = parse_reserved_aliases(&mut arguments) else {
-        let problem = format!("{} needs the names", installer::RESERVED_ALIASES);
-        return wrong_usage(&problem);
+    let host = match parse_host(&mut arguments) {
+        Ok(host) => host,
+        Err(option) => return wrong_usage(&format!("{option} needs the names")),
     };
     let request = match parse_request(arguments) {
         Ok(Asked::Install(request)) => request,
@@ -91,11 +91,15 @@ fn main() -> ExitCode {
         Ok(Asked::Version) => return tell(concat!("neoc ", env!("CARGO_PKG_VERSION"))),
         Err(problem) => return wrong_usage(&problem),
     };
-    let reserved = match ReservedAliases::parse(&reserved) {
+    let reserved = match ReservedAliases::parse(&host.reserved_aliases) {
         Ok(reserved) => reserved,
         Err(error) => return fail(&format!("{}: {error}", installer::RESERVED_ALIASES)),
     };
-    match install(&request, &reserved) {
+    let offered = match &host.native_capabilities {
+        Some(names) => names.split(',').filter(|name| !name.is_empty()).collect(),
+        None => needs::all(),
+    };
+    match install(&request, &reserved, &offered) {
         Ok(report) => {
             // The packages are installed, also if nobody reads this.
             let lines: Vec<_> = report.lines.iter().map(|line| visible(line)).collect();
@@ -139,17 +143,34 @@ fn visible(line: &str) -> String {
     visible
 }
 
-/// Those of `neoc`, unless a host says others with the first argument.
-fn parse_reserved_aliases(
+/// What the program that runs this one says that it has.
+struct Host {
+    reserved_aliases: String,
+    /// For native modules. `None` if it does not say.
+    native_capabilities: Option<String>,
+}
+
+/// Those of `neoc`, unless a host says others with the first arguments. Fails with the option that has no value.
+fn parse_host(
     arguments: &mut Peekable<impl Iterator<Item = OsString>>,
-) -> Option<String> {
-    if arguments
-        .next_if(|first| first == installer::RESERVED_ALIASES)
-        .is_none()
-    {
-        return Some(installer::NEOC_ALIASES.to_owned());
-    }
-    arguments.next()?.into_string().ok()
+) -> Result<Host, &'static str> {
+    let mut value_of = |option: &'static str| {
+        if arguments.next_if(|next| next == option).is_none() {
+            return Ok(None);
+        }
+        let value = arguments.next().and_then(|value| value.into_string().ok());
+        value.map(Some).ok_or(option)
+    };
+    let Some(reserved_aliases) = value_of(installer::RESERVED_ALIASES)? else {
+        return Ok(Host {
+            reserved_aliases: installer::NEOC_ALIASES.to_owned(),
+            native_capabilities: None,
+        });
+    };
+    Ok(Host {
+        reserved_aliases,
+        native_capabilities: value_of(installer::NATIVE_CAPABILITIES)?,
+    })
 }
 
 /// The errors leave out what an address could have in it, such as a password. Logs keep what is on stderr.
@@ -183,6 +204,23 @@ fn parse_request(mut arguments: impl Iterator<Item = OsString>) -> Result<Asked,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_host_says_what_it_has_only_in_its_place() {
+        let host = |arguments: &[&str]| {
+            let mut arguments = arguments.iter().map(OsString::from).peekable();
+            let host = parse_host(&mut arguments);
+            let host = host.map(|host| (host.reserved_aliases, host.native_capabilities));
+            (host, arguments.count())
+        };
+        let (reserved, native) = (installer::RESERVED_ALIASES, installer::NATIVE_CAPABILITIES);
+        let both = Ok(("a".to_owned(), Some(String::new())));
+        assert_eq!(host(&[reserved, "a", native, "", "--locked"]), (both, 1));
+        let neoc = Ok((installer::NEOC_ALIASES.to_owned(), None));
+        assert_eq!(host(&[native, "objects"]), (neoc, 2));
+        assert_eq!(host(&[reserved, "a", native]), (Err(native), 0));
+        assert_eq!(host(&[reserved]), (Err(reserved), 0));
+    }
 
     #[test]
     fn a_text_from_a_package_cannot_pretend_to_be_neoc() {

@@ -1,12 +1,13 @@
 //! A host with nothing of Lute's or Rust's: only what loads a script, its files, and the native modules that it is allowed. The tests look
 //! at what its programs link.
 //!
-//! Each program runs the script that its first argument names. `NEOC_ALLOW` has the native modules that it may load, with commas between them.
+//! Each program runs the script that its first argument names, or the installer beside it if that is `install`. `NEOC_ALLOW` has the native modules that it may load, with commas between them.
 
 use std::{env, error::Error, ffi::CString, fs, path::Path};
 
 use luau_vm::{NativeOffer, Permissions, Vm};
 use neoc_disk::{Disk, StartDirectory};
+use neoc_packages::installer;
 
 struct Allowed(String);
 
@@ -20,9 +21,13 @@ impl Permissions for Allowed {
     }
 }
 
-/// Runs the script, whose native modules get these functions of neoc.
+/// Runs the script, whose native modules get these functions of neoc, or installs packages for a host that has these.
 pub fn run(offers: &'static [NativeOffer]) -> Result<(), Box<dyn Error>> {
-    let file = env::args_os().nth(1).ok_or("which script?")?;
+    let mut arguments = env::args_os().skip(1);
+    let file = arguments.next().ok_or("which script?")?;
+    if file == "install" {
+        match installer::run(arguments, "", &NativeOffer::names(offers).join(","))? {}
+    }
     let disk = Disk::new(StartDirectory::of_process(), Default::default());
     let path = disk
         .name_of_script(Path::new(&file))
