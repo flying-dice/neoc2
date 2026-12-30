@@ -118,18 +118,22 @@ def check(root, mirror, packages):
     script.write_text("\n".join(tests + ['print("passed")']))
     assert run(script).strip() == "passed"
     if not packages:
-        check_bare(root, project, env, script, run)
+        check_home_alias(root, project, env, script, run)
+        check_deep_nesting(project, env, script)
     if set(packages) == {"std", "lute"}:
         check_detach(root, project, script, run)
     print(packages, "passed")
 
 
-def check_bare(root, project, env, script, run):
+def check_home_alias(root, project, env, script, run):
     env["HOME"] = str(root)
     (root / "shared.luau").write_text("return 42")
     (project / ".luaurc").write_text('{"aliases":{"shared":"~/shared"}}')
     script.write_text('assert(require("shared") == 42)')
     run(script)
+
+
+def check_deep_nesting(project, env, script):
     script.write_text("local function f() " * 2000)
     deep = subprocess.run(["sh", "-c", 'ulimit -s 512 && exec "$0" main.luau', host],
                           cwd=project, env=env, capture_output=True, text=True, timeout=30)
