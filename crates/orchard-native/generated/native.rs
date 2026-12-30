@@ -4,6 +4,10 @@
 extern crate r#neoc_module;
 extern crate r#orchard;
 
+// So that `neoc` sees what this library holds, and collects its objects in time.
+#[global_allocator]
+static NEOC_COUNTING_ALLOCATOR: ::neoc_module::CountingAllocator = ::neoc_module::CountingAllocator;
+
 #[rustfmt::skip]
 ::neoc_module::export!(|| {
     let module = ::neoc_module::Module::new();

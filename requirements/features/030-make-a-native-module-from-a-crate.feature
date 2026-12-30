@@ -27,7 +27,7 @@ Feature: Make a native module from a crate
 
   Scripts hold values of the crate's types as objects, as with bindings, if the crate has a public name for the type. For each type
   parameter without a default, such a value has what the script chooses, as a map has: a boolean, a number, a text, a `u64` or an
-  `i64`. A function cannot take an `Option` of one, or a value that can be anything, as Rust's `drop` does. Their methods are the functions in the table of the type that take such a value first. A function
+  `i64`. A function cannot take an `Option` of one, or a value that can be anything, as Rust's `drop` does. The methods of an object are the functions in the table of its type that take such a value first. A function
   can return an `Option` of one, and a script gets `nil` for a `None`. Where scripts can loop over such a value with bindings,
   they can with the module too, if each entry is one value or a pair of single values that the library can give.
 
@@ -729,6 +729,52 @@ Feature: Make a native module from a crate
     Then `out/native.md` has the line "- function `Held::count`: offered as `() -> u32`"
     And `out/native.md` has the line "- method `Held::Basket::into_count`: offered as `(Basket) -> u32`"
     And the package builds with `out/native.rs` as its library
+
+  Scenario: The library of a crate with a global allocator has no other
+    A library has one global allocator. So it cannot install the one of `neoc-module`, which counts for `neoc` what the library holds.
+
+    Given a Rust crate `shop` containing:
+      """
+      use std::alloc::System;
+      #[global_allocator]
+      static ALLOCATOR: System = System;
+      pub fn count() -> u32 { 1 }
+      """
+    And a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then `out/native.md` has the line "The library has the global allocator of a crate that it uses, so `neoc` collects its objects in time only if that one is wrapped in `neoc_module::Counting`."
+    And the package builds with `out/native.rs` as its library
+
+  Scenario: A crate with a global allocator only in release builds is planned for a release
+    Without `--release`, `module-bindgen` sees the crate without its allocator, and the library has two in a release build.
+
+    Given a Rust crate `shop` containing:
+      """
+      #[cfg(not(debug_assertions))]
+      #[global_allocator]
+      static ALLOCATOR: std::alloc::System = std::alloc::System;
+      pub fn count() -> u32 { 1 }
+      """
+    And a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out --release shop` in this folder
+    Then `out/native.md` has the line "The library has the global allocator of a crate that it uses, so `neoc` collects its objects in time only if that one is wrapped in `neoc_module::Counting`."
+    And the package builds with `out/native.rs` as its library for a release
+
+  Scenario: A crate wraps its global allocator, so that `neoc` sees what it holds
+    Given a Rust crate `shop` that uses `neoc-module`, containing:
+      """
+      use std::alloc::System;
+      #[global_allocator]
+      static ALLOCATOR: neoc_module::Counting<System> = neoc_module::Counting(System);
+      pub fn count() -> u32 { 1 }
+      """
+    And a package that uses `shop`, `luau-vm` and `neoc-module`
+    And the dependencies of `shop` have `neoc-module`
+    And the package has a folder `out`
+    When I run `module-bindgen --native out shop` in this folder
+    Then the package builds with `out/native.rs` as its library
 
   Scenario: The standard library of Rust is planned as any other crate
     Given a package that uses `shop`, `luau-vm` and `neoc-module`

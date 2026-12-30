@@ -24,6 +24,14 @@ impl fmt::Display for Plan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(f, "# What scripts get of `{}`\n", self.crate_name)?;
         self.write_totals(f)?;
+        if !self.own_allocator.is_empty() {
+            let on = restriction(&self.own_allocator, &self.systems);
+            let on = on.map_or(String::new(), |on| format!(" (only {on})"));
+            writeln!(
+                f,
+                "\nThe library has the global allocator of a crate that it uses, so `neoc` collects its objects in time only if that one is wrapped in `neoc_module::Counting`{on}."
+            )?;
+        }
         writeln!(f, "\n## Every public item\n")?;
         self.items.iter().try_for_each(|item| {
             let suffix = restriction(&item.systems, &self.systems)

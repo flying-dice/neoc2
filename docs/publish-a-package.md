@@ -162,14 +162,30 @@ neoc_module::export!(|| Module::new().function("open", open));
   A type needs no other mention than in the functions and methods that use it.
 - To close an object, offer a function that takes it, as `close` does. After that, use of it is an error that names the function. Without one, the object is freed only when Luau's collector
   finds that the script cannot reach it, or when the script ends, and what is slow then holds up the script.
-- **Scripts have to close large objects,** so offer a function for that. Their memory is the library's: `neoc` does not count it for the limit of the script, and it does not make `neoc` collect garbage. A script that
-  opens many large ones in a loop and forgets them can fill the memory of the process.
+- **Scripts should close large objects,** so offer a function for that. Their memory is the library's, and `neoc` does not count it for the limit of the script. Forgotten objects are collected
+  in time only if the library [says how much it holds](#say-how-much-memory-the-library-holds). Without that, a script that opens many large ones in a loop and forgets them can fill the memory of the process.
 - An object stays on the thread of the script. So a function on another thread cannot have one, and a method cannot run there. **A slow method holds up the whole script,** and no limit can end it.
   For what takes long, offer a function with `function_on_thread` that opens what it needs itself and returns plain data. If it needs something that
   stays open, see [below](#wait-for-something-that-stays-open).
 - A function can return an `Option<Object<T>>`, and a `Result` of one: a script gets `nil` for a `None`. It cannot take one. Two functions that share a name with `Either` cannot have objects. A function that takes an `Object<T>` cannot also have an
   argument that is an `Option` or a list of texts: `neoc` has given the object away when these are checked, so a wrong value would destroy it.
 - A `neoc` that does not know objects, or what a module does with them, refuses the whole module: "'open' needs a newer version of neoc".
+
+#### Say how much memory the library holds
+
+Luau's collector sees only a small handle for each object. So that it also runs when forgotten objects hold a lot, let `neoc-module` count what the library allocates:
+
+```rust
+#[global_allocator]
+static ALLOCATOR: neoc_module::CountingAllocator = neoc_module::CountingAllocator;
+```
+
+A library that `module-bindgen` generates has this already. `neoc` then collects as for its own objects: when the process holds 64 MB, and later twice as much as after the last collection, but at least 64 MB more.
+
+- **It is no limit.** It only makes garbage go away sooner. What a script still holds stays, and no script is stopped for it.
+- **It sees what Rust allocates.** For what C code or a memory map holds, call `neoc_module::hold_elsewhere` with the bytes when you get them, and with the same number below zero when you give them back.
+- **A program has one global allocator.** So put it into the library itself, and not into a crate that others link too. If you use another allocator, wrap it: `neoc_module::Counting(Other)`.
+- An older `neoc` loads such a library and does not collect for it.
 
 #### Loops
 
@@ -256,6 +272,7 @@ For `for item, price in prices do`, take `btree_map::Iter`, and name `methods.it
 - The first value of an entry of a loop cannot be an `Option`, since Luau ends a loop at `nil`. The others can be.
 - **No tables, functions or objects.** A script gets an error that says so.
 - **`neoc` does not count what a container holds for the memory limit of the script.** A script that fills one without end can fill the memory of the process.
+  Say [how much memory the library holds](#say-how-much-memory-the-library-holds), so that forgotten containers are collected in time.
   Rust ends the program when a container needs memory and there is none. Call `neoc_module::room_for_one(&mut list)` before a `push`, or
   `neoc_module::room_for_parts()` before an insertion into a tree, and the script gets the error `not enough memory` instead.
 - A text that a function returns as an item can have 256 MB at most.
@@ -278,6 +295,24 @@ as [this example](../crates/neoc-module/examples/oven.rs) and [its Luau file](..
 - **Limit what nobody fetches:** how many operations an object can have, and how long a result is kept.
 - **After a cancel, a connection can still get the answer.** Do not give it to the next operation: number them, or close the connection.
 - A ticket must be hard to guess, because it works for whoever has it. Keep it inside of the package.
+
+#### Futures that stay on their thread
+
+The runtime of a library cannot run a future that is not `Send`, such as that of an `async fn` that uses a `thread_local!`. Keep it in an object instead, which never leaves the
+script's thread, as [this example](../crates/neoc-module/examples/hive.rs) and [its Luau file](../crates/neoc-module/examples/hive.luau) do:
+
+1. A function makes the future and returns an object that has it, with a ticket. Nothing runs yet.
+2. A method polls it once, inside of `runtime.enter()`, with a waker that sets a flag. It returns the result, or `None`.
+3. A function with `function_on_thread` takes the ticket and waits for the flag, half a second at most.
+4. A Luau function polls, waits and polls again until there is a result, and holds the object meanwhile.
+
+- **Clear the flag before the poll,** and nowhere else. Otherwise a wake between the poll and the wait is lost.
+- **Poll in [a coroutine of the package's own](#use-functions-of-neoc),** as the example does. It cancels the call once the script has closed the coroutine that waits. A future that nobody polls stands still, as after a limit
+  has stopped its request, until the collector drops it.
+- **Look at what your crate moves into a future.** If that is the connection or its queue, dropping the future loses it. Then keep the future in the object of the connection, so that a cancel only ends the wait.
+- **Drop the future inside of `runtime.enter()` too,** and wake who waits for it.
+- **Give scripts an object for each handle, and not its number.** Two VMs can be on one thread, and a number works in both.
+- **Put all functions that use a handle into one library.** Another one has its own copy of the crate, and of its `thread_local!`s.
 
 ### Use functions of neoc
 
@@ -380,10 +415,16 @@ in the module, and the report says so.
 It writes `native.rs`, `native.luau`, which is then where a release needs it, and the report `native.md`. Commit the three. After an update of the
 crate, run it again. The diff then shows each function that has come, changed or been lost, and `native.md` says why one is not there.
 
+The command sees the crate as a debug build has it. If a crate has its [global allocator](#say-how-much-memory-the-library-holds), or other items,
+only in release builds, use `--release`: `module-bindgen --native . --release shop`. The sign is that `cargo build --release` fails, and rustc says
+that there are two global allocators.
+
 Scripts hold values of the crate's types as [objects](#objects), if the crate has a public name for the type. A type parameter without a default is
 what the script chooses, as in [a container](#containers): a map of the crate, or one of Rust that the crate passes on with `pub use`, takes booleans,
 numbers, texts, `u64` and `i64`. A function cannot take an `Option` of such a value, or one that can be anything, as Rust's `drop` does. Before a
-call that makes a container grow, the module asks for memory, as the bindings do, and a script gets the error `not enough memory` without it. Their methods are the functions in the table of the type that take such a value first, so `shop.Basket.count(basket)` and
+call that makes a container grow, the module asks for memory, and a script gets the error `not enough memory` if there is none.
+
+The methods of an object are the functions in the table of its type that take such a value first, so `shop.Basket.count(basket)` and
 `basket:count()` are the same. A function can return an `Option` of one, which `native.luau` types as `Basket?`.
 
 Scripts can [loop over](#loops) such a value if Rust can loop over a reference to it, and `native.luau` says what each entry is. The entries are what the
@@ -442,7 +483,8 @@ runtime of the library, with timers and whatever else your crate turns on in `to
 - **A call that waits holds one of the threads of `neoc`,** of which there are 512. Further calls wait for a free one.
 - **The future must be `Send`,** because the module runs it on another thread than the script's. A function whose future is not is left out, and
   the report says so. If an `async fn` of your crate uses state of its thread, such as a `thread_local!`, make its future stay there:
-  [how](../requirements/MODULE-BINDGEN.md#now). **A function that uses such state and has a `Send` future cannot be recognised:** it is in the
+  [how](../requirements/MODULE-BINDGEN.md#now). To offer it all the same,
+  write [an object that keeps the future](#futures-that-stay-on-their-thread). **A function that uses such state and has a `Send` future cannot be recognised:** it is in the
   module, and does not find there what the thread of the script has.
 - **An object cannot go with it:** an `async fn` that gives one is not in the module. One that takes one is not in the bindings either.
 - The module needs a `neoc` that knows [functions that can ask](#stop-when-nobody-waits): an older one refuses the whole module.

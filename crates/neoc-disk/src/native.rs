@@ -9,10 +9,10 @@ use std::{
 };
 
 use libloading::Library;
-use luau_vm::{NativeLibrary, NativeModule};
+use luau_vm::{NativeLibrary, NativeModule, count_held_by_library};
 use neoc_module::{
     files,
-    interface::{ENTRY, Entry, v2},
+    interface::{ENTRY, Entry, HELD_ENTRY, HeldEntry, v2},
 };
 
 use crate::start_directory::StartDirectory;
@@ -155,15 +155,23 @@ pub fn load(file: &Path) -> Result<NativeModule, String> {
     unsafe {
         let library = ManuallyDrop::new(open(file).map_err(|error| reason(&error))?);
         // A library with this has `ENTRY` too, for an older neoc.
-        if let Ok(entry) = library.get::<v2::Entry>(v2::ENTRY) {
-            return NativeModule::new_v2(entry());
+        let module = if let Ok(entry) = library.get::<v2::Entry>(v2::ENTRY) {
+            NativeModule::new_v2(entry())?
+        } else {
+            let entry = library.get::<Entry>(ENTRY).map_err(|_| {
+                format!(
+                    "it has no `{ENTRY}`, so it was made for another version of neoc, or is no module"
+                )
+            })?;
+            NativeModule::new(entry())?
+        };
+        // Optional, so that its objects are collected in time.
+        if let Ok(entry) = library.get::<HeldEntry>(HELD_ENTRY)
+            && let Some(held) = entry().as_ref()
+        {
+            count_held_by_library(held);
         }
-        let entry = library.get::<Entry>(ENTRY).map_err(|_| {
-            format!(
-                "it has no `{ENTRY}`, so it was made for another version of neoc, or is no module"
-            )
-        })?;
-        NativeModule::new(entry())
+        Ok(module)
     }
 }
 

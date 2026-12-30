@@ -21,6 +21,9 @@ pub struct Plan {
     pub systems: Systems,
     /// Sorted by path.
     pub items: Vec<Item>,
+    /// In the plan of a native module, the systems on which a crate that it uses has a global allocator. A library has only one,
+    /// so there it cannot install the one that counts.
+    pub(crate) own_allocator: Systems,
 }
 
 /// A public item of the crate.
@@ -452,6 +455,7 @@ impl Plan {
             crate_ids: BTreeSet::new(),
             systems: Systems::new(),
             items: Vec::new(),
+            own_allocator: Systems::new(),
         };
         let mut items = BTreeMap::new();
         for plan in plans {
@@ -466,6 +470,7 @@ impl Plan {
             }
             merged.crate_ids.extend(plan.crate_ids);
             merged.systems.extend(plan.systems);
+            merged.own_allocator.extend(plan.own_allocator);
             let mut occurrences = BTreeMap::new();
             for item in plan.items {
                 let names: Vec<_> = item.names().map(str::to_owned).collect();
@@ -491,6 +496,7 @@ impl Plan {
 impl Plan {
     /// Leaves only what the bindings are made of. The sources for a native module could keep the items of two systems apart.
     pub(crate) fn forget_native(&mut self) {
+        self.own_allocator.clear();
         for item in &mut self.items {
             if let Answer::Offered(offer) = &mut item.answer {
                 offer

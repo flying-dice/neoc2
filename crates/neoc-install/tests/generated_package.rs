@@ -5,6 +5,8 @@
 //! `NATIVE_EVIDENCE` is a file for what passed, which it writes also when a step fails.
 //!
 //! Limit: an installation only downloads the module for its own system, so only that one is tried and tampered with.
+//!
+//! It also installs `neoc-module`'s example `hive`, a package that is written by hand, with what cargo builds here.
 
 #[path = "features/github.rs"]
 #[allow(dead_code, reason = "the scenarios use all of it")]
@@ -14,7 +16,7 @@ use std::{
     collections::BTreeMap,
     env::{
         self,
-        consts::{DLL_SUFFIX, EXE_SUFFIX},
+        consts::{DLL_PREFIX, DLL_SUFFIX, EXE_SUFFIX},
     },
     fs,
     panic::{self, AssertUnwindSafe},
@@ -67,6 +69,60 @@ fn the_generated_package_installs_and_runs() {
     }
 }
 
+/// Its `async fn`s have futures that are not `Send`.
+const HIVE_SCRIPT: &str = r#"
+local hive = require("@hive").open("clover")
+print(hive:gather(2))
+hive:close()
+local native = require("./neoc_packages/github.com/example/hive@v1.0.0/hive/native")
+print(native.opened(), native.closed(), native.unfinished(), native.strays())
+"#;
+
+#[test]
+fn the_hive_package_installs_and_runs() {
+    build_programs();
+    let mut cargo = Command::new(env!("CARGO"));
+    cargo.args(["build", "--package", "neoc-module", "--example", "hive"]);
+    cargo.args(["--target-dir", TARGET]);
+    let status = cargo.current_dir(env!("CARGO_MANIFEST_DIR")).status();
+    assert!(status.unwrap().success(), "the example did not build");
+    let library = format!("debug/examples/{DLL_PREFIX}hive{DLL_SUFFIX}");
+    let library = fs::read(Path::new(TARGET).join(library)).unwrap();
+
+    let repository = "example/hive";
+    let manifest = format!(
+        "return {{ package = {{ name = \"hive\" }}, native = {{ systems = {{ \"{THIS}\" }} }} }}"
+    );
+    let files = [
+        (
+            "init.luau",
+            include_str!("../../neoc-module/examples/hive.luau"),
+        ),
+        (
+            "native.luau",
+            include_str!("../../neoc-module/examples/hive-native.luau"),
+        ),
+        ("loom.config.luau", &manifest),
+    ];
+    let github = GitHub::start();
+    github.release(
+        repository,
+        TAG,
+        &files.map(|(name, text)| (name.to_owned(), text.to_owned())),
+    );
+    github.add_assets(repository, TAG, &[(asset(THIS), library)], <[u8]>::to_vec);
+
+    let project = project();
+    let output = neoc(&github, project.path(), &["install", repository]);
+    assert!(output.status.success(), "{output:?}");
+    fs::write(project.path().join("main.luau"), HIVE_SCRIPT).unwrap();
+    let output = neoc(&github, project.path(), &["--allow", "hive", "main.luau"]);
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<_> = stdout.lines().collect();
+    assert_eq!(lines, ["clover load 1 in hive 1", "1\t1\t0\t0"]);
+}
+
 /// Each step counts as failed until it is through. What compiled and linked a staged release says that itself.
 fn try_package(results: &mut Results) {
     let staged = env::var_os("NATIVE_RELEASE").map(PathBuf::from);
@@ -87,10 +143,7 @@ fn try_package(results: &mut Results) {
     let library = fs::read(release.join(asset(THIS))).unwrap();
     let github = serve(&release);
 
-    let project = TempDir::new().unwrap();
-    // Or else `neoc` could take a project around the folder for this one.
-    let manifest = "return { package = { name = \"app\" } }\n";
-    fs::write(project.path().join("loom.config.luau"), manifest).unwrap();
+    let project = project();
     install(&github, project.path(), &library);
     results.install = Outcome::Passed;
 
@@ -101,6 +154,15 @@ fn try_package(results: &mut Results) {
     results.run = Outcome::Failed;
     run(&github, project.path());
     results.run = Outcome::Passed;
+}
+
+/// An empty one.
+fn project() -> TempDir {
+    let project = TempDir::new().unwrap();
+    // Or else `neoc` could take a project around the folder for this one.
+    let manifest = "return { package = { name = \"app\" } }\n";
+    fs::write(project.path().join("loom.config.luau"), manifest).unwrap();
+    project
 }
 
 /// Of the records of a staged release, which all have the same.

@@ -174,13 +174,17 @@ fn an_example_module(world: &mut World, folder: String, example: String) {
 
 /// With the Luau files that are beside the example.
 #[given(
-    regex = "^the folder `(.+)` has the example `(oven|nursery)` as a package, with this in it:$"
+    regex = "^the folder `(.+)` has the example `(oven|hive|nursery)` as a package, with this in it:$"
 )]
 fn an_example_package(world: &mut World, folder: String, example: String) {
     let [init, native] = match example.as_str() {
         "oven" => [
             include_str!("../../neoc-module/examples/oven.luau"),
             include_str!("../../neoc-module/examples/oven-native.luau"),
+        ],
+        "hive" => [
+            include_str!("../../neoc-module/examples/hive.luau"),
+            include_str!("../../neoc-module/examples/hive-native.luau"),
         ],
         _ => [
             include_str!("../../neoc-module/examples/nursery.luau"),
@@ -567,6 +571,7 @@ fn build_programs() {
         .args(["--package", "neoc-module", "--example", "clock"])
         .args(["--package", "neoc-module", "--example", "timer"])
         .args(["--package", "neoc-module", "--example", "oven"])
+        .args(["--package", "neoc-module", "--example", "hive"])
         .args(["--package", "neoc-module", "--example", "nursery"])
         .args(["--package", "neoc-module", "--example", "no_module"])
         .args(["--target-dir", TARGET])

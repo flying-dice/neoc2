@@ -164,7 +164,7 @@ impl<'tcx> Calls<'tcx> {
             })
         });
         let find_struct = |name: &str| Ok::<_, String>(tcx.adt_def(struct_in(luau_vm, name)?));
-        let find_child = |name: &str| {
+        let find_reexported_trait = |name: &str| {
             let mut all = tcx.module_children(luau_vm.as_def_id()).iter();
             let found = all.find_map(|child| match child.res {
                 Res::Def(DefKind::Trait, id) if child.ident.as_str() == name => Some(id),
@@ -182,7 +182,7 @@ impl<'tcx> Calls<'tcx> {
             function: find("Function")?,
             error: error.ok_or("this Rust has no trait `Error`")?,
             // `luau-vm` has it from `neoc-module`.
-            container: find_child("Container")?,
+            container: find_reexported_trait("Container")?,
             item,
             anything: find_struct("Anything")?,
             without_order: Ty::new_adt(tcx, find_struct("Object")?, of_item),

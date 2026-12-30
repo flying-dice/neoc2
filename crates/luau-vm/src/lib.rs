@@ -49,8 +49,30 @@ pub use hashes::hash_functions;
 pub use item::{Anything, Item, Key};
 pub use limits::Limits;
 pub use luau::luau_functions;
-pub use memory::CountingAllocator;
+pub use memory::count_held_by_library;
 pub use native::{NativeModule, NativeOffer, SharedThreads};
+/// Rust's own allocator, which also counts what the program holds. One that gives scripts
+/// [objects](crate::Object) needs it:
+///
+/// ```
+/// #[global_allocator]
+/// static ALLOCATOR: luau_vm::CountingAllocator = luau_vm::CountingAllocator;
+/// ```
+///
+/// Luau's own collector runs by itself, but only counts what Luau allocated. This adds collections of all garbage, for when
+/// the program holds twice as much as after the last one of a VM, and at least 64 MB more. They happen in a call from a
+/// script: before it gets a new object, or before the function gets one whose type has something to drop, or any as
+/// [`Anything`](crate::Anything). In a new VM, the first one is due when the program holds 64 MB. If the program gives
+/// back memory by itself, less than before is enough for the next one.
+///
+/// The count is that of the whole program, but for the last few kilobytes of each thread. Each VM compares it with a
+/// threshold of its own, and collects only its own garbage. What Luau itself holds does not count, since its collector
+/// knows that. But the more it holds, the longer a collection takes. So a VM whose own values take more than the 64 MB, and
+/// more than the program held after the last collection, waits until the program holds that much more.
+///
+/// A native library has an allocator of its own. What it [says that it holds](count_held_by_library) counts too, from the
+/// next call with one of its objects.
+pub use neoc_module::CountingAllocator;
 /// [`Coded`] gives a code to an error of another crate.
 pub use neoc_module::ErrorCode;
 pub use neoc_module::{

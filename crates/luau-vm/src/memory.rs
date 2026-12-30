@@ -1,122 +1,80 @@
-//! Luau's collector does not see how much memory the Rust values have that scripts hold. So this counts what the whole program
-//! asks for, and has Luau collect when that has grown a lot.
+//! Luau's collector does not see how much memory the Rust values have that scripts hold. So this has Luau collect when what
+//! the program and its libraries hold has grown a lot. [`CountingAllocator`](crate::CountingAllocator) counts it.
 
 use std::{
-    alloc::{GlobalAlloc, Layout, System},
     cell::Cell,
     ffi::c_void,
     ptr,
-    sync::atomic::{AtomicIsize, Ordering},
+    sync::{
+        OnceLock,
+        atomic::{AtomicIsize, Ordering},
+    },
 };
 
 use luau_sys::*;
 
 use crate::{limits, tags};
 
-/// Rust's own allocator, which also counts what the program holds. One that gives scripts
-/// [objects](crate::Object) needs it:
-///
-/// ```
-/// #[global_allocator]
-/// static ALLOCATOR: luau_vm::CountingAllocator = luau_vm::CountingAllocator;
-/// ```
-///
-/// Luau's own collector runs by itself, but only counts what Luau allocated. This adds collections of all garbage, for when
-/// the program holds twice as much as after the last one of a VM, and at least 64 MB more. They happen in a call from a
-/// script: before it gets a new object, or before the function gets one whose type has something to drop, or any as
-/// [`Anything`](crate::Anything). In a new VM, the first one is due when the program holds 64 MB. If the program gives
-/// back memory by itself, less than before is enough for the next one.
-///
-/// The count is that of the whole program, but for the last few kilobytes of each thread. Each VM compares it with a
-/// threshold of its own, and collects only its own garbage. What Luau itself holds does not count, since its collector
-/// knows that. But the more it holds, the longer a collection takes. So a VM whose own values take more than the 64 MB, and
-/// more than the program held after the last collection, waits until the program holds that much more.
-pub struct CountingAllocator;
-
-/// How many bytes the program asked for, less those that it gave back.
-static HELD: AtomicIsize = AtomicIsize::new(0);
-
-thread_local! {
-    /// So that threads seldom wait for each other. Rust lets an allocator use it: what it needs itself comes from
-    /// `System`.
-    static UNCOUNTED: Uncounted = const { Uncounted(Cell::new(0)) };
-}
-
-/// What a thread has not added to `HELD` yet.
-struct Uncounted(Cell<isize>);
-
-impl Drop for Uncounted {
-    fn drop(&mut self) {
-        HELD.fetch_add(self.0.get(), Ordering::Relaxed);
-    }
-}
-
-/// A thread adds its changes when they are more than this.
-const MOST_UNCOUNTED: isize = 4 << 10;
 /// After how much more memory a collection comes, at least. For less, it would cost more time than the memory is worth.
 const LEAST_GROWTH: isize = 64 << 20;
 
+/// A library that says how much it holds, in a list that only grows, so that reading it takes no lock.
+struct Library {
+    held: &'static AtomicIsize,
+    /// How much of `held` is in the count of this program.
+    added: AtomicIsize,
+    next: OnceLock<Box<Library>>,
+}
+
+static LIBRARIES: OnceLock<Box<Library>> = OnceLock::new();
+
+/// Adds what a library holds to what has Luau collect, as [`neoc_module::interface::HeldEntry`] gives it. For all VMs of
+/// the process. A number that is here already counts once, so this can be called each time that a library is loaded.
+///
+/// What the number says is only a hint: a wrong one makes collections come too often or too late.
+pub fn count_held_by_library(held: &'static AtomicIsize) {
+    let mut place = &LIBRARIES;
+    loop {
+        let library = place.get_or_init(|| {
+            Box::new(Library {
+                held,
+                added: AtomicIsize::new(0),
+                next: OnceLock::new(),
+            })
+        });
+        if ptr::eq(library.held, held) {
+            return;
+        }
+        place = &library.next;
+    }
+}
+
+/// Brings the count up to date with what libraries hold now. With no library, this costs one load.
 #[inline]
-fn count(change: isize) {
-    let access = UNCOUNTED.try_with(|Uncounted(uncounted)| {
-        let pending = uncounted.get() + change;
-        if pending.unsigned_abs() > MOST_UNCOUNTED.unsigned_abs() {
-            uncounted.set(0);
-            HELD.fetch_add(pending, Ordering::Relaxed);
-        } else {
-            uncounted.set(pending);
-        }
-    });
-    // At its end, a thread can still ask for memory after it added its last changes.
-    if access.is_err() {
-        HELD.fetch_add(change, Ordering::Relaxed);
+fn update_held_by_libraries() {
+    if let Some(first) = LIBRARIES.get() {
+        update_held_from(first);
     }
 }
 
-/// Rust has no larger allocation than `isize::MAX`.
-fn bytes_of(layout: Layout) -> isize {
-    layout.size().cast_signed()
+/// The same for this library and those after it.
+fn update_held_from(first: &Library) {
+    let mut next = Some(first);
+    while let Some(library) = next {
+        let now = library.held.load(Ordering::Relaxed);
+        if now != library.added.load(Ordering::Relaxed) {
+            // With the swap, VMs on several threads add each change once. A library can give any number, so this wraps.
+            let before = library.added.swap(now, Ordering::Relaxed);
+            neoc_module::held().fetch_add(now.wrapping_sub(before), Ordering::Relaxed);
+        }
+        next = library.next.get().map(Box::as_ref);
+    }
 }
 
-// SAFETY: `System` does all the work, and to count neither panics nor asks for memory. The sum in `count` cannot
-// overflow, because it only has what the system could give.
-unsafe impl GlobalAlloc for CountingAllocator {
-    #[inline]
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: the caller keeps the rules of the same method.
-        let memory = unsafe { System.alloc(layout) };
-        if !memory.is_null() {
-            count(bytes_of(layout));
-        }
-        memory
-    }
-
-    #[inline]
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        // SAFETY: as above.
-        let memory = unsafe { System.alloc_zeroed(layout) };
-        if !memory.is_null() {
-            count(bytes_of(layout));
-        }
-        memory
-    }
-
-    #[inline]
-    unsafe fn dealloc(&self, memory: *mut u8, layout: Layout) {
-        count(-bytes_of(layout));
-        // SAFETY: as above.
-        unsafe { System.dealloc(memory, layout) }
-    }
-
-    #[inline]
-    unsafe fn realloc(&self, memory: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        // SAFETY: as above.
-        let memory = unsafe { System.realloc(memory, layout, new_size) };
-        if !memory.is_null() {
-            count(new_size.cast_signed() - bytes_of(layout));
-        }
-        memory
-    }
+/// How many bytes the program and its libraries hold.
+#[inline]
+fn held() -> isize {
+    neoc_module::held().load(Ordering::Relaxed)
 }
 
 /// Has Luau drop what no script can reach, if the program holds much more than after the last time.
@@ -125,7 +83,9 @@ unsafe impl GlobalAlloc for CountingAllocator {
 /// `l` must be running a call, with room for a few values.
 #[inline]
 pub(crate) unsafe fn collect_if_due(l: *mut lua_State) {
-    if HELD.load(Ordering::Relaxed) > LEAST_GROWTH {
+    // A library can have made or freed much since the last time, also without an object of it in the call.
+    update_held_by_libraries();
+    if held() > LEAST_GROWTH {
         // SAFETY: as above.
         unsafe { collect_if_over_threshold(l) };
     }
@@ -140,11 +100,13 @@ unsafe fn collect_if_over_threshold(l: *mut lua_State) {
     // Much can be gone since the last time without a collection.
     // SAFETY: as above.
     threshold.set(threshold.get().min(unsafe { next_threshold(l) }));
-    if HELD.load(Ordering::Relaxed) > threshold.get() {
+    if held() > threshold.get() {
         // SAFETY: as above. What a function uses is on the stack of its call, so it stays. A full collection raises
         // no error: it only frees and shrinks, and what it drops does not unwind.
         unsafe {
             limits::collect(l);
+            // Or else what this has freed in libraries would count towards the next threshold.
+            update_held_by_libraries();
             threshold.set(next_threshold(l));
         }
     }
@@ -157,7 +119,7 @@ unsafe fn collect_if_over_threshold(l: *mut lua_State) {
 unsafe fn next_threshold(l: *mut lua_State) -> isize {
     // SAFETY: as above.
     let in_luau = unsafe { lua_gc(l, LUA_GCCOUNT, 0) } as isize * 1024;
-    let held = HELD.load(Ordering::Relaxed);
+    let held = held();
     held.saturating_add(held.max(in_luau).max(LEAST_GROWTH))
 }
 

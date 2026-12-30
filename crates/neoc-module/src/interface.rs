@@ -25,11 +25,26 @@
 //!   kind says otherwise. Only the name of a function, module or type cannot have a zero in it.
 //!
 //! [`v2`] adds objects. What is here stays as it is beside it, so that a library has both and every `neoc` can load it.
+//! [`HELD_ENTRY`] is beside both too.
 
-use std::{ffi::c_void, sync::atomic::AtomicU32};
+use std::{
+    ffi::c_void,
+    sync::atomic::{AtomicIsize, AtomicU32},
+};
 
 /// The symbol of a library, an [`Entry`]. [`export`](crate::export) must define a function with this name.
 pub const ENTRY: &str = "neoc_module_v1";
+
+/// The symbol of a library that says how much memory it holds, a [`HeldEntry`]. It is optional: a library without it works as
+/// before, and an older `neoc` does not look for it.
+pub const HELD_ENTRY: &str = "neoc_module_held_v1";
+
+/// Returns the same address each time, which is there until the process ends. Null if the library has no number.
+///
+/// The number is how many bytes the library holds now outside of the sight of `neoc`. `neoc` only reads it, at any time and
+/// from any thread. The library changes it atomically, for which relaxed order is enough. It is a hint for when to collect
+/// garbage, and no limit, so it may be briefly behind.
+pub type HeldEntry = extern "C" fn() -> *const AtomicIsize;
 
 /// Returns the same module each time, which is there until the process ends. Null if the library has a bug.
 pub type Entry = extern "C" fn() -> *const Module;
