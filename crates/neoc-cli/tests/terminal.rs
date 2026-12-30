@@ -463,7 +463,8 @@ fn an_answer_that_cannot_be_kept_counts_for_the_run() {
 fn a_kept_answer_counts_in_another_vm() {
     let dir = shop(PROCESS);
     run(dir.path(), &["a\n"]);
-    let child = "local _ = require('@rust/std').process return { found = function() return 'there' end }";
+    let child =
+        "local _ = require('@rust/std').process return { found = function() return 'there' end }";
     write(dir.path(), "shop/child.luau", child);
     let script = "print(require('./nursery').create_vm('./child').found())";
     write(dir.path(), "shop/main.luau", script);
@@ -494,7 +495,8 @@ fn each_module_is_asked_for_once_per_run() {
         print(#{ std.process, std.env })";
     let dir = shop(script);
     let shown = run(dir.path(), &["o\n", "o\n"]);
-    let line = "at ./main.luau:1   local std = require('@rust/std') local _, _ = std.process, std.env\r\n";
+    let line =
+        "at ./main.luau:1   local std = require('@rust/std') local _, _ = std.process, std.env\r\n";
     assert_eq!(shown.matches(line).count(), 2, "{shown}");
     assert!(shown.ends_with("2\r\n"), "{shown}");
     // The next run knows nothing of that.
@@ -507,7 +509,9 @@ fn each_module_is_asked_for_once_per_run() {
 
 #[test]
 fn a_no_is_not_asked_about_again() {
-    let dir = shop("for _ = 1, 2 do print(pcall(function() return require('@rust/std').process end)) end");
+    let dir = shop(
+        "for _ = 1, 2 do print(pcall(function() return require('@rust/std').process end)) end",
+    );
     let shown = run(dir.path(), &["n\n"]);
     assert_eq!(shown.matches("permission denied").count(), 2, "{shown}");
 }
@@ -536,7 +540,11 @@ fn an_answer_typed_before_the_question_does_not_count() {
 #[test]
 fn the_question_shows_the_line_of_a_module_behind_a_link() {
     let dir = shop("require('./pears')");
-    fs::write(dir.path().join("pears.luau"), "local std = require('@rust/std')\nreturn std.fs").unwrap();
+    fs::write(
+        dir.path().join("pears.luau"),
+        "local std = require('@rust/std')\nreturn std.fs",
+    )
+    .unwrap();
     symlink("../pears.luau", dir.path().join("shop/pears.luau")).unwrap();
     let shown = run(dir.path(), &["n\n"]);
     assert!(

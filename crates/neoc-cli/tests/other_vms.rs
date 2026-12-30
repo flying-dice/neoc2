@@ -251,7 +251,11 @@ fn an_error_does_not_hold_up_what_its_reader_waits_for() {
     fs::write(dir.path().join("exits.luau"), exits).unwrap();
     for (main, status, is_complete) in [
         (format!("{open} {fail}"), 1, true),
-        (format!("{open} require('./nursery').wait() {fail}"), 0, true),
+        (
+            format!("{open} require('./nursery').wait() {fail}"),
+            0,
+            true,
+        ),
         // What runs for its end closes the file.
         (
             format!(
@@ -261,11 +265,17 @@ fn an_error_does_not_hold_up_what_its_reader_waits_for() {
             true,
         ),
         (
-            format!("{open} require('./nursery').defer(require('@rust/std').mem.drop, KEPT) {fail}"),
+            format!(
+                "{open} require('./nursery').defer(require('@rust/std').mem.drop, KEPT) {fail}"
+            ),
             0,
             true,
         ),
-        ("require('./nursery').create_vm('./child')".to_owned(), 0, true),
+        (
+            "require('./nursery').create_vm('./child')".to_owned(),
+            0,
+            true,
+        ),
         // These files only end with the process, so the error is cut.
         (
             format!(
@@ -326,7 +336,10 @@ fn exit_releases_what_a_package_has_open_before_it_waits_for_errors_to_be_read()
     use std::io::{BufRead, BufReader, Read};
 
     let dir = folder_with(&["ledger", "nursery", "sluice"]);
-    for exit in ["require('@rust/std').process.exit", "require('./ledger').exit"] {
+    for exit in [
+        "require('@rust/std').process.exit",
+        "require('./ledger').exit",
+    ] {
         let main = format!(
             "local sluice = require('./sluice')
             -- A global, or it could be collected once the script has failed.
