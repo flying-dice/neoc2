@@ -29,6 +29,9 @@ fn main() -> Result<(), String> {
         .include(luau.join("CLI/include"));
     if build.get_compiler().is_like_msvc() {
         build.flag("/EHsc");
+        // Its linker does not look for `main` in a library by itself. The stack is as in Luau's `CMakeLists.txt`.
+        println!("cargo::rustc-link-arg-bins=/SUBSYSTEM:CONSOLE");
+        println!("cargo::rustc-link-arg-bins=/STACK:2097152");
     }
 
     for part in PARTS {
