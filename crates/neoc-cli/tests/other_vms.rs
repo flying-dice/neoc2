@@ -1,5 +1,8 @@
 //! Scripts with other VMs, for what `requirements/features/020-run-a-module-in-another-vm.feature` leaves out.
 
+#[cfg(target_os = "linux")]
+mod example_library;
+
 use std::{fs, path::Path, process::Command};
 
 use tempfile::TempDir;
@@ -310,4 +313,42 @@ fn exit_waits_for_a_slow_reader_of_an_error() {
     errors.read_to_end(&mut rest).unwrap();
     assert_eq!(neoc.wait().unwrap().code(), Some(3));
     assert!(rest.len() > 200_000 - 12 * 256, "{}", rest.len());
+}
+
+/// Who reads the errors can be waiting for the end of something that a package has open. So it is closed first, as the files are.
+#[cfg(target_os = "linux")]
+#[test]
+fn exit_releases_what_a_package_has_open_before_it_waits_for_errors_to_be_read() {
+    use std::io::{BufRead, BufReader, Read};
+
+    let dir = TempDir::new().unwrap();
+    example_library::write_package(
+        &dir.path().join("sluice"),
+        &example_library::build("sluice"),
+        include_str!("../../neoc-module/examples/sluice.luau"),
+        include_str!("../../neoc-module/examples/sluice-native.luau"),
+    );
+    let main = "local sluice = require('./sluice')
+        -- A global, or it could be collected once the script has failed.
+        KEPT = sluice.open()
+        KEPT:write('water')
+        sluice.report(KEPT:number())
+        require('@lute/task').defer(function() require('@lute/process').exit(3) end)
+        error(string.rep('x', 200000), 0)";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    let mut neoc = neoc_with_deadline(dir.path());
+    neoc.stdout(std::process::Stdio::piped());
+    let mut neoc = neoc.stderr(std::process::Stdio::piped()).spawn().unwrap();
+
+    // Nothing reads the errors, which do not fit into their pipe, until the end of the gate has been seen.
+    let mut printed = String::new();
+    let mut stdout = BufReader::new(neoc.stdout.take().unwrap());
+    stdout.read_line(&mut printed).unwrap();
+    assert_eq!(printed, "drained: water\n");
+    let mut errors = Vec::new();
+    let mut stderr = neoc.stderr.take().unwrap();
+    stderr.read_to_end(&mut errors).unwrap();
+    assert_eq!(neoc.wait().unwrap().code(), Some(3));
+    // All of it, so `neoc` had not given up on the reader when it closed the gate.
+    assert!(errors.len() > 200_000, "{}", errors.len());
 }

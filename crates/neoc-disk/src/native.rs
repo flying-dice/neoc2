@@ -9,10 +9,16 @@ use std::{
 };
 
 use libloading::Library;
-use luau_vm::{NativeLibrary, NativeModule, count_held_by_library, flush_library_at_the_end};
+use luau_vm::{
+    NativeLibrary, NativeModule, count_held_by_library, flush_library_at_the_end,
+    release_library_at_exit,
+};
 use neoc_module::{
     files,
-    interface::{ENTRY, Entry, FLUSH_ENTRY, FlushEntry, HELD_ENTRY, HeldEntry, v2},
+    interface::{
+        ENTRY, Entry, FLUSH_ENTRY, FlushEntry, HELD_ENTRY, HeldEntry, RELEASE_ENTRY, ReleaseEntry,
+        v2,
+    },
 };
 use neoc_packages::luau_data::{self, Table, Value};
 
@@ -225,6 +231,10 @@ pub fn load(file: &Path) -> Result<NativeModule, String> {
         // Optional, so that what it has queued gets out before the program ends. The library is never unloaded.
         if let Ok(flush) = library.get::<FlushEntry>(FLUSH_ENTRY) {
             flush_library_at_the_end(*flush);
+        }
+        // Optional, so that what it has open for a VM is closed before `exit` waits for anything.
+        if let Ok(release) = library.get::<ReleaseEntry>(RELEASE_ENTRY) {
+            release_library_at_exit(*release);
         }
         Ok(module)
     }

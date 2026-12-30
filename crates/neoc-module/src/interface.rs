@@ -25,7 +25,7 @@
 //!   kind says otherwise. Only the name of a function, module or type cannot have a zero in it.
 //!
 //! [`v2`] adds objects. What is here stays as it is beside it, so that a library has both and every `neoc` can load it.
-//! [`HELD_ENTRY`] and [`FLUSH_ENTRY`] are beside both too.
+//! [`HELD_ENTRY`], [`FLUSH_ENTRY`] and [`RELEASE_ENTRY`] are beside both too.
 
 use std::{
     ffi::c_void,
@@ -57,6 +57,20 @@ pub const FLUSH_ENTRY: &str = "neoc_module_flush_v1";
 /// after loading the library, several times, and at once with other calls into the library. It returns once `milliseconds` have
 /// passed at the latest: `neoc` does not wait longer. It does not unwind, and it does not call `neoc`.
 pub type FlushEntry = extern "C" fn(milliseconds: u32) -> u32;
+
+/// The symbol of a library that lets go of what it has open for a VM, a [`ReleaseEntry`]. It is optional: a library without it
+/// works as before, and an older `neoc` does not look for it.
+pub const RELEASE_ENTRY: &str = "neoc_module_release_v1";
+
+/// Lets go of what the library has open for the VM of the calling thread, such as files and pipes in a `thread_local!`.
+///
+/// `neoc` calls it only when that VM runs no more Luau because the program ends by `exit`: on the thread of the VM, after what was
+/// printed is out, and before `neoc` waits for anything. It can do so several times, and on a thread that never used the library.
+/// It does not call it before a question, nor at a normal end: there, Luau frees the objects first.
+///
+/// It does not wait, and does not touch what other threads have: their VMs still run. It does not unwind, and it does not call
+/// `neoc`. Functions of the library may still run on other threads, and the [`FlushEntry`] comes after it.
+pub type ReleaseEntry = extern "C" fn();
 
 /// Returns the same module each time, which is there until the process ends. Null if the library has a bug.
 pub type Entry = extern "C" fn() -> *const Module;
