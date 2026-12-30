@@ -67,4 +67,15 @@ neoc_functions! {
     ResolveModule = "resolve_module",
     /// `luau.typeofModule` of `@lute/luau`: finds out the types of what a module returns, without running it.
     TypeOfModule = "type_of_module",
+    /// Writes out what `print` has left in the buffer of C, and what Rust's stdout still has. A package calls it before its library writes to
+    /// stdout, or what was printed earlier can come out later. It waits while the output is full.
+    FlushOutput = "flush_output",
+    /// Ends the program with the status that it takes, a whole number. It never returns. What `print` has written gets out, and so does what
+    /// libraries with a [flush hook](crate::interface::FlushEntry) had queued, unless one of these takes too long. A host can have more of
+    /// its own to do first.
+    Exit = "exit",
+    /// Waits for input, while the other coroutines go on. Returns up to 64 KiB of stdin as bytes: a line from a terminal, and from a pipe or
+    /// a file what is there. `nil` at the end of the input. An error of the system is raised with its message. If the coroutine is closed
+    /// meanwhile, what comes next is lost.
+    ReadInput = "read_input",
 }

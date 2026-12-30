@@ -9,10 +9,10 @@ use std::{
 };
 
 use libloading::Library;
-use luau_vm::{NativeLibrary, NativeModule, count_held_by_library};
+use luau_vm::{NativeLibrary, NativeModule, count_held_by_library, flush_library_at_the_end};
 use neoc_module::{
     files,
-    interface::{ENTRY, Entry, HELD_ENTRY, HeldEntry, v2},
+    interface::{ENTRY, Entry, FLUSH_ENTRY, FlushEntry, HELD_ENTRY, HeldEntry, v2},
 };
 use neoc_packages::luau_data::{self, Table, Value};
 
@@ -221,6 +221,10 @@ pub fn load(file: &Path) -> Result<NativeModule, String> {
             && let Some(held) = entry().as_ref()
         {
             count_held_by_library(held);
+        }
+        // Optional, so that what it has queued gets out before the program ends. The library is never unloaded.
+        if let Ok(flush) = library.get::<FlushEntry>(FLUSH_ENTRY) {
+            flush_library_at_the_end(*flush);
         }
         Ok(module)
     }

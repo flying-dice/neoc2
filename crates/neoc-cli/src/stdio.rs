@@ -4,12 +4,11 @@
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
-    io::{self, Read},
+    io,
     panic::resume_unwind,
-    sync::{Mutex, MutexGuard, PoisonError},
 };
 
-use luau_vm::{Module, Offer, TextError};
+use luau_vm::{Module, Offer, TextError, lock_input, read_input};
 use lute::order::{Kind, let_others_first};
 use lute_library::nothing_in;
 use neoc_disk::MAX_SOURCE_SIZE;
@@ -63,41 +62,25 @@ async fn written(number: u32) -> Result<(), TextError> {
 /// something.
 async fn read() -> Result<Vec<u8>, TextError> {
     // Nothing cancels it once it has begun, and nobody waits here if the runtime ends before.
-    let result = spawn_blocking(|| {
-        let _input = INPUT.lock().unwrap_or_else(PoisonError::into_inner);
-        read_now()
-    });
+    let result = spawn_blocking(read_input);
     let result = result.await;
     let_others_first(Kind::Input).await;
-    as_lute_says(result.unwrap_or_else(|error| resume_unwind(error.into_panic())))
-}
-
-/// Whoever reads from stdin, or asks there.
-static INPUT: Mutex<()> = Mutex::new(());
-
-/// Keeps scripts from reading until this is dropped. Nothing if one does already, because it would get what is typed next.
-pub fn reserve_input() -> Option<MutexGuard<'static, ()>> {
-    INPUT.try_lock().ok()
+    let result = result.unwrap_or_else(|error| resume_unwind(error.into_panic()));
+    let input = result.map_err(lute::Error::Stdin);
+    as_lute_says(input.and_then(|input| input.ok_or(lute::Error::EndOfInput)))
 }
 
 /// All that comes in until the end, for `typeofModule`. As in Lute, the script does nothing else meanwhile, and what is behind a zero byte
 /// is left out up to the end of the line, or of the 4095 bytes that C's `fgets` takes at once.
 pub fn read_source() -> io::Result<Vec<u8>> {
-    let _input = INPUT.lock().unwrap_or_else(PoisonError::into_inner);
+    let stdin = lock_input();
     let mut source = Vec::new();
-    loop {
-        match read_now() {
-            Ok(part) => {
-                if (source.len() + part.len()) as u64 > MAX_SOURCE_SIZE {
-                    return Err(io::ErrorKind::FileTooLarge.into());
-                }
-                source.try_reserve(part.len())?;
-                source.extend(part);
-            }
-            Err(lute::Error::EndOfInput) => break,
-            Err(lute::Error::Stdin(error)) => return Err(error),
-            Err(error) => return Err(io::Error::other(error)),
+    while let Some(part) = stdin.read()? {
+        if (source.len() + part.len()) as u64 > MAX_SOURCE_SIZE {
+            return Err(io::ErrorKind::FileTooLarge.into());
         }
+        source.try_reserve(part.len())?;
+        source.extend(part);
     }
     if source.contains(&0) {
         let lines = source.split_inclusive(|byte| *byte == b'\n');
@@ -107,38 +90,4 @@ pub fn read_source() -> io::Result<Vec<u8>> {
             .collect();
     }
     Ok(source)
-}
-
-fn read_now() -> Result<Vec<u8>, lute::Error> {
-    let mut input = vec![0; 1 << 16];
-    let size = loop {
-        match io::stdin().read(&mut input) {
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            #[cfg(unix)]
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                wait_for_input().map_err(lute::Error::Stdin)?;
-            }
-            result => break result.map_err(lute::Error::Stdin)?,
-        }
-    };
-    if size == 0 {
-        return Err(lute::Error::EndOfInput);
-    }
-    input.truncate(size);
-    Ok(input)
-}
-
-/// Whoever starts `neoc` can have set stdin so that a read does not wait.
-#[cfg(unix)]
-fn wait_for_input() -> io::Result<()> {
-    use rustix::{
-        event::{PollFd, PollFlags, poll},
-        io::Errno,
-    };
-
-    let stdin = io::stdin();
-    match poll(&mut [PollFd::new(&stdin, PollFlags::IN)], None) {
-        Ok(_) | Err(Errno::INTR) => Ok(()),
-        Err(error) => Err(error.into()),
-    }
 }

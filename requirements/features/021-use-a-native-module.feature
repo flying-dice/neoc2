@@ -1574,6 +1574,128 @@ Feature: Use a native module
         nil	nil	nil	nil
         """
 
+  Rule: A package shares the program with the script
+
+    A package can name three more functions of `neoc`: to write out what has been printed, to end the program, and to read what comes in. So what
+    it writes comes in order, it ends the script without losing output, and it reads without taking the answer to a question of `neoc`. While it
+    reads, `neoc` does not ask, and refuses as it does while the script reads. A library with output of its own on the way can say how to write it
+    out, which `neoc` asks of it before the end and before a question, and waits for 2 seconds at most.
+
+    Limit: a library that reads stdin by itself, or a program that a library starts with the same stdin, is not seen.
+
+    Background:
+      Given the folder `ledger` has the example `ledger` as a package, with this in it:
+        """
+        -- init.luau, which builds on what follows
+        function say(line)                  // `neoc.flush_output()`, and then `native.say(line)`
+        function queue(line)                // the same with `native.queue(line)`
+        hold, hang                          // those of `native`, as they are
+        flush_output, exit, read_input      // those of `native.neoc`, as they are
+
+        -- native, the library, with a flush hook
+        mod neoc { flush_output, exit, read_input }    // of neoc
+        fn say(line: &str)                             // writes to stdout at once
+        fn queue(line: &str)                           // a thread of the library writes it
+        fn hold(milliseconds: u32)                     // that thread writes nothing for so long
+        fn hang()                                      // from now on, the flush hook never returns
+        """
+      And the folder `journal` has the example `ledger` as a package, with this in it:
+        """
+        -- another library, with the same functions
+        """
+
+    Scenario: What a script prints and what the package writes come in order
+      Given a file `main.luau` containing:
+        """
+        local ledger = require("./ledger")
+        print("apples")
+        ledger.say("pears")
+        print("plums")
+        """
+      When I run `neoc --allow ledger main.luau`
+      Then stdout is:
+        """
+        apples
+        pears
+        plums
+        """
+
+    Scenario: A package ends the script without losing output
+      Given a file `main.luau` containing:
+        """
+        local ledger, journal = require("./ledger"), require("./journal")
+        journal.hold(60000)
+        print("apples")
+        journal.queue("pears")
+        ledger.exit(7)
+        print("never")
+        """
+      When I run `neoc --allow ledger,journal main.luau`
+      Then it exits with status 7
+      And stdout is:
+        """
+        apples
+        pears
+        """
+
+    Scenario: What a library still has on the way gets out when the script ends
+      Given a file `main.luau` containing:
+        """
+        local ledger = require("./ledger")
+        ledger.hold(60000)
+        ledger.queue("pears")
+        print("apples")
+        """
+      When I run `neoc --allow ledger main.luau`
+      Then stdout is:
+        """
+        apples
+        pears
+        """
+
+    Scenario: A library that does not write out does not hold up the end
+      Given a file `main.luau` containing:
+        """
+        local ledger, journal = require("./ledger"), require("./journal")
+        ledger.hang()
+        journal.hold(60000)
+        journal.queue("pears")
+        ledger.exit(3)
+        """
+      When I run `neoc --allow ledger,journal main.luau`
+      Then it exits with status 3
+      And stdout is "pears"
+
+    Scenario: A package reads what comes in while the script goes on
+      Given a file `main.luau` containing:
+        """
+        local task = require("@lute/task")
+        local ledger = require("./ledger")
+        task.spawn(function()
+          while true do
+            local part = ledger.read_input()
+            if part == nil then
+              break
+            end
+            print((part:gsub("\n$", "")))
+          end
+          print("no more")
+        end)
+        print("meanwhile")
+        """
+      When I run `neoc --allow ledger main.luau` with this input:
+        """
+        apples
+        pears
+        """
+      Then stdout is:
+        """
+        meanwhile
+        apples
+        pears
+        no more
+        """
+
   Rule: A script loads only the native modules that I allow
 
     Scenario Outline: A refusal names the module and where it is from

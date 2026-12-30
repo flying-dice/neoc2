@@ -4,7 +4,13 @@ use std::collections::BTreeSet;
 
 use neoc_module::{NeocFunction, needs};
 
-use crate::{child, luau, state::NativeFunction, tasks};
+use crate::{
+    child, luau,
+    program::{self, end_program},
+    state::{NativeFunction, State, c_function},
+    tasks,
+    typed::call,
+};
 
 /// A function of `neoc` that native modules of a VM can have, for [`Vm::offer_to_native_modules`](crate::Vm::offer_to_native_modules).
 ///
@@ -31,6 +37,33 @@ impl NativeOffer {
     pub const RESOLVE_MODULE: Self = Self::new(NeocFunction::ResolveModule, luau::RESOLVE_MODULE);
     pub const TYPE_OF_MODULE: Self = Self::new(NeocFunction::TypeOfModule, luau::TYPEOF_MODULE);
 
+    pub const FLUSH_OUTPUT: Self = Self::new(NeocFunction::FlushOutput, program::FLUSH_OUTPUT);
+    /// Ends the process with [`end_program`]. A host that has something of its own to do first uses [`Self::exit`].
+    pub const EXIT: Self = Self::exit(|_| {});
+    pub const READ_INPUT: Self = Self::new(NeocFunction::ReadInput, program::READ_INPUT);
+
+    /// As [`Self::EXIT`], for a host that has something of its own to do first: `before` gets the status that the script gives. It
+    /// cannot capture anything, and any VM can call it on its thread. If it returns, [`end_program`] ends the process.
+    ///
+    /// ```
+    /// use luau_vm::NativeOffer;
+    ///
+    /// const EXIT: NativeOffer = NativeOffer::exit(|status| eprintln!("ends with {status}"));
+    /// ```
+    pub const fn exit<F>(before: F) -> Self
+    where
+        F: Fn(i32) + Copy + Send + Sync + 'static,
+    {
+        let native = c_function(move |state: State<'_>| {
+            let exit = move |status: i32| -> () {
+                before(status);
+                end_program(status)
+            };
+            call(&exit, state)
+        });
+        Self::new(NeocFunction::Exit, native)
+    }
+
     /// Those that only schedule.
     pub const TASKS: &'static [Self] = &[Self::SPAWN, Self::DEFER, Self::DELAY, Self::WAIT];
 
@@ -45,6 +78,9 @@ impl NativeOffer {
         Self::LOAD,
         Self::RESOLVE_MODULE,
         Self::TYPE_OF_MODULE,
+        Self::FLUSH_OUTPUT,
+        Self::EXIT,
+        Self::READ_INPUT,
     ];
 
     /// The [names](neoc_module::needs) of what a VM with these offers has for native modules.

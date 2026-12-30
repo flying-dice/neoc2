@@ -891,7 +891,7 @@ where
 }
 
 /// Like [`c_function`], for one that only starts what the script then waits for.
-pub(crate) fn async_c_function<F>(function: F) -> NativeFunction
+pub(crate) const fn async_c_function<F>(function: F) -> NativeFunction
 where
     F: Fn(&State<'_>) -> Call + 'static,
 {

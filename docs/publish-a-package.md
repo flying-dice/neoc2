@@ -349,9 +349,49 @@ The Luau files of the package then have `native.spawn` and `native.wait`. The li
 - A `neoc` that does not know a function refuses the whole module: "'spawn' needs a newer version of neoc".
 - `neoc` has all of them. Another program that runs scripts with `luau-vm` chooses what it offers, and refuses the whole module if one is missing: "'type_of_module' is not offered by this program".
 
-### Act on the program
+### Share the program with the host
 
-A library runs inside the program of the script, so it can do some things that the program does not offer. [This example](../crates/neoc-module/examples/bell.rs) and [its Luau file](../crates/neoc-module/examples/bell.luau) do them:
+A library runs inside of the program that runs the script. Three functions of `neoc` help a package not to get in its way:
+
+```rust
+use neoc_module::{Module, NeocFunction};
+
+let neoc = Module::new()
+    .from_neoc(NeocFunction::FlushOutput)
+    .from_neoc(NeocFunction::Exit)
+    .from_neoc(NeocFunction::ReadInput);
+```
+
+- **Call `flush_output()` before your library writes to stdout.** What `print` wrote waits in a buffer, so your text can come out first. This does not flush your library's own buffer: Rust in your library has one of its own, so call `flush()` there.
+- **End the program with `exit(status)`,** and not from the library. `_exit` loses what the script printed. `std::process::exit` and C's `exit` write that out, but lose what other libraries still have on the way, and clean up what other VMs may still use on their threads.
+- **Read stdin with `read_input()`.** It gives up to 64 KiB, which need not be a whole line, and `nil` at the end. The other coroutines go on, and `neoc` does not ask its permission question while it reads, so the answer and your input cannot get mixed up.
+
+A library with output of its own on the way, such as in a queue for a thread that writes it, would lose it when the program ends. Add a flush hook:
+
+```rust
+use std::time::Duration;
+
+use neoc_module::Module;
+
+/// Writes out what was queued before this call. False if not all of it is written within `limit`.
+fn flush(limit: Duration) -> bool {
+    true
+}
+
+neoc_module::export!(Module::new, flush: flush);
+```
+
+- `neoc` calls it before the program ends, also after an error of the script, and before it asks something at the terminal. It waits for 2 seconds at most, and asks nothing if you are not done.
+- It runs on any thread, several times, and also while other calls into your library run. Return within the limit.
+- [This example](../crates/neoc-module/examples/ledger.rs) has a queue, and [its Luau file](../crates/neoc-module/examples/ledger.luau) calls `flush_output` before it writes.
+- An older `neoc` loads a library with a hook and does not call it.
+- What ends the program from outside, such as a signal or a reader of stdout that is gone, calls no hook.
+
+`neoc` only knows of who reads through it. **A library that reads stdin by itself, or a program that your library starts with the same stdin, can still get the answer to a question of `neoc`,** or take what another part of the script waits for.
+
+#### Without these functions
+
+A program that offers none of them, or an older `neoc`, refuses a package that names one. For these, a library can do some of it by itself. [This example](../crates/neoc-module/examples/bell.rs) and [its Luau file](../crates/neoc-module/examples/bell.luau) do it:
 
 - **Write behind what `print` has printed.** `print` queues its text in the C library. Call `fflush` with a null pointer first, then write to Rust's stdout and flush it.
 - **End the program.** Call `fflush` in the same way, then `_exit` with the status. No VM is closed, and nothing that waits goes on.
@@ -360,7 +400,7 @@ A library runs inside the program of the script, so it can do some things that t
 This has limits:
 
 - It works only if the library and the program share the C library.
-- A library cannot see what another installed library still has queued. That text is lost or comes late.
+- A library cannot see what another installed library still has queued. That text is lost or comes late. With `exit`, the program has each library with a flush hook write it out.
 
 ### Say what the types are
 

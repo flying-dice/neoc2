@@ -7,7 +7,7 @@ use std::{
     path::Path,
 };
 
-use luau_vm::flush_output;
+use luau_vm::{FLUSH_LIMIT, flush_native_libraries, flush_output, reserve_input};
 
 use crate::{
     errors, stdio,
@@ -79,7 +79,7 @@ impl Question<'_> {
     /// Asks at the terminal of stdin and stderr. It is a no if that fails.
     pub fn ask(&self) -> Answer {
         // A script that reads already would get the answer.
-        let Some(_input) = stdio::reserve_input() else {
+        let Some(_input) = reserve_input() else {
             warn("neoc cannot ask while the script reads what is typed");
             return Answer::No;
         };
@@ -94,6 +94,12 @@ impl Question<'_> {
             return Answer::No;
         }
         flush_output();
+        if !flush_native_libraries(FLUSH_LIMIT) {
+            warn(
+                "neoc cannot ask, because a native module has not written out all that it has queued",
+            );
+            return Answer::No;
+        }
         if !errors::finish_or_give_up() {
             return Answer::No;
         }

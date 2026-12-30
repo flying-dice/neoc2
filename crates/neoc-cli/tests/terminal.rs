@@ -7,12 +7,14 @@ use std::{
     fs::{self, File},
     io::{Read, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::OnceLock,
 };
 
 use pseudo_terminal::{SCREEN, open_terminal};
 use rustix::fs::OFlags;
+use serde_json::Value;
 use tempfile::TempDir;
 
 /// Runs `neoc main.luau` in the project `shop`.
@@ -622,6 +624,121 @@ fn native_module(folder: &Path) {
     fs::create_dir_all(folder).unwrap();
     fs::write(folder.join("native.luau"), "return nil").unwrap();
     fs::write(folder.join(neoc_module::files::library()), "").unwrap();
+}
+
+/// Builds the example `ledger` of `neoc-module` and returns where Cargo says that it is, which depends on its settings.
+fn ledger() -> &'static Path {
+    static LIBRARY: OnceLock<PathBuf> = OnceLock::new();
+    LIBRARY.get_or_init(|| {
+        let output = Command::new(env!("CARGO"))
+            .args(["build", "--package", "neoc-module", "--example", "ledger"])
+            .arg("--message-format=json-render-diagnostics")
+            .args(["--target-dir", concat!(env!("CARGO_TARGET_TMPDIR"), "/..")])
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .stderr(Stdio::inherit())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "the library did not build");
+        let messages = serde_json::Deserializer::from_slice(&output.stdout).into_iter::<Value>();
+        let mut files = messages
+            .map(Result::unwrap)
+            .filter(|message| message["target"]["name"] == "ledger")
+            .filter_map(|message| message["filenames"][0].as_str().map(PathBuf::from));
+        files.next().expect("Cargo names the library")
+    })
+}
+
+/// A project that has the example `ledger` as a package, which `neoc --allow ledger` loads without a question.
+fn shop_with_ledger(script: &str) -> (TempDir, Command) {
+    let dir = shop(script);
+    let package = dir.path().join("shop/ledger");
+    fs::create_dir(&package).unwrap();
+    let init = include_str!("../../neoc-module/examples/ledger.luau");
+    fs::write(package.join("init.luau"), init).unwrap();
+    let types = include_str!("../../neoc-module/examples/ledger-native.luau");
+    fs::write(package.join("native.luau"), types).unwrap();
+    fs::copy(ledger(), package.join(neoc_module::files::library())).unwrap();
+    let command = neoc(dir.path(), &["--allow", "ledger", "main.luau"]);
+    (dir, command)
+}
+
+#[test]
+fn nobody_is_asked_while_a_package_reads() {
+    let (dir, command) = shop_with_ledger(
+        "local task = require('@lute/task')
+        local ledger = require('./ledger')
+        -- It counts at once, before a thread reads.
+        task.spawn(function() print(`got {ledger.read_input()}`) end)
+        require('@lute/process')",
+    );
+    let mut has_typed = false;
+    let shown = talk(command, dir.path(), SCREEN, |shown, controller| {
+        let is_denied = String::from_utf8_lossy(shown).contains("permission denied");
+        if is_denied && !has_typed {
+            controller.write_all(b"pears\n").unwrap();
+            has_typed = true;
+        }
+    });
+    assert!(!shown.contains("A script wants"), "{shown}");
+    assert!(
+        shown.contains("neoc cannot ask while the script reads what is typed"),
+        "{shown}"
+    );
+    assert!(shown.contains("got pears"), "{shown}");
+}
+
+#[test]
+fn a_question_is_asked_once_a_package_has_read() {
+    let (dir, command) = shop_with_ledger(
+        "local ledger = require('./ledger')
+        print('type')
+        ledger.flush_output()
+        print(`got {ledger.read_input()}`)
+        require('@lute/process')
+        print('loaded')",
+    );
+    let mut typed = 0;
+    let shown = talk(command, dir.path(), SCREEN, |shown, controller| {
+        let (sign, answer): (&[u8], &[u8]) = match typed {
+            0 => (b"type\r\n", b"pears\n"),
+            1 => (b"> ", b"o\n"),
+            _ => return,
+        };
+        if shown.ends_with(sign) {
+            controller.write_all(answer).unwrap();
+            typed += 1;
+        }
+    });
+    assert!(shown.contains("got pears"), "{shown}");
+    assert!(shown.ends_with("loaded\r\n"), "{shown}");
+}
+
+#[test]
+fn what_a_library_has_on_the_way_comes_before_a_question() {
+    let (dir, command) = shop_with_ledger(
+        "local ledger = require('./ledger')
+        ledger.hold(60000)
+        ledger.queue('queued by the library')
+        require('@lute/process')",
+    );
+    let shown = answer_on(SCREEN, command, dir.path(), &["n\n"]);
+    let queued = shown.find("queued by the library").expect(&shown);
+    let question = shown.find("A script wants").expect(&shown);
+    assert!(queued < question, "{shown}");
+}
+
+/// What it may still write could change what the question seems to say.
+#[test]
+fn nobody_is_asked_while_a_library_does_not_write_out() {
+    let (dir, command) = shop_with_ledger(
+        "require('./ledger').hang()
+        require('@lute/process')",
+    );
+    let shown = answer_on(SCREEN, command, dir.path(), &[]);
+    assert!(!shown.contains("A script wants"), "{shown}");
+    let why = "neoc cannot ask, because a native module has not written out";
+    assert!(shown.contains(why), "{shown}");
+    assert!(shown.contains("permission denied"), "{shown}");
 }
 
 #[test]

@@ -1,0 +1,298 @@
+//! What a host does with its process for the scripts and native libraries that run in it: its input, what is on the way out, and
+//! its end.
+
+use std::{
+    ffi::c_int,
+    io::{self, Read, Write},
+    ptr,
+    sync::{
+        Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use luau_sys::lua_isyieldable;
+use neoc_module::interface::FlushEntry;
+use tokio::sync::oneshot;
+
+use crate::{
+    TextError, flush_output,
+    state::{NativeFunction, State, async_c_function, c_function},
+    typed::{self, AsyncFunction},
+};
+
+/// How long [`end_program`] gives native libraries to write out what they have queued. For a host that does the same at another time.
+pub const FLUSH_LIMIT: Duration = Duration::from_secs(2);
+
+/// Whoever reads from stdin, or asks there.
+static INPUT: Mutex<()> = Mutex::new(());
+
+/// How many reads of native modules have been asked for and are not done. Such a read has [`INPUT`] only once a thread runs it.
+static ASKED_FOR: AtomicUsize = AtomicUsize::new(0);
+
+/// Counts in [`ASKED_FOR`] until it is dropped.
+struct AskedFor;
+
+impl AskedFor {
+    fn new() -> Self {
+        ASKED_FOR.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for AskedFor {
+    fn drop(&mut self) {
+        ASKED_FOR.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Stdin, which nobody else who asks here reads until this is dropped.
+pub struct Input {
+    _lock: MutexGuard<'static, ()>,
+}
+
+impl Input {
+    /// What one read of stdin gives, up to 64 KiB: a line from a terminal, and from a pipe or a file what is there. It waits until
+    /// there is something. `None` at the end of the input.
+    pub fn read(&self) -> io::Result<Option<Vec<u8>>> {
+        let mut input = vec![0; 1 << 16];
+        let size = loop {
+            match io::stdin().read(&mut input) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                #[cfg(unix)]
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => wait_for_input()?,
+                result => break result?,
+            }
+        };
+        input.truncate(size);
+        Ok((size > 0).then_some(input))
+    }
+}
+
+/// Keeps others from reading until this is dropped. Nothing if one does already, or if a native module has asked for a read that has not
+/// begun yet, because that one would get what is typed next.
+///
+/// Limit: this knows only of those who ask here. A library that reads stdin by itself, or a program that was started with the same
+/// stdin, is not seen.
+pub fn reserve_input() -> Option<Input> {
+    let lock = INPUT.try_lock().ok()?;
+    (ASKED_FOR.load(Ordering::SeqCst) == 0).then_some(Input { _lock: lock })
+}
+
+/// As [`reserve_input`], but waits until nobody else reads.
+pub fn lock_input() -> Input {
+    let lock = INPUT.lock().unwrap_or_else(PoisonError::into_inner);
+    Input { _lock: lock }
+}
+
+/// [`Input::read`], once nobody else reads.
+pub fn read_input() -> io::Result<Option<Vec<u8>>> {
+    lock_input().read()
+}
+
+/// Whoever starts a program can have set stdin so that a read does not wait.
+#[cfg(unix)]
+fn wait_for_input() -> io::Result<()> {
+    use rustix::{
+        event::{PollFd, PollFlags, poll},
+        io::Errno,
+    };
+
+    let stdin = io::stdin();
+    match poll(&mut [PollFd::new(&stdin, PollFlags::IN)], None) {
+        Ok(_) | Err(Errno::INTR) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// As for `@neoc/stdio`, what comes next is lost if nobody waits for this any more.
+///
+/// It is no `async fn`, whose first line would only run once the script waits. The script could have the host ask something before that.
+fn read_for_script() -> impl Future<Output = Result<Option<Vec<u8>>, TextError>> {
+    let asked_for = AskedFor::new();
+    async move {
+        let (sender, answer) = oneshot::channel();
+        // Not `spawn_blocking`, which panics if the system gives no thread.
+        let thread = thread::Builder::new().spawn(move || {
+            let result = read_input();
+            drop(asked_for);
+            // Nobody listens if the script has ended.
+            let _ = sender.send(result);
+        });
+        let result = match thread {
+            Ok(_) => answer
+                .await
+                .unwrap_or_else(|gone| Err(io::Error::other(gone))),
+            Err(error) => Err(error),
+        };
+        result.map_err(|error| TextError(error.to_string()))
+    }
+}
+
+/// What native modules get as `read_input`.
+pub(crate) const READ_INPUT: NativeFunction = async_c_function(|state: &State<'_>| {
+    // Luau raises this too, but only once the read has begun, and what comes in next would be lost.
+    // SAFETY: the call is running.
+    if unsafe { lua_isyieldable(state.as_raw()) } == 0 {
+        state.raise("attempt to yield across metamethod/C-call boundary");
+    }
+    // SAFETY: the C function gives this to `wait_for_call`.
+    unsafe { read_for_script.prepare(state) }
+});
+
+/// What native modules get as `flush_output`.
+pub(crate) const FLUSH_OUTPUT: NativeFunction =
+    c_function(|state: State<'_>| typed::call(&flush_all_output, state));
+
+/// What `print` has left in C's buffer, and what Rust's stdout still has.
+fn flush_all_output() {
+    flush_output();
+    // Nothing can be done if nobody can read it.
+    let _ = io::stdout().flush();
+}
+
+/// The hooks of the libraries, each once.
+static FLUSHES: Mutex<Vec<FlushEntry>> = Mutex::new(Vec::new());
+
+/// Has [`flush_native_libraries`] call the hook of a library, as [`neoc_module::interface::FlushEntry`] says. For all VMs of the
+/// process. One that is here already counts once, so this can be called each time that a library is loaded.
+///
+/// The library must never be unloaded.
+pub fn flush_library_at_the_end(hook: FlushEntry) {
+    add(&mut flushes(), hook);
+}
+
+fn flushes() -> MutexGuard<'static, Vec<FlushEntry>> {
+    // Nothing panics while it is locked.
+    FLUSHES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn add(hooks: &mut Vec<FlushEntry>, hook: FlushEntry) {
+    if !hooks.iter().any(|known| ptr::fn_addr_eq(*known, hook)) {
+        hooks.push(hook);
+    }
+}
+
+/// Has each library with a hook write out what it has queued, all at the same time. Returns whether all of them said within
+/// `limit` that they are done. A library that takes longer goes on by itself, and nobody waits for it here.
+///
+/// Without any hook, this returns at once and starts no thread.
+pub fn flush_native_libraries(limit: Duration) -> bool {
+    // A copy, so that no hook runs while the list is locked.
+    let hooks = flushes().clone();
+    run_hooks(&hooks, limit)
+}
+
+fn run_hooks(hooks: &[FlushEntry], limit: Duration) -> bool {
+    if hooks.is_empty() {
+        return true;
+    }
+    let start = Instant::now();
+    let milliseconds = u32::try_from(limit.as_millis()).unwrap_or(u32::MAX);
+    let (sender, answers) = mpsc::channel();
+    let mut started = 0;
+    for &hook in hooks {
+        let sender = sender.clone();
+        // A thread for each, so that one that hangs holds up neither the others nor the caller.
+        let thread = thread::Builder::new().spawn(move || {
+            // Nobody listens if it is late.
+            let _ = sender.send(hook(milliseconds) == 1);
+        });
+        started += usize::from(thread.is_ok());
+    }
+    // Without a thread, a library counts as not done.
+    let mut are_done = started == hooks.len();
+    for _ in 0..started {
+        match answers.recv_timeout(limit.saturating_sub(start.elapsed())) {
+            Ok(is_done) => are_done &= is_done,
+            Err(_) => return false,
+        }
+    }
+    are_done
+}
+
+/// Ends the process with this status. First, what `print` and Rust's stdout have gets out, and then what native libraries have
+/// queued, for which they get [`FLUSH_LIMIT`].
+///
+/// Nothing else of the program runs any more: no destructor, and nothing that C or C++ has left for the end.
+pub fn end_program(status: i32) -> ! {
+    unsafe extern "C" {
+        /// Of the C library on each system. Unlike `exit`, it does not first run what C++ has left for the end: that would take away what other
+        /// VMs still use on their threads.
+        safe fn _exit(status: c_int) -> !;
+    }
+
+    flush_all_output();
+    flush_native_libraries(FLUSH_LIMIT);
+    _exit(status)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    extern "C" fn done(_: u32) -> u32 {
+        1
+    }
+
+    extern "C" fn not_done(_: u32) -> u32 {
+        0
+    }
+
+    extern "C" fn hangs(_: u32) -> u32 {
+        loop {
+            thread::park();
+        }
+    }
+
+    const LIMIT: Duration = Duration::from_millis(200);
+
+    #[test]
+    fn without_a_hook_all_is_done() {
+        assert!(run_hooks(&[], Duration::ZERO));
+    }
+
+    #[test]
+    fn all_must_be_done() {
+        let long = Duration::from_secs(60);
+        assert!(run_hooks(&[done, done], long));
+        assert!(!run_hooks(&[done, not_done], long));
+    }
+
+    #[test]
+    fn a_hook_that_hangs_holds_nothing_up() {
+        let start = Instant::now();
+        assert!(!run_hooks(&[hangs, done, hangs], LIMIT));
+        // One deadline for all, not one after the other.
+        let took = start.elapsed();
+        assert!(took >= LIMIT && took < LIMIT * 20, "{took:?}");
+    }
+
+    #[test]
+    fn a_hook_counts_once() {
+        let mut hooks = Vec::new();
+        for hook in [done, not_done, done, not_done] {
+            add(&mut hooks, hook);
+        }
+        assert_eq!(hooks.len(), 2);
+    }
+
+    #[test]
+    fn only_one_at_a_time_has_the_input() {
+        let input = reserve_input().expect("no other test reads");
+        assert!(reserve_input().is_none());
+        let waits = thread::spawn(|| drop(lock_input()));
+        thread::sleep(Duration::from_millis(20));
+        assert!(!waits.is_finished());
+        drop(input);
+        waits.join().unwrap();
+        // One that a script has asked for counts before anything runs it, and no more once it is dropped.
+        let read = read_for_script();
+        assert!(reserve_input().is_none());
+        drop(read);
+        assert!(reserve_input().is_some());
+    }
+}

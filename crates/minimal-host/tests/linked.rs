@@ -170,6 +170,14 @@ fn run_with(program: &str, script: &str, manifest: Option<&str>) -> Output {
         .unwrap()
 }
 
+/// The flush hook is a symbol of its own, which only a library that has one exports.
+#[test]
+fn a_library_without_a_flush_hook_exports_no_symbol_for_it() {
+    let file = fs::read(nursery()).unwrap();
+    assert!(has(&file, "neoc_module_v1"));
+    assert!(!has(&file, "neoc_module_flush_v1"));
+}
+
 fn nursery() -> &'static Path {
     static LIBRARY: OnceLock<PathBuf> = OnceLock::new();
     LIBRARY.get_or_init(|| built("neoc-module", "--example", "nursery"))

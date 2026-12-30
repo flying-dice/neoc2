@@ -25,7 +25,9 @@ use std::{
     thread,
 };
 
-use luau_vm::{CountingAllocator, Files, NativeOffer, Vm, flush_output};
+use luau_vm::{
+    CountingAllocator, FLUSH_LIMIT, Files, NativeOffer, Vm, flush_native_libraries, flush_output,
+};
 use neoc_disk::StartDirectory;
 use neoc_packages::installer;
 
@@ -39,6 +41,23 @@ use crate::{
 /// So that Luau collects large values of Rust in time.
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
+
+/// What native modules get of neoc, for this program and for the packages that it installs.
+const OFFERS: &[NativeOffer] = &[
+    NativeOffer::SPAWN,
+    NativeOffer::DEFER,
+    NativeOffer::DELAY,
+    NativeOffer::WAIT,
+    NativeOffer::CREATE_VM,
+    NativeOffer::COMPILE,
+    NativeOffer::LOAD,
+    NativeOffer::RESOLVE_MODULE,
+    NativeOffer::TYPE_OF_MODULE,
+    NativeOffer::FLUSH_OUTPUT,
+    // neoc has files to close and errors to tell first.
+    NativeOffer::exit(program::exit),
+    NativeOffer::READ_INPUT,
+];
 
 const USAGE: &str = "\
 usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT...]
@@ -77,6 +96,8 @@ fn main() -> ExitCode {
     });
     // C would do that as the process ends, but on Windows not always, once the script has started a program.
     flush_output();
+    // What a library still has on the way would be lost with the process. Its status stays, also if this takes too long.
+    flush_native_libraries(FLUSH_LIMIT);
     status
 }
 
@@ -84,7 +105,7 @@ fn run_command_line() -> Outcome<ExitCode> {
     // A script with this name runs as `./install`.
     let mut arguments = env::args_os().skip(1);
     if arguments.next().is_some_and(|first| first == INSTALL) {
-        let capabilities = NativeOffer::names(NativeOffer::ALL).join(",");
+        let capabilities = NativeOffer::names(OFFERS).join(",");
         match installer::run(arguments, installer::NEOC_ALIASES, &capabilities)? {}
     }
     let with_usage = |problem: &str| format!("{problem}\n{USAGE}");
@@ -250,7 +271,7 @@ fn new_vm(files: FilesAndLibrary, permissions: Grants, other_vms: OtherVms) -> R
     vm.show_stack();
     vm.report_failed_tasks(errors::tell);
     vm.add_require(files, other_vms.packages.modules(), permissions)?;
-    vm.offer_to_native_modules(NativeOffer::ALL);
+    vm.offer_to_native_modules(OFFERS);
     vm.add_child_vms(move || {
         let files = FilesAndLibrary::without_sources(
             other_vms.start_directory.clone(),
@@ -261,4 +282,18 @@ fn new_vm(files: FilesAndLibrary, permissions: Grants, other_vms: OtherVms) -> R
         new_vm(files, permissions, other_vms.clone())
     });
     Ok(vm)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The list is written out only because `exit` is another one here.
+    #[test]
+    fn neoc_offers_native_modules_every_function() {
+        assert_eq!(
+            NativeOffer::names(OFFERS),
+            NativeOffer::names(NativeOffer::ALL)
+        );
+    }
 }
