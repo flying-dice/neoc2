@@ -13,11 +13,12 @@ use crate::{
 
 /// What the summary of the gaps says for each. `Other` is the last one of the enum, so its place gives the length.
 const NEEDS: [(Needs, &str); Needs::Other as usize + 1] = [
-    (Needs::Objects, "what it cannot do with objects"),
-    (Needs::SeveralResults, "several results"),
-    (Needs::Async, "`async`"),
-    (Needs::AnyValue, "a value of any type"),
-    (Needs::Other, "something else"),
+    (Needs::Objects, "for what it cannot do with objects"),
+    (Needs::SeveralResults, "for several results"),
+    (Needs::Async, "for `async`"),
+    (Needs::AnyValue, "for a value of any type"),
+    (Needs::Other, "for something else"),
+    (Needs::LeftOut, "left out by the package"),
 ];
 
 impl fmt::Display for Plan {
@@ -93,7 +94,10 @@ impl Plan {
             let of_these = missing.keys().filter(|(_, one)| one.needs == needs);
             let of_these: BTreeSet<_> =
                 of_these.map(|(path, one)| (path, &one.signature)).collect();
-            let _ = writeln!(text, "| not in it, for {words} | {} |", of_these.len());
+            // Or else the report of each package that leaves nothing out would have the row.
+            if needs != Needs::LeftOut || !of_these.is_empty() {
+                let _ = writeln!(text, "| not in it, {words} | {} |", of_these.len());
+            }
         }
         if !missing.is_empty() {
             text.push('\n');

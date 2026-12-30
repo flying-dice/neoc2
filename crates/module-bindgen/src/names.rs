@@ -30,6 +30,8 @@ pub struct Named {
     pub target: Target,
     /// As Rust source has to write it.
     pub path: String,
+    /// All of its paths, without the `r#` of keywords, also those that it could not get.
+    pub paths: Vec<String>,
     pub through: Through,
     /// Whether it is a table in Luau, with the names of what is inside.
     pub is_table: bool,
@@ -466,6 +468,7 @@ impl<'tcx> Names<'tcx> {
         Named {
             target,
             path: path.unwrap_or_default(),
+            paths: paths.iter().map(|path| path.text.clone()).collect(),
             through,
             is_table,
             problem,

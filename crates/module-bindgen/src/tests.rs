@@ -1,8 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::plan::{
-    Answer, Binding, CodeSource, Definition, HeldType, Item, LUAU_KEYWORDS, Loop, LuauType, Offer,
-    Parameter, Plan, System, Systems, Type,
+use serde_json::json;
+
+use crate::{
+    LeftOut, NativePlan, SystemPlan,
+    plan::{
+        Answer, Binding, CodeSource, Definition, HeldType, Item, LUAU_KEYWORDS, Loop, LuauType,
+        Offer, Origin, Parameter, Plan, System, Systems, Type,
+    },
 };
 
 /// Of the crate `shop` on a system, with these modules and functions.
@@ -34,6 +39,7 @@ fn plan(os: &str, modules: &[&str], functions: &[&str]) -> Plan {
         systems: systems.clone(),
         answer: Answer::Offered(offer),
         missing: Vec::new(),
+        origin: Origin::default(),
     });
     Plan {
         crate_name: "shop".to_owned(),
@@ -201,6 +207,7 @@ fn luau_takes_some_names_after_a_dot() {
             systems: Systems::new(),
             answer: Answer::Offered(Offer::Table(None)),
             missing: Vec::new(),
+            origin: Origin::default(),
         };
         item.is_luau_name()
     };
@@ -712,6 +719,7 @@ fn what_a_loop_gives_can_have_another_name_on_another_system() {
                 name.to_owned(),
             ))))),
             missing: Vec::new(),
+            origin: Origin::default(),
         });
         plan
     };
@@ -747,6 +755,7 @@ fn a_type_can_have_its_loop_on_one_system_only() {
         systems: on_linux.systems.clone(),
         answer: Answer::Offered(Offer::Table(Some(loop_over(LuauType::Number)))),
         missing: Vec::new(),
+        origin: Origin::default(),
     });
     let on_windows = plan_with_types("windows", &[open]);
     let bindings = Plan::merge([on_linux, on_windows]).unwrap().bindings();
@@ -829,4 +838,133 @@ fn a_module_keeps_its_modules_where_its_path_is_a_type_with_parameters_elsewhere
     let (of_type, of_crate) = types.split_once("\nreturn ").unwrap();
     assert!(!of_type.contains("list"), "{types}");
     assert!(of_crate.contains("            list: () -> (),"), "{types}");
+}
+
+#[test]
+fn a_package_leaves_nothing_out_without_its_metadata() {
+    assert_eq!(LeftOut::from_metadata(&json!(null)), Ok(LeftOut::default()));
+    assert_eq!(LeftOut::from_metadata(&json!({})), Ok(LeftOut::default()));
+}
+
+#[test]
+fn what_cannot_be_read_as_left_out_is_named() {
+    for (metadata, named) in [
+        (json!("shop::exit"), "`package.metadata.module-bindgen`"),
+        (json!({"function-left-out": {}}), "`function-left-out`"),
+        (
+            json!({"loops-left-out": ["shop::Basket"]}),
+            "loops-left-out` is not a table",
+        ),
+        (
+            json!({"functions-left-out": {"shop::exit": true}}),
+            "\"shop::exit\"",
+        ),
+        (
+            json!({"functions-left-out": {"shop::exit": " "}}),
+            "\"shop::exit\"",
+        ),
+        (
+            json!({"loops-left-out": {"shop::Basket": "one\ntwo"}}),
+            "\"shop::Basket\"",
+        ),
+        (
+            json!({"functions-left-out": {"shop::exit": {"only-on": ["linux"]}}}),
+            "\"shop::exit\"` needs a reason",
+        ),
+        (
+            json!({"functions-left-out": {"shop::exit": {"reason": "no", "only": []}}}),
+            "\"shop::exit\"` cannot have `only`",
+        ),
+        (
+            json!({"functions-left-out": {"shop::exit": {"reason": "no", "only-on": []}}}),
+            "\"shop::exit\"` needs `only-on`",
+        ),
+        (
+            json!({"functions-left-out": {"shop::exit": {"reason": "no", "only-on": "linux"}}}),
+            "\"shop::exit\"` needs `only-on`",
+        ),
+        (
+            json!({"loops-left-out": {"shop::Basket": {"reason": "no", "only-on": [1]}}}),
+            "\"shop::Basket\"` needs `only-on`",
+        ),
+    ] {
+        let error = LeftOut::from_metadata(&metadata).unwrap_err();
+        assert!(error.contains(named), "{error}");
+    }
+}
+
+/// Of the crate `shop` on a system, with these functions.
+fn system_plan(os: &str, functions: &[&str]) -> SystemPlan {
+    let mut plan = plan(os, &[], functions);
+    for item in &mut plan.items {
+        item.origin.paths = vec![item.path.clone()];
+        item.origin.function = Some(item.path.clone());
+        let Answer::Offered(Offer::Function(bindings)) = &mut item.answer else {
+            unreachable!()
+        };
+        bindings[0].native = Some(Ok(bindings[0].source.clone()));
+    }
+    SystemPlan(plan)
+}
+
+fn leaving_out(functions: serde_json::Value) -> LeftOut {
+    LeftOut::from_metadata(&json!({"functions-left-out": functions})).unwrap()
+}
+
+/// On a system of each of these, all of which have `shop::exit`.
+fn merged_without_exit(only_on: &str) -> Result<NativePlan, String> {
+    let plans = ["linux", "windows"].map(|os| system_plan(os, &["shop::exit"]));
+    let exit = json!({"reason": "no", "only-on": [only_on, "windows"]});
+    NativePlan::merge(plans, &leaving_out(json!({"shop::exit": exit})))
+}
+
+#[test]
+fn only_on_names_an_os_a_processor_or_both() {
+    let arch = plan("linux", &[], &[]).systems.pop_first().unwrap().arch;
+    for name in ["linux", &arch, &format!("linux with {arch}")] {
+        let module = merged_without_exit(name).unwrap();
+        assert_eq!(module.offered_functions(), 0, "{name}");
+    }
+    for name in ["lunix", "linux with sparc", "windows with linux"] {
+        let error = merged_without_exit(name).err().unwrap();
+        assert!(error.starts_with("`shop::exit` is on linux too"), "{error}");
+    }
+}
+
+#[test]
+fn an_entry_for_other_systems_than_those_of_the_module_is_fine_if_nothing_is_there() {
+    let entry = json!({"shop::drive": {"reason": "no", "only-on": ["windows"]}});
+    let merged = |function: &str| {
+        let plans = [system_plan("linux", &[function])];
+        NativePlan::merge(plans, &leaving_out(entry.clone()))
+    };
+    assert_eq!(merged("shop::exit").unwrap().offered_functions(), 1);
+    let error = merged("shop::drive").err().unwrap();
+    assert!(
+        error.contains("which its `only-on` does not name"),
+        "{error}"
+    );
+}
+
+#[test]
+fn every_doubt_about_every_entry_is_named_at_once() {
+    let plans = [
+        system_plan("linux", &["shop::end"]),
+        system_plan("windows", &["shop::abort"]),
+    ];
+    let left_out = leaving_out(json!({
+        "shop::abort": {"reason": "no", "only-on": ["linux"]},
+        "shop::end": "no",
+        "shop::quit": {"reason": "no", "only-on": ["linux"]},
+    }));
+    let error = NativePlan::merge(plans, &left_out).err().unwrap();
+    assert_eq!(
+        error.lines().collect::<Vec<_>>(),
+        [
+            "there is no function `shop::abort` to leave out on linux: say with `only-on` which systems have it, and add an entry for its path there if it has another",
+            "`shop::abort` is on windows too, which its `only-on` does not name",
+            "there is no function `shop::end` to leave out on windows: say with `only-on` which systems have it, and add an entry for its path there if it has another",
+            "there is no function `shop::quit` to leave out: `module-bindgen CRATE` prints the paths",
+        ]
+    );
 }
