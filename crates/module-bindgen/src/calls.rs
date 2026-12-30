@@ -559,8 +559,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 let reason = "a native module cannot run an `async` function";
                 return Err(NotNative::new(reason));
             }
-            let exact =
-                self.native_arguments(traits, signature, written, arguments, &parameters)?;
+            let exact = self.native_arguments(traits, signature, written, &parameters)?;
             self.native_result(traits, value, written_value, &result_in_source)?;
             if room.is_some() {
                 let reason = "a native module cannot ask for the memory that the call needs";
@@ -600,21 +599,19 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         traits: &NativeTraits,
         signature: FnSig<'tcx>,
         written: FnSig<'tcx>,
-        arguments: GenericArgsRef<'tcx>,
         parameters: &[(Parameter, Passed)],
     ) -> Result<Vec<bool>, NotNative> {
         let inputs = signature.inputs().iter().zip(written.inputs());
-        let own = self.calls.written(self.id).inputs();
         let objects = self.objects_among(signature.inputs(), parameters);
         let mut exact = Vec::new();
-        for (((&input, &written), &own), (_, passed)) in inputs.zip(own).zip(parameters) {
+        for (place, ((&input, &written), (_, passed))) in inputs.zip(parameters).enumerate() {
             let refused = |why: &str| {
                 let of = self.short(input, written);
                 format!("a native module cannot take `{of}`{why}")
             };
             match passed {
                 Passed::AsItIs(_) if self.implements(traits.argument, input) => {
-                    let is_exact = self.must_be_exact(input, own, arguments, &objects);
+                    let is_exact = self.must_be_exact(place, input, &objects);
                     exact.push(is_exact);
                     continue;
                 }
@@ -659,32 +656,25 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         types.collect()
     }
 
-    /// Whether `neoc` must not convert between a number and a text for this argument: its type comes from a type parameter for
-    /// which a number or a text was chosen, and the function takes the other sort there too, with the same `objects`. An `Option` or a list goes
-    /// through plain data anyway, which converts nothing, and `neoc` converts no text to a 64-bit integer.
-    fn must_be_exact(
-        &self,
-        input: Ty<'tcx>,
-        own: Ty<'tcx>,
-        arguments: GenericArgsRef<'tcx>,
-        objects: &[(usize, Ty<'tcx>)],
-    ) -> bool {
+    /// Whether `neoc` must not convert between a number and a text for the argument at this place: it is one of them, and Rust's
+    /// caller could pass the other sort there too, with the same `objects`. An `Option` or a list goes through plain data anyway,
+    /// which converts nothing, and `neoc` converts no text to a 64-bit integer.
+    fn must_be_exact(&self, place: usize, input: Ty<'tcx>, objects: &[(usize, Ty<'tcx>)]) -> bool {
+        let own = self.calls.written(self.id).inputs()[place];
         if self.is_list(input)
             || self.inside_option(input).is_some()
             || self.is_large_integer(input)
+            || self.parameters_in(own).is_empty()
         {
             return false;
         }
-        let known = self.infcx.deeply_resolve_ignoring_regions(arguments);
-        self.parameters_in(own).into_iter().any(|parameter| {
-            let chosen = known.type_at(parameter as usize);
-            let mut others = self.other_sort(chosen).into_iter();
-            others.any(|other| self.can_be_called_with(parameter, other, objects))
-        })
+        let input = self.infcx.deeply_resolve_ignoring_regions(input);
+        let mut others = self.other_sort(input).into_iter();
+        others.any(|other| self.can_be_called_with(&[&[(place, other)], objects].concat()))
     }
 
-    /// Every type of text if this is a number, and every type of number if this is a text. None for what is neither. These are what
-    /// Rust's caller could pass, also if scripts never get a signature with one.
+    /// Every type of text if this is a number, and every type of number, also behind a reference, if this is a text. None for what is
+    /// neither. These are what Rust's caller could pass, also if scripts never get a signature with one.
     fn other_sort(&self, of: Ty<'tcx>) -> Vec<Ty<'tcx>> {
         let types = &self.tcx.types;
         if matches!(of.kind(), ty::Int(_) | ty::Uint(_) | ty::Float(_)) {
@@ -694,7 +684,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             let owned = texts.into_iter().filter_map(|text| self.owned_type(text));
             borrowed.into_iter().chain(owned).collect()
         } else if of.peel_refs().is_str() || self.is_owned_text(of) {
-            vec![
+            let numbers = [
                 types.f32,
                 types.f64,
                 types.u8,
@@ -709,7 +699,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 types.i64,
                 types.i128,
                 types.isize,
-            ]
+            ];
+            let borrowed =
+                numbers.map(|of| Ty::new_imm_ref(self.tcx, self.tcx.lifetimes.re_erased, of));
+            numbers.into_iter().chain(borrowed).collect()
         } else {
             Vec::new()
         }
@@ -1444,14 +1437,28 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     }
 
     fn needs_order_or_hash(&self, parameter: u32, arguments: GenericArgsRef<'tcx>) -> bool {
-        let with = self.calls.without_order;
-        let is_needed = self.with_type_for(parameter, with, Some(arguments), |call, _| {
+        let arguments = self.infcx.deeply_resolve_ignoring_regions(arguments);
+        let arguments = self.tcx.erase_and_anonymize_regions(arguments);
+        let is_needed = solve(self.tcx, |infcx| {
+            let call = Call::new(self.calls, infcx, self.id, self.path);
+            let open = infcx.fresh_args_for_item(DUMMY_SP, self.id);
+            let arguments = arguments.iter().zip(open).enumerate();
+            let arguments = arguments.map(|(place, (known, open))| {
+                if place == parameter as usize {
+                    self.calls.without_order.into()
+                } else if known.has_infer() {
+                    open
+                } else {
+                    known
+                }
+            });
+            call.register_bounds(self.tcx.mk_args_from_iter(arguments));
             let errors = call.ocx.try_evaluate_obligations();
             errors.into_iter().any(|error| {
                 let bound = error.obligation.predicate.as_trait_clause();
                 bound.is_some_and(|bound| {
                     let names = ["Ord", "PartialOrd", "Hash"];
-                    call.calls.is_known_as(bound.def_id(), &names)
+                    self.calls.is_known_as(bound.def_id(), &names)
                 })
             })
         });
@@ -1459,55 +1466,24 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         is_needed.unwrap_or(true)
     }
 
-    /// Whether Rust's caller can have this type for one type parameter, and pass these objects. The other parameters can then differ
-    /// from what was chosen, such as a result that depends on this one, so rustc infers them. A bound that it cannot decide holds.
-    fn can_be_called_with(
-        &self,
-        parameter: u32,
-        of: Ty<'tcx>,
-        objects: &[(usize, Ty<'tcx>)],
-    ) -> bool {
-        let can_be = self.with_type_for(parameter, of, None, |call, arguments| {
+    /// Whether Rust's caller can pass values of these types at these places. rustc infers the type parameters from them alone, as they
+    /// can all differ from what was chosen for scripts. A bound that it cannot decide holds.
+    fn can_be_called_with(&self, passed: &[(usize, Ty<'tcx>)]) -> bool {
+        let can_be = solve(self.tcx, |infcx| {
+            let call = Call::new(self.calls, infcx, self.id, self.path);
+            let arguments = infcx.fresh_args_for_item(DUMMY_SP, self.id);
+            call.register_bounds(arguments);
             let signature = call.instantiated(arguments);
-            let takes_objects = objects.iter().all(|&(place, object)| {
-                let object = ty::fold_regions(call.tcx, object, |_, _| call.during);
+            let takes_all = passed.iter().all(|&(place, of)| {
+                let of = ty::fold_regions(call.tcx, of, |_, _| call.during);
                 let input = signature.inputs()[place];
-                call.ocx.eq(&call.cause, call.env, object, input).is_ok()
+                call.ocx.eq(&call.cause, call.env, of, input).is_ok()
             });
             let errors = call.ocx.try_evaluate_obligations();
-            takes_objects && errors.into_iter().next().is_none()
+            takes_all && errors.into_iter().next().is_none()
         });
         // If rustc gives up, a script rather gets an error than a value that was converted.
         can_be.unwrap_or(true)
-    }
-
-    /// What `look` finds out about the bounds of the function with this type for one type parameter, and what else
-    /// it does with the arguments. The others are as in `known`, and rustc infers what is not known. `None` if it gives up.
-    fn with_type_for<T>(
-        &self,
-        parameter: u32,
-        of: Ty<'tcx>,
-        known: Option<GenericArgsRef<'tcx>>,
-        look: impl Fn(&Call<'_, 'tcx>, GenericArgsRef<'tcx>) -> T,
-    ) -> Option<T> {
-        let known = known.map(|known| {
-            let known = self.infcx.deeply_resolve_ignoring_regions(known);
-            self.tcx.erase_and_anonymize_regions(known)
-        });
-        solve(self.tcx, |infcx| {
-            let call = Call::new(self.calls, infcx, self.id, self.path);
-            let open = infcx.fresh_args_for_item(DUMMY_SP, self.id);
-            let arguments = open.iter().enumerate().map(|(place, open)| {
-                if place == parameter as usize {
-                    return of.into();
-                }
-                let known = known.map(|known| known[place]);
-                known.filter(|known| !known.has_infer()).unwrap_or(open)
-            });
-            let arguments = self.tcx.mk_args_from_iter(arguments);
-            call.register_bounds(arguments);
-            look(&call, arguments)
-        })
     }
 
     /// `None` for a type whose values scripts cannot hold: a type parameter without a default can only be what the script
