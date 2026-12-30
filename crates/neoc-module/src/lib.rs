@@ -39,7 +39,7 @@ pub use data::Data;
 pub use data::{KeptData, too_deep};
 #[doc(hidden)]
 pub use memory::held;
-pub use memory::{CountingAllocator, hold_elsewhere};
+pub use memory::{Counting, CountingAllocator, hold_elsewhere};
 pub use module::Module;
 #[doc(hidden)]
 pub use module::{Libraries, make_once};

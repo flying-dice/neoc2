@@ -184,7 +184,7 @@ A library that `module-bindgen` generates has this already. `neoc` then collects
 
 - **It is no limit.** It only makes garbage go away sooner. What a script still holds stays, and no script is stopped for it.
 - **It sees what Rust allocates.** For what C code or a memory map holds, call `neoc_module::hold_elsewhere` with the bytes when you get them, and with the same number below zero when you give them back.
-- **A program has one global allocator.** So put it into the library itself, and not into a crate that others link too.
+- **A program has one global allocator.** So put it into the library itself, and not into a crate that others link too. If you use another allocator, wrap it: `neoc_module::Counting(Other)`.
 - An older `neoc` loads such a library and does not collect for it.
 
 #### Loops

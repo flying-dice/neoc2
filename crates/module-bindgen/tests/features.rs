@@ -145,6 +145,13 @@ fn a_crate(world: &mut World, name: String, step: &Step) {
     world.compile(&name, step, &world.renamed);
 }
 
+/// Only cargo builds it, for a package: it uses a crate that rustc does not find on its own.
+#[given(regex = r"^a Rust crate `(\w+)` that uses `neoc-module`, containing:$")]
+fn a_crate_with_neoc_module(world: &mut World, name: String, step: &Step) {
+    let source = step.docstring().expect("the step has no text");
+    world.write(&format!("{name}.rs"), source);
+}
+
 #[given(regex = r"^a Rust crate `(\w+)` of edition ([0-9]+) containing:$")]
 fn a_crate_of_edition(world: &mut World, name: String, edition: u32, step: &Step) {
     world.compile(&name, step, &[format!("--edition={edition}")]);
@@ -202,6 +209,14 @@ fn a_package_with_neoc_module(world: &mut World, name: String) {
     let neoc_module = format!("{REPOSITORY}/crates/neoc-module");
     let dependency = format!("neoc-module = {{ path = {neoc_module:?} }}\n");
     world.append("package/Cargo.toml", &dependency);
+}
+
+/// The crate that the package uses has `neoc-module` too.
+#[given(regex = r"^the dependencies of `\w+` have `neoc-module`$")]
+fn a_crate_that_depends_on_neoc_module(world: &mut World) {
+    let neoc_module = format!("{REPOSITORY}/crates/neoc-module");
+    let dependency = format!("[dependencies]\nneoc-module = {{ path = {neoc_module:?} }}\n");
+    world.append("used/Cargo.toml", &dependency);
 }
 
 #[given(

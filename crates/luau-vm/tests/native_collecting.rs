@@ -7,9 +7,11 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::{
-        Mutex, MutexGuard, PoisonError,
+        Barrier, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicIsize, AtomicU32, Ordering},
+        mpsc,
     },
+    thread,
 };
 
 use luau_vm::{Everything, Files, Limits, NativeLibrary, NativeModule, Vm, count_held_by_library};
@@ -27,6 +29,8 @@ struct Counts {
     freed_for_other: AtomicU32,
     /// The most that were there at once.
     most: AtomicU32,
+    /// The same of those that `make_for_other` made.
+    most_for_other: AtomicU32,
 }
 
 impl Counts {
@@ -38,6 +42,7 @@ impl Counts {
             made_for_other: AtomicU32::new(0),
             freed_for_other: AtomicU32::new(0),
             most: AtomicU32::new(0),
+            most_for_other: AtomicU32::new(0),
         }
     }
 
@@ -54,7 +59,9 @@ impl Counts {
     }
 
     fn alive(&self) -> u32 {
-        self.made() - self.freed()
+        // In this order, so that another thread that makes and frees one in between cannot make this wrap.
+        let freed = self.freed();
+        self.made() - freed
     }
 
     fn most(&self) -> u32 {
@@ -74,7 +81,9 @@ impl Large {
         counts.held.fetch_add(size as isize * MB, Ordering::Relaxed);
         counts.made.fetch_add(1, Ordering::Relaxed);
         if is_for_other {
-            counts.made_for_other.fetch_add(1, Ordering::Relaxed);
+            let made = counts.made_for_other.fetch_add(1, Ordering::Relaxed) + 1;
+            let alive = made - counts.freed_for_other.load(Ordering::Relaxed);
+            counts.most_for_other.fetch_max(alive, Ordering::Relaxed);
         }
         counts.most.fetch_max(counts.alive(), Ordering::Relaxed);
         Object::new(Self {
@@ -452,6 +461,128 @@ fn any_number_is_no_more_than_a_hint() {
         counts.held.store(0, Ordering::Relaxed);
     }
     // The count is right again once it has seen that.
+    run(&mut vm_with(library), "native.make(0)").unwrap();
+    assert_eq!(seen(), 0);
+}
+
+/// Two VMs share one count, but each has its own threshold, and collects only its own objects. So when both allocate at
+/// once, what one has forgotten raises what the other waits for. No bound below all that they make holds for every order
+/// of the threads. What does hold: each VM sees its own forgotten objects in the count, so it collects at least once.
+#[test]
+fn two_vms_on_two_threads_add_each_change_once() {
+    const ROUNDS: u32 = 2000;
+    let _alone = alone();
+    let (library, counts) = library!();
+    count_held_by_library(&counts.held);
+    let start = Barrier::new(2);
+    thread::scope(|scope| {
+        let workers = ["make", "make_for_other"].map(|make| {
+            let start = &start;
+            // A channel for each, so that a thread that fails ends the test and does not keep it waiting.
+            let (ran, has_run) = mpsc::channel();
+            let (end, ends) = mpsc::channel::<()>();
+            scope.spawn(move || {
+                let mut vm = vm_with(library);
+                let script = format!(
+                    "for _ = 1, {ROUNDS} do
+                        native.close(native.{make}(1))
+                        native.{make}(1)
+                    end"
+                );
+                start.wait();
+                run(&mut vm, &script).unwrap();
+                ran.send(()).unwrap();
+                ends.recv().unwrap();
+            });
+            (has_run, end)
+        });
+        for (has_run, _) in &workers {
+            has_run.recv().unwrap();
+        }
+        // Both VMs are there and idle, so a third one brings the count up to date, and it is exact.
+        let mut third = vm_with(library);
+        run(&mut third, "native.make(1)").unwrap();
+        assert_eq!(seen(), counts.held());
+        drop(third);
+        // More than what was closed, so each has collected some of what it forgot.
+        let of_other = counts.freed_for_other.load(Ordering::Relaxed);
+        assert!(of_other > ROUNDS, "{of_other}");
+        let of_one = counts.freed() - of_other;
+        assert!(of_one > ROUNDS, "{of_one}");
+        for (_, end) in workers {
+            end.send(()).unwrap();
+        }
+    });
+    assert_eq!(
+        (counts.made(), counts.freed()),
+        (4 * ROUNDS + 1, 4 * ROUNDS + 1)
+    );
+    assert_eq!(counts.held(), 0);
+    run(&mut vm_with(library), "native.make(0)").unwrap();
+    assert_eq!(seen(), 0);
+}
+
+#[test]
+fn a_vm_can_end_while_another_one_allocates() {
+    thread_local!(static HALFWAY: RefCell<Option<mpsc::SyncSender<()>>> = const { RefCell::new(None) });
+    let _alone = alone();
+    let (library, counts) = library!();
+    count_held_by_library(&counts.held);
+    let freed_of_one = || counts.freed() - counts.freed_for_other.load(Ordering::Relaxed);
+    // Channels, so that a thread that fails ends the test. The second one has no room, so both go on from there together.
+    let (set_up, is_set_up) = mpsc::channel();
+    let (halfway, is_halfway) = mpsc::sync_channel(0);
+    HALFWAY.set(Some(halfway));
+    thread::scope(|scope| {
+        scope.spawn(move || {
+            let mut vm = vm_with(library);
+            // 40 MB, which is below what has a new VM collect, so all are there until its end.
+            run(
+                &mut vm,
+                "local kept = {}
+                for n = 1, 20 do kept[n] = native.make(1) end
+                local function leave() native.make(1) end
+                for _ = 1, 20 do leave() end",
+            )
+            .unwrap();
+            assert_eq!(seen(), 40 * MB);
+            set_up.send(()).unwrap();
+            // The other one is in the middle of its script.
+            is_halfway.recv().unwrap();
+            assert_eq!(freed_of_one(), 0);
+            drop(vm);
+            assert_eq!(freed_of_one(), 40);
+        });
+        let mut other = vm_with(library);
+        other
+            .offer(c"meet", || {
+                HALFWAY.with_borrow(|halfway| halfway.as_ref().unwrap().send(()).unwrap());
+            })
+            .unwrap();
+        is_set_up.recv().unwrap();
+        let result = run(
+            &mut other,
+            "local kept = {}
+            for n = 1, 10 do kept[n] = native.make_for_other(1) end
+            for n = 1, 3000 do
+                if n == 500 then meet() end
+                native.make_for_other(1)
+            end
+            for _, mine in kept do assert(mine:size() == 1) end",
+        );
+        // Or else the first thread would wait for it for ever, if the script has failed before it got there.
+        HALFWAY.take();
+        result.unwrap();
+    });
+    // The one that ends changes the number, but only this one adds that to the count. When it collects, the count has at most
+    // its 10 kept objects, the new one and the 40 MB of the other VM. That is below 64 MB, so the next collection is due
+    // 64 MB later at most: with at most 51 + 64 MB, of which its own are all but what the other still has.
+    let most = counts.most_for_other.load(Ordering::Relaxed);
+    assert!(most <= 116, "{most} at once");
+    assert_eq!(freed_of_one(), 40);
+    let left = counts.made() - counts.freed();
+    assert_eq!(counts.held(), left as isize * MB);
+    assert_eq!(left, 0);
     run(&mut vm_with(library), "native.make(0)").unwrap();
     assert_eq!(seen(), 0);
 }

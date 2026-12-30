@@ -25,10 +25,11 @@ linked and installed, makes 300 objects of 1 MB and forgets them: linked, at mos
 
 - **A library can have a third symbol, `neoc_module_held_v1`.** It returns the address of a number: how many bytes the library holds now. `neoc` only reads it.
 - **`neoc` adds its changes to the count that it already has.** Everything else is as for linked objects: when a collection is due, and that each VM collects only its own garbage.
-  Each library counts once, however many VMs load it.
+- **Each library counts once, however many VMs load it.** The last value that `neoc` has seen is kept once for the process. A VM swaps in the new one atomically and adds the difference, so two VMs
+  on two threads add each change once, and neither takes it from the other: both read the same count. Only the threshold is each VM's own. When a VM ends, its objects are freed and the number falls.
 - **`neoc` reads it only around objects:** before a call that has one, before it makes a handle, and after a collection. Other calls pay nothing.
 - **`neoc-module` has the allocator that keeps the number,** the same one that `neoc` uses. `export!` makes the symbol, and the author installs the allocator, because a
-  program can have only one. Generated libraries install it.
+  program can have only one. Generated libraries install it, unless the crate or one that it uses has a global allocator already. Such a crate can wrap its own in `neoc_module::Counting`.
 - **An author can add bytes that the allocator does not see,** such as those of C code or a memory map. [Four of the six consultants](../.journal/2026-12-30-consult-memory-of-native-libraries.md) named that gap first.
 - **It says when to collect, and is no limit.** No script is stopped for it. The limit for the memory of a script does not count it, as it does not count what linked objects hold.
 
@@ -43,10 +44,12 @@ Nothing that exists changes:
 ## Consequences
 
 - A library that was built before has to be built again to get this. One whose crate is linked into a host too, such as `sqlx-module`, cannot install the allocator in that crate.
-- A crate that installs a global allocator itself can no longer be made into a native module by `module-bindgen`: rustc names the two that conflict.
+- A crate that installs a global allocator itself, and does not wrap it, stays as before: its library works, and its objects cause no collection. The report of `module-bindgen` says so.
 - **What stays as with linked objects:**
   - A collection comes when the process holds 64 MB, and later when it holds twice as much as after the last one, but at least 64 MB more. A script that must hold less closes its objects.
   - The number has caches and pools of the library in it. If those grow, a collection can find nothing. If they are large and stay, the next one comes later.
+  - The count is for the process. So a VM can collect because another one holds much, and find nothing of its own.
+  - If two VMs allocate at the same time, what one has forgotten also raises what the other waits for. Each still collects its own, but no fixed number says how much can be there at once.
   - A VM that runs no script, or uses no objects, collects nothing, whatever it holds.
   - C code inside of a library counts only if the author adds it.
 - What other threads of a library allocate is seen at the next call with an object.
