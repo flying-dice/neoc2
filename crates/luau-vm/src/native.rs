@@ -44,6 +44,7 @@ use tokio::{
 use crate::{
     integer::add_types,
     limits::{HeldByCall, collect, hold_for_call, no_room_for_call, room_for_call},
+    memory::update_held_by_libraries,
     schedule::{Call, Finish},
     state::{self, State, async_c_function, c_function, set_function, set_function_with_data},
     tasks::with_tasks,
@@ -753,6 +754,12 @@ unsafe fn c_text(name: &Text) -> CString {
 /// What native functions are in Luau, but for those of [`call_on_thread`].
 fn call<F: Callee, H: Holding>(state: State<'_>) -> state::Returned<'_> {
     let function: &'static F = called_function(&state);
+    // Values in the library can have grown since the last time. Before the arguments are read, so that a collection finds
+    // no object in use by this call.
+    if <H::During<'_> as Objects>::CAN_HOLD {
+        update_held_by_libraries();
+        state.collect_if_due();
+    }
     let answer = Arguments::<H::During<'_>>::read(&state, function).pass_to(function);
     // SAFETY: the function has returned this, and it is there until `answer` is dropped.
     unsafe { give_or_raise::<F, H::During<'_>>(state, function, &answer.returned, F::types) }

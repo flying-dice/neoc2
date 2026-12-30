@@ -4,45 +4,23 @@
 mod bindings;
 #[path = "native/waits.rs"]
 mod waits;
+mod library;
 
 use std::{
     collections::BTreeMap,
-    env::consts::{DLL_PREFIX, DLL_SUFFIX},
     ffi::CString,
     fmt::Debug,
     fs,
     io::{self, ErrorKind},
     mem::ManuallyDrop,
-    path::{Path, PathBuf},
     process::{Command, Output},
-    sync::LazyLock,
 };
 
 use libloading::Library;
+use library::{LIBRARY, TYPES, folder_with_module};
 use luau_vm::{ErrorCode, Everything, Vm};
 use neoc_disk::{Disk, NativeOrigins, StartDirectory};
 use neoc_module::interface::{ENTRY, Entry, Module, flag, kind, v2};
-use tempfile::TempDir;
-
-const TYPES: &str = include_str!("../generated/native.luau");
-
-/// The library that cargo builds of the generated source. A test does not have it built by itself.
-static LIBRARY: LazyLock<PathBuf> = LazyLock::new(|| {
-    // `target`, where cargo puts its `tmp`.
-    let target = concat!(env!("CARGO_TARGET_TMPDIR"), "/..");
-    let mut cargo = Command::new(env!("CARGO"));
-    cargo.args([
-        "build",
-        "--package",
-        "orchard-native",
-        "--target-dir",
-        target,
-    ]);
-    let status = cargo.current_dir(env!("CARGO_MANIFEST_DIR")).status();
-    assert!(status.unwrap().success(), "the library did not build");
-    Path::new(target).join(format!("debug/{DLL_PREFIX}orchard_native{DLL_SUFFIX}"))
-});
-
 /// An [`Entry`] or a [`v2::Entry`] of the library, by its name.
 fn entry<T: Copy>(name: &str) -> T {
     // SAFETY: it is the library of this package, which is never unloaded, and each name is asked for with its type.
@@ -50,16 +28,6 @@ fn entry<T: Copy>(name: &str) -> T {
         let library = ManuallyDrop::new(Library::new(&*LIBRARY).unwrap());
         *library.get::<T>(name).unwrap()
     }
-}
-
-/// A folder with the native module as a package has it: `orchard/native`, with its types.
-fn folder_with_module() -> TempDir {
-    let folder = TempDir::new().unwrap();
-    let package = folder.path().join("orchard");
-    fs::create_dir(&package).unwrap();
-    fs::write(package.join("native.luau"), TYPES).unwrap();
-    fs::copy(&*LIBRARY, package.join(format!("native{DLL_SUFFIX}"))).unwrap();
-    folder
 }
 
 /// Runs a script that finds the native module on the disk as with `neoc`, and has the bindings as `@rust/orchard`.

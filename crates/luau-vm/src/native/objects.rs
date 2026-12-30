@@ -22,6 +22,7 @@ use super::{
 };
 use crate::{
     loops::{Loops, Progress, about_ended, begin},
+    memory::update_held_by_libraries,
     object::{self, Content, Slot, Taker, about_taken, about_used, end_loops_of},
     state::{self, State, c_function},
     tags,
@@ -282,6 +283,8 @@ pub(super) fn give<'call>(
         })),
         loops: Loops::default(),
     };
+    // The function can have made much. `push_userdata` collects if that is due.
+    update_held_by_libraries();
     // SAFETY: the call is running, in a VM that is prepared for objects, and has room for these two values. The module has made the
     // metatable when it was loaded, and `native_object` reads what has this id as a `NativeObject`.
     unsafe {
