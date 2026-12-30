@@ -43,6 +43,8 @@ const SCRIPT: &str = r#"--!strict
 local orchard = require("@orchard")
 local greeting: string = orchard.greeting("Ann")
 print(greeting)
+local name: string, loud: string, is_empty: boolean, words: {string} = orchard.sorted_fruit("ripe pear")
+print(`{name} {loud} {is_empty} {#words}`)
 print(select(2, pcall(function(): string? return orchard.drive_of("c:pears") end)))
 print(select(2, pcall(function(): string return orchard.graft("pear") end)))
 print(select(2, pcall(function(): number return orchard.pond.frogs() end)))
@@ -426,6 +428,7 @@ fn run(github: &GitHub, project: &Path) {
     let only_on = |systems| format!("scripts only get it on {systems}");
     let expected = [
         "Hello, Ann!".to_owned(),
+        "ripe pear RIPE PEAR false 2".to_owned(),
         if cfg!(windows) {
             "C".to_owned()
         } else {

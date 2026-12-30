@@ -13,7 +13,7 @@ use std::{
 use libloading::Library;
 use neoc_module::{
     NeocFunction,
-    interface::{DEEPEST_MODULE, ENTRY, Entry, Module, Text, flag, v2},
+    interface::{DEEPEST_MODULE, ENTRY, Entry, Module, Text, flag, kind, v2},
     needs,
 };
 use object::{
@@ -283,6 +283,8 @@ unsafe fn first_interface(module: &Module, depth: usize, uses: &mut Uses) -> Res
     unsafe {
         for function in module.functions.items() {
             uses.kinds.extend(function.parameters.items());
+            let listed = kind::listed_count(function.result);
+            uses.kinds.extend(function.parameters.behind(listed));
             uses.kinds.insert(function.result);
             uses.flags |= function.flags;
             uses.function_of_neoc(&function.name, function.flags)?;
@@ -320,7 +322,11 @@ unsafe fn values(functions: &[v2::Function], uses: &mut Uses) -> Result<(), Stri
     for function in functions {
         // SAFETY: as above.
         let parameters = unsafe { function.parameters.items() };
-        uses.kinds.extend(parameters.iter().map(|value| value.kind));
+        let listed = kind::listed_count(function.result.kind);
+        // SAFETY: as above, the kinds of a listed result follow the parameters.
+        let listed = unsafe { function.parameters.behind(listed) };
+        let all = parameters.iter().chain(listed);
+        uses.kinds.extend(all.map(|value| value.kind));
         uses.kinds.insert(function.result.kind);
         uses.flags |= function.flags;
         // SAFETY: as above.

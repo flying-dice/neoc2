@@ -34,7 +34,7 @@ pub trait ErrorCode: Display {
             `neoc_module::ScriptObject`",
     note = "it can return `()`, `f64`, `bool`, `String`, `Vec<u8>`, a `&str` or `&[u8]` from its arguments, whole numbers of \
             up to 64 bits, a `Vec` of `String` or `Vec<u8>`, `neoc_module::Data`, an `Option` of one of these but `()`, a tuple of \
-            2 or 3 of all these, or an `Option` of such a tuple, a `neoc_module::Object<T>` of a `neoc_module::ScriptObject` or an \
+            2 to 8 of all these, or an `Option` of such a tuple, a `neoc_module::Object<T>` of a `neoc_module::ScriptObject` or an \
             `Option` of one, or a `Result` of one of these and an error with a `neoc_module::ErrorCode`",
     note = "a closure must name the types of its arguments, and cannot return a borrowed text: only a `fn` can"
 )]
@@ -43,6 +43,9 @@ pub trait Function<'call, Arguments, R>: Sized {
     const PARAMETERS: &'static [u32];
     #[doc(hidden)]
     const RESULT: u32;
+    /// The kinds of the values of a result of the kind [`LISTED`](kind::LISTED), which go behind those of the parameters.
+    #[doc(hidden)]
+    const RESULT_LISTED: &'static [u32];
     /// The type of each parameter that is an object.
     #[doc(hidden)]
     const TYPES: &'static [Option<TypeOf>];
@@ -130,6 +133,8 @@ pub trait FunctionThatCanAsk<'call, Arguments, R>: Sized {
     #[doc(hidden)]
     const RESULT: u32;
     #[doc(hidden)]
+    const RESULT_LISTED: &'static [u32];
+    #[doc(hidden)]
     const TYPES: &'static [Option<TypeOf>];
     #[doc(hidden)]
     const RESULT_TYPE: Option<TypeOf>;
@@ -167,6 +172,7 @@ where
 {
     const PARAMETERS: &'static [u32] = &[];
     const RESULT: u32 = R::KIND;
+    const RESULT_LISTED: &'static [u32] = R::LISTED;
     const TYPES: &'static [Option<TypeOf>] = &[];
     const RESULT_TYPE: Option<TypeOf> = R::TYPE;
 
@@ -256,6 +262,9 @@ pub trait Value: Sealed {
     /// Of the object that it is, if it is one.
     #[doc(hidden)]
     const TYPE: Option<TypeOf> = None;
+    /// The kinds of its values, if [`Self::KIND`] is [`LISTED`](kind::LISTED).
+    #[doc(hidden)]
+    const LISTED: &'static [u32] = &[];
 
     #[doc(hidden)]
     fn give(value: Self::During<'_>) -> Returned;
@@ -270,6 +279,8 @@ pub trait Outcome: Sealed {
     /// Of the object that it is, if it is one.
     #[doc(hidden)]
     const TYPE: Option<TypeOf> = None;
+    #[doc(hidden)]
+    const LISTED: &'static [u32];
 
     #[doc(hidden)]
     fn give(outcome: Self::During<'_>) -> Returned;
@@ -309,6 +320,7 @@ where
 {
     const PARAMETERS: &'static [u32] = &[];
     const RESULT: u32 = R::KIND;
+    const RESULT_LISTED: &'static [u32] = R::LISTED;
     const TYPES: &'static [Option<TypeOf>] = &[];
     const RESULT_TYPE: Option<TypeOf> = R::TYPE;
 
@@ -344,6 +356,7 @@ macro_rules! function {
         {
             const PARAMETERS: &'static [u32] = &[$($Argument::KIND),*];
             const RESULT: u32 = R::KIND;
+            const RESULT_LISTED: &'static [u32] = R::LISTED;
             const TYPES: &'static [Option<TypeOf>] = {
                 // Here, as this is evaluated for every function that scripts get.
                 assert!(
@@ -383,6 +396,7 @@ macro_rules! function {
         {
             const PARAMETERS: &'static [u32] = &[$($Argument::KIND),*];
             const RESULT: u32 = R::KIND;
+            const RESULT_LISTED: &'static [u32] = R::LISTED;
             // `function_that_can_ask` refuses objects.
             const TYPES: &'static [Option<TypeOf>] = &[$($Argument::TYPE),*];
             const RESULT_TYPE: Option<TypeOf> = R::TYPE;
@@ -472,6 +486,18 @@ fn refused(place: usize, expected: &str) -> Returned {
 /// Plain data cannot hold several results either. So two functions of which one returns such a result, or a 64-bit integer,
 /// must return the same types:
 ///
+/// ```
+/// use neoc_module::{Either, Module};
+///
+/// Module::new().function("get", Either(|number: f64| (number, number, number, number), |_: &str| (1.0, 2.0, 3.0, 4.0)));
+/// ```
+///
+/// ```compile_fail
+/// use neoc_module::{Either, Module};
+///
+/// Module::new().function("get", Either(|number: f64| (number, number, number, number), |_: &str| (1.0, 2.0, 3.0, true)));
+/// ```
+///
 /// ```compile_fail
 /// use neoc_module::{Either, Module};
 ///
@@ -538,8 +564,14 @@ where
             (A::RESULT == kind::NOTHING) == (B::RESULT == kind::NOTHING),
             "only one function of an `Either` returns `()`, and plain data would turn that into a `nil`"
         );
+        // The kind of 4 or more values only says how many they are.
+        assert!(
+            A::RESULT != B::RESULT || are_same_kinds(A::RESULT_LISTED, B::RESULT_LISTED),
+            "the results of the functions of an `Either` differ where one is several values, which plain data cannot hold"
+        );
         result_of_both(A::RESULT, B::RESULT)
     };
+    const RESULT_LISTED: &'static [u32] = A::RESULT_LISTED;
     const TYPES: &'static [Option<TypeOf>] = {
         assert!(
             !has_object(A::TYPES, A::RESULT_TYPE) && !has_object(B::TYPES, B::RESULT_TYPE),
@@ -619,6 +651,20 @@ const fn result_of_both(one: u32, other: u32) -> u32 {
         "the results of the functions of an `Either` differ where one is several values, which plain data cannot hold"
     );
     kind::DATA
+}
+
+const fn are_same_kinds(one: &[u32], other: &[u32]) -> bool {
+    if one.len() != other.len() {
+        return false;
+    }
+    let mut place = 0;
+    while place < one.len() {
+        if one[place] != other[place] {
+            return false;
+        }
+        place += 1;
+    }
+    true
 }
 
 const fn is_64_bit(kind: u32) -> bool {
@@ -1021,6 +1067,15 @@ macro_rules! optional_integer {
     )*};
 }
 
+/// What several results of these kinds have behind the parameters.
+const fn listed(items: &'static [u32]) -> &'static [u32] {
+    if items.len() > kind::MOST_IN_ONE_KIND {
+        items
+    } else {
+        &[]
+    }
+}
+
 /// Tuples of single values, and an `Option` of one, which a script gets as several results or one `nil`.
 macro_rules! several {
     ($($Value:ident $value:ident)*) => {
@@ -1029,6 +1084,7 @@ macro_rules! several {
         impl<$($Value: Single),*> Value for ($($Value,)*) {
             type During<'call> = ($($Value::During<'call>,)*);
             const KIND: u32 = kind::several(&[$($Value::KIND),*], false);
+            const LISTED: &'static [u32] = listed(&[$($Value::KIND),*]);
 
             fn give(($($value,)*): Self::During<'_>) -> Returned {
                 // Each is kept at once, so that it is freed if a later one panics.
@@ -1040,6 +1096,7 @@ macro_rules! several {
         impl<$($Value: Single),*> Value for Option<($($Value,)*)> {
             type During<'call> = Option<($($Value::During<'call>,)*)>;
             const KIND: u32 = kind::several(&[$($Value::KIND),*], true);
+            const LISTED: &'static [u32] = listed(&[$($Value::KIND),*]);
 
             fn give(value: Self::During<'_>) -> Returned {
                 let Some(($($value,)*)) = value else {
@@ -1054,6 +1111,11 @@ macro_rules! several {
 
 several!(A a B b);
 several!(A a B b C c);
+several!(A a B b C c D d);
+several!(A a B b C c D d E e);
+several!(A a B b C c D d E e G g);
+several!(A a B b C c D d E e G g H h);
+several!(A a B b C c D d E e G g H h I i);
 
 /// The text of plain data, if it is one.
 ///
@@ -1400,6 +1462,7 @@ impl<T: Value> Outcome for T {
     type During<'call> = T::During<'call>;
     const KIND: u32 = <T as Value>::KIND;
     const TYPE: Option<TypeOf> = <T as Value>::TYPE;
+    const LISTED: &'static [u32] = <T as Value>::LISTED;
 
     fn give(value: T::During<'_>) -> Returned {
         T::give(value)
@@ -1412,6 +1475,7 @@ impl<T: Value, E: ErrorCode> Outcome for Result<T, E> {
     type During<'call> = Result<T::During<'call>, E>;
     const KIND: u32 = T::KIND;
     const TYPE: Option<TypeOf> = T::TYPE;
+    const LISTED: &'static [u32] = T::LISTED;
 
     fn give(result: Result<T::During<'_>, E>) -> Returned {
         let error = match result {

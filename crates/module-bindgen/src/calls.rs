@@ -819,8 +819,10 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             let reason = refused(": an object cannot be one of several results");
             return Err(NotNative::needing(Needs::Objects, reason));
         }
-        if returns.is_nested_pair() {
-            let reason = refused(": several results can only be single values, not a pair of them");
+        if returns.ends_with_optional_pair() {
+            let reason = refused(
+                ": an `Option` of a pair inside another pair gives one `nil` in place of two results, which a native module cannot say",
+            );
             return Err(NotNative::needing(Needs::SeveralResults, reason));
         }
         let given = self.native_type(value, returns);
@@ -855,10 +857,16 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 let ty::Tuple(values) = *value.kind() else {
                     return None;
                 };
-                let given = values.iter().zip(&**both);
-                let given = given.map(|(value, returns)| self.native_type(value, returns));
-                let given: Option<Vec<_>> = given.collect();
-                Some(Ty::new_tup(self.tcx, &given?))
+                let mut all = Vec::new();
+                for (value, returns) in values.iter().zip(&**both) {
+                    let given = self.native_type(value, returns)?;
+                    match *given.kind() {
+                        // The values of a pair inside are results like the others.
+                        ty::Tuple(inside) if returns.is_pair() => all.extend(inside),
+                        _ => all.push(given),
+                    }
+                }
+                Some(Ty::new_tup(self.tcx, &all))
             }
             Returns::Object(_) => None,
         }
@@ -1193,7 +1201,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 source: returns.for_entries_of(&of),
                 native,
             },
-            otherwise: None,
+            otherwise: Vec::new(),
         }))
     }
 
