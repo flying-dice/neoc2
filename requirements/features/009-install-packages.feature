@@ -727,6 +727,17 @@ Feature: Install packages
       And stderr contains "has no native module for <my system>, only for z80-sharp-mz700"
       And my project is as it was
 
+    @linux
+    Scenario: A module for another C library is not one for my system
+      Given `example/pears` has released `v1.2.1` with the files:
+        | native.luau      | return nil                                                                                    |
+        | loom.config.luau | return { package = { name = "pears" }, native = { systems = { "<my other C library>" } } } |
+      And the release `v1.2.1` of `example/pears` has a native module for the system with the other C library only
+      When I run `neoc install example/pears`
+      Then it exits with status 1
+      And stderr contains "has no native module for <my system>, only for <my other C library>"
+      And my project is as it was
+
     Scenario: A native module that is not what it should be
       Given the release `v1.2.0` of `example/pears` has native modules that do not match their checksums
       When I run `neoc install example/pears`
