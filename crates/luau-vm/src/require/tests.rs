@@ -1938,6 +1938,146 @@ fn a_file_loaded_by_bare_name_cannot_yield() {
     run_bare(true, &files, source);
 }
 
+/// A host whose scripts can write `stand:pears` and `stand://fruit/pears`, and that keeps `@rust` for its own files in `/stand`.
+struct WithSchemes(Memory);
+
+impl Files for WithSchemes {
+    fn locate(&self, name: &Path) -> Option<PathBuf> {
+        self.0.locate(name)
+    }
+
+    fn name(&self, file: &Path) -> PathBuf {
+        self.0.name(file)
+    }
+
+    fn real_path(&self, path: &Path) -> Option<PathBuf> {
+        self.0.real_path(path)
+    }
+
+    fn is_directory(&self, path: &Path) -> bool {
+        self.0.is_directory(path)
+    }
+
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        self.0.read(path)
+    }
+
+    fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {
+        self.0.alias(name, from)
+    }
+
+    fn has_schemes(&self) -> bool {
+        true
+    }
+
+    fn offers_rust(&self, name: &str, from: &Path) -> bool {
+        name != "rust" || from.starts_with("/stand")
+    }
+}
+
+fn run_with_schemes(files: &[(&str, &str)], source: &str) {
+    let mut vm = Vm::new().unwrap();
+    let files = WithSchemes(Memory::new(files));
+    vm.add_require(files, &[SHOP], Everything).unwrap();
+    vm.run(c"@main.luau", source.as_bytes()).unwrap();
+}
+
+#[test]
+fn a_name_with_a_scheme_is_that_of_its_alias() {
+    let files = [
+        ("/stand/pears.luau", "return {}"),
+        ("/stand/fruit/pears.luau", "return {}"),
+        ("/stand/fruit/red-1.0_a.luau", "return 'red'"),
+    ];
+    let source = "local pears = require('@stand/pears')
+        assert(rawequal(pears, require('stand:pears')) and rawequal(pears, require('Stand:pears')))
+        local inside = require('stand://fruit/pears')
+        assert(rawequal(inside, require('@stand/fruit/pears')) and rawequal(inside, require('Stand://fruit/pears')))
+        assert(not rawequal(inside, pears))
+        assert(require('stand://fruit/red-1.0_a') == 'red')
+        for _, name in { 'other:pears', 'other://fruit/pears' } do
+            local loaded, problem = pcall(require, name)
+            assert(not loaded and string.find(problem, '@other is not a valid alias', 1, true), problem)
+        end";
+    run_with_schemes(&files, source);
+}
+
+#[test]
+fn a_malformed_name_with_a_scheme_is_as_without_schemes() {
+    let files = [
+        ("/stand/pears.luau", "return {}"),
+        ("/stand/fruit/pears.luau", "return {}"),
+        ("/stand/fruit/red/pears.luau", "return {}"),
+    ];
+    let source = format!(
+        r#"for _, name in {{
+            'stand', ':pears', 'stand:', 'stand::pears', 'stand:fruit/pears', 'stand:..', ' stand:pears',
+            'stand:/pears', 'stand:/fruit/pears', 'stand://', 'stand://pears', 'stand:///pears', 'stand://fruit/',
+            'stand:///fruit/pears', 'stand://fruit//pears', 'stand://fruit/pears/', 'stand://fruit/red/pears',
+            'stand://../pears', 'stand://./pears', 'stand://fruit/..', 'stand://fruit/../pears',
+            '://fruit/pears', '..://fruit/pears', ' stand://fruit/pears', 'stand://fruit/pears ',
+            'stand://fruit/pe%61rs', 'stand://fruit%2Fpears', 'stand://fruit/pears?ripe', 'stand://fruit/pears#ripe',
+            'stand://me@fruit/pears', 'stand://fruit:80/pears', 'stand://fruit\\pears',
+        }} do
+            local loaded, problem = pcall(require, name)
+            assert(not loaded and problem == `error requiring module "{{name}}": {NO_PREFIX}`, problem)
+        end
+        for _, name in {{ 'stand:pears\0', 'stand://fruit/pears\0', 'stand://fruit\0/pears' }} do
+            local loaded, problem = pcall(require, name)
+            assert(not loaded and problem == 'the path of a module cannot have a zero byte', problem)
+        end"#
+    );
+    run_with_schemes(&files, &source);
+}
+
+#[test]
+fn a_name_with_a_scheme_is_an_error_without_schemes() {
+    let files = [
+        ("/stand/pears.luau", "return {}"),
+        ("/stand/fruit/pears.luau", "return {}"),
+    ];
+    let source = format!(
+        r#"for _, name in {{ 'stand:pears', 'stand://fruit/pears' }} do
+            local loaded, problem = pcall(require, name)
+            assert(not loaded and problem == `error requiring module "{{name}}": {NO_PREFIX}`, problem)
+        end"#
+    );
+    for has_bare_packages in [false, true] {
+        run_bare(has_bare_packages, &files, &source);
+    }
+}
+
+#[test]
+fn a_host_can_keep_rust_modules_for_its_own_files() {
+    let files = [
+        (
+            "/stand/numbers.luau",
+            "return require('@rust/shop').numbers.double(2)",
+        ),
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "mine": "@rust/shop" } }"#,
+        ),
+    ];
+    // Also once a file of the host has loaded it.
+    let source = "for _ = 1, 2 do
+            for _, name in { '@rust/shop', 'rust:shop', 'rust://shop/numbers', '@RUST/shop', '@mine' } do
+                local loaded, problem = pcall(require, name)
+                assert(not loaded and string.find(problem, '@rust is not a valid alias', 1, true), problem)
+            end
+            assert(require('@stand/numbers') == 4)
+        end";
+    run_with_schemes(&files, source);
+    let files = [
+        (
+            "/home/shop/.luaurc",
+            r#"{ "aliases": { "rust": "./mine" } }"#,
+        ),
+        ("/home/shop/mine/shop.luau", "return 'mine'"),
+    ];
+    run_with_schemes(&files, "assert(require('@rust/shop') == 'mine')");
+}
+
 /// The name is so long that Luau has to ask for memory to put the `@` before it.
 #[test]
 fn a_bare_name_without_memory_is_an_error() {

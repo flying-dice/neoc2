@@ -45,7 +45,7 @@ mod watchdog;
 
 pub use child::{EndingVms, vm_functions};
 pub use coded::Coded;
-pub use handles::handle_functions;
+pub use handles::{garbage_functions, handle_functions};
 pub use hashes::hash_functions;
 pub use item::{Anything, Item, Key};
 pub use limits::Limits;

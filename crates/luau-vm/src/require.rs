@@ -128,6 +128,19 @@ pub trait Files {
         false
     }
 
+    /// Whether scripts can write `require("shop:pears")` for `require("@shop/pears")`, and `require("shop://fruit/pears")` for
+    /// `require("@shop/fruit/pears")`, which is the same alias, module and permission. Each part is such a bare name, and nothing is decoded. Any other
+    /// path means what it does without this. A host with bare packages cannot have this too. [`Vm::add_require`](crate::Vm::add_require) asks this once. The default is `false`.
+    fn has_schemes(&self) -> bool {
+        false
+    }
+
+    /// Whether what is at `from` can use this alias for the modules of [`Vm::add_require`](crate::Vm::add_require). Both are as for [`Self::alias`]. If
+    /// not, the alias means what it does without these modules. So a host can keep some for Luau files of its own. The default is `true`.
+    fn offers_rust(&self, _name: &str, _from: &Path) -> bool {
+        true
+    }
+
     /// The module that a script must be [allowed](crate::Permissions) before it gets this file, which comes as the path
     /// from [`Self::real_path`]. For Luau files of the host itself.
     /// Without one, which is the default, every script gets the file.
@@ -260,9 +273,13 @@ pub(crate) unsafe fn push_require(l: *mut lua_State, navigator: *mut Navigator) 
     // SAFETY: as above, so nothing else is using the navigator now. `configure` fills in what the functions below need.
     unsafe {
         let context = navigator.cast();
-        let has_bare_packages = with_navigator(context, |navigator| navigator.has_bare_packages());
+        let (has_bare_packages, has_schemes) = with_navigator(context, |navigator| {
+            (navigator.has_bare_packages(), navigator.has_schemes())
+        });
         let push = if has_bare_packages {
             lute_push_require_with_bare_packages
+        } else if has_schemes {
+            lute_push_require_with_schemes
         } else {
             luarequire_pushrequire
         };

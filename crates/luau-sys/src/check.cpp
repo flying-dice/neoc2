@@ -202,6 +202,7 @@ CHECK(lute_load, int (*)(lua_State*));
 CHECK(lute_parse, int (*)(lua_State*, lute_NativeMemory));
 CHECK(lute_parse_expression, int (*)(lua_State*, lute_NativeMemory));
 CHECK(lute_push_require_with_bare_packages, int (*)(lua_State*, luarequire_Configuration_init, void*));
+CHECK(lute_push_require_with_schemes, int (*)(lua_State*, luarequire_Configuration_init, void*));
 CHECK(lute_resolve_module, int (*)(lua_State*, luarequire_Configuration_init, void*, bool));
 CHECK(lute_type_of_module, int (*)(lua_State*, lute_ModuleFiles, lute_NativeMemory, double));
 

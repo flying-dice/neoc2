@@ -126,6 +126,10 @@ impl Navigator {
         self.has_bare_packages
     }
 
+    pub(super) fn has_schemes(&self) -> bool {
+        self.files.has_schemes()
+    }
+
     pub(super) fn set_deadline(&mut self, deadline: Option<Instant>) {
         self.deadline = deadline;
     }
@@ -430,7 +434,7 @@ impl Navigator {
         // The library passes the name as it is written if another alias names it.
         let name = &name.to_ascii_lowercase();
         let rust_path = PathBuf::from(format!("@{name}"));
-        if self.is_rust_folder(&rust_path) {
+        if self.is_rust_folder(&rust_path) && self.files.offers_rust(name, &self.path) {
             return self.go_to(rust_path, None, Place::Rust);
         }
         let path = self.files.alias(name, &self.path);

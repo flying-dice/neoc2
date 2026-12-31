@@ -339,6 +339,12 @@ unsafe extern "C-unwind" {
         init: luarequire_Configuration_init,
         context: *mut c_void,
     ) -> c_int;
+    /// As [`lute_push_require_with_bare_packages`], but takes `shop:pears` for `@shop/pears`, and no bare name.
+    pub fn lute_push_require_with_schemes(
+        l: *mut lua_State,
+        init: luarequire_Configuration_init,
+        context: *mut c_void,
+    ) -> c_int;
     pub fn lute_resolve_module(
         l: *mut lua_State,
         init: luarequire_Configuration_init,
