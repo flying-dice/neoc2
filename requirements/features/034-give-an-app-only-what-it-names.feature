@@ -24,7 +24,7 @@ Feature: Give an app only what it names
   count for the 2,000 files and 8 MiB of an app, and hidden ones are left out.
 
   Limits:
-  - The JSON values of a VM may take 64 MiB beside its own 64 MiB, and may have 128 objects and arrays in each other.
+  - The JSON values of a VM may take 64 MiB beside its own 64 MiB, and may have 127 objects and arrays in each other.
   - The server gives public files no `ETag`, so a browser loads them again each time. It sends no part of a file.
 
   Background:

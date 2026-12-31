@@ -34,10 +34,12 @@ export type Object = {
 
 local NO_ROOM = native.no_room()
 -- As in `src/json.rs`, which would find more too. This keeps a table that is in itself from filling the VM.
-local DEEPEST = 128
+local DEEPEST = 127
 
 -- What `to_table` gives an array, so that an empty one does not become an object when it comes back.
 local LIST = table.freeze({})
+-- How many places an array from `to_table` had, if one of them was `null`: Luau does not count these. Others have the length that the script gives them.
+local lengths: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
 
 local function further(level: number): number
 	return if level == 0 then 0 else level + 1
@@ -68,9 +70,14 @@ local function flatten_table(value: { [any]: any }, tokens: { string }, depth: n
 	end
 	if getmetatable(value :: any) == LIST or (count > 0 and rawlen(value) == count) then
 		table.insert(tokens, "[")
-		for place = 1, count do
+		local length = lengths[value] or 0
+		local place, seen = 0, 0
+		while place < length or seen < count do
+			place += 1
 			local item = rawget(value, place)
-			if item == nil then
+			if item ~= nil then
+				seen += 1
+			elseif place > length then
 				error("a table with gaps, or with both items and names, is no JSON", 0)
 			end
 			flatten(item, tokens, depth + 1)
@@ -135,12 +142,17 @@ local function to_table(value: any): any
 		local token = tokens[place]
 		local kind, content = string.sub(token, 1, 1), string.sub(token, 2)
 		if kind == "[" then
-			local list, count = {}, 0
+			local list, count, has_null = {}, 0, false
 			while tokens[place + 1] ~= "]" do
 				count += 1
-				list[count] = read()
+				local item = read()
+				list[count] = item
+				has_null = has_null or item == nil
 			end
 			place += 1
+			if has_null then
+				lengths[list] = count
+			end
 			return setmetatable(list, LIST)
 		elseif kind == "{" then
 			local map = {}

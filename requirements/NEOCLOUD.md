@@ -133,7 +133,7 @@ The database belongs to the name of the app. So `dev` with the PostgreSQL of a s
 | What | Limit |
 | --- | --- |
 | App | 2,000 files and 8 MiB with `public/`, and 64 KiB for the manifest |
-| VM | 64 MiB, and 64 MiB more for JSON values, with 128 objects and arrays in each other |
+| VM | 64 MiB, and 64 MiB more for JSON values, with 127 objects and arrays in each other |
 | Time | 10 seconds to get to `on_request`, and for each request and SQL statement |
 | SQL | 10 calls at once for each app, and more wait. 16 MiB of rows for each call, and 100 statements in a batch |
 | KV | 1,000 values and 32 MiB for each app. A key has 512 bytes, and a value 256 KiB with 100 objects and arrays in each other. There is no `list` and no `ttl` |

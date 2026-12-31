@@ -36,8 +36,8 @@ const NO_ROOM: &str = "the JSON values of this VM take more than 64 MiB";
 const BYTES_OF_VALUE: usize = 64;
 /// Of a list or map, besides what is in it.
 const BYTES_OF_CONTAINER: usize = 128;
-/// How many lists and maps can be in each other. As in `serde_json`, whose functions call themselves for each, as those here do.
-const DEEPEST: usize = 128;
+/// How many lists and maps can be in each other. As in `serde_json`, whose functions call themselves for each, as those here do. It refuses the 128th.
+const DEEPEST: usize = 127;
 
 type Outcome<T> = Result<T, TextError>;
 
@@ -257,7 +257,9 @@ fn write_text(content: &str, text: &mut Vec<u8>) -> Outcome<()> {
 impl Container {
     fn new(depth: usize, content: Content) -> Outcome<Rc<Self>> {
         if depth > DEEPEST {
-            return error("more than 128 JSON objects and arrays in each other");
+            return error(&format!(
+                "more than {DEEPEST} JSON objects and arrays in each other"
+            ));
         }
         let mut room = Room::default();
         room.take(BYTES_OF_CONTAINER)?;
@@ -592,8 +594,11 @@ mod tests {
     #[test]
     fn nothing_gets_too_deep() {
         let nested = |depth: usize| format!("{}{}", "[".repeat(depth), "]".repeat(depth));
-        assert!(parse(nested(DEEPEST - 1).as_bytes()).is_ok());
+        assert!(parse(nested(DEEPEST).as_bytes()).is_ok());
         assert!(parse(nested(DEEPEST + 1).as_bytes()).is_err());
+        let built = |depth: usize| build([vec![&b"["[..]; depth], vec![&b"]"[..]; depth]].concat());
+        assert!(built(DEEPEST).is_ok());
+        assert!(built(DEEPEST + 1).is_err());
         let mut value = parsed("{}");
         let mut depth = 1;
         loop {
@@ -605,6 +610,9 @@ mod tests {
             depth += 1;
         }
         assert_eq!(depth, DEEPEST);
+        // What is as deep as it can be is also read back.
+        let text = text_of(&value);
+        assert_eq!(text_of(&parsed(&text)), text);
         drop(value);
         assert_eq!(TAKEN.get(), 0);
     }

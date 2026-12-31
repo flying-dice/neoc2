@@ -815,6 +815,46 @@ mod tests {
     }
 
     #[test]
+    fn an_array_from_to_table_keeps_each_null() {
+        passes(
+            "local json = require('@neocloud/json')
+            for _, source in { '[1,null,2]', '[1,null]', '[null]', '[null,null,3]', '{\"a\":[[null],null]}' } do
+                local value = json.decode(source):to_table()
+                assert(json.encode(value) == source, json.encode(value))
+                local outer = json.array()
+                outer:push(value)
+                assert(json.encode(outer) == '[' .. source .. ']', json.encode(outer))
+            end
+            -- The script can still change it.
+            local list = json.decode('[1,null,3]'):to_table()
+            list[2], list[4] = 2, 4
+            assert(json.encode(list) == '[1,2,3,4]')
+            list[6] = 6
+            assert(not pcall(json.encode, list))
+            list[6], list.name = nil, 'a'
+            assert(not pcall(json.encode, list))
+            -- Without a `null`, it gets shorter as any other table.
+            local short = json.decode('[1,2,3]'):to_table()
+            table.remove(short)
+            assert(json.encode(short) == '[1,2]')",
+        );
+    }
+
+    #[test]
+    fn the_deepest_json_can_be_read_back() {
+        passes(
+            "local json = require('@neocloud/json')
+            local value = {}
+            for _ = 2, 127 do value = { value } end
+            local text = json.encode(value)
+            assert(json.encode(json.decode(text)) == text)
+            assert(json.encode(json.decode(text):to_table()) == text)
+            assert(not pcall(json.encode, { value }))
+            assert(not pcall(json.decode, '[' .. text .. ']'))",
+        );
+    }
+
+    #[test]
     fn what_is_no_json_is_an_error_at_the_line_of_the_script() {
         for (call, problem) in [
             ("array:push({ 1, a = 2 })", "a table with gaps"),
@@ -831,7 +871,7 @@ mod tests {
                 "a plain table cannot hold a JSON handle",
             ),
             ("array:push('\\255')", "a text in JSON must be UTF-8"),
-            ("array:push(endless)", "more than 128 tables in each other"),
+            ("array:push(endless)", "more than 127 tables in each other"),
             ("array:set(3, 1)", "the JSON array has 0 items"),
             ("array:get('a')", "whole numbers as places"),
             ("object:get(1)", "texts as names"),
