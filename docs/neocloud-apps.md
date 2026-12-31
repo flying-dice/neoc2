@@ -74,23 +74,3 @@ Eight apps need seven external native integrations. Preserve each as a separate 
 5. **Remove compatibility only after consumers move.** Run all 20 apps in dev and deployed modes, including the desktop launch flow. Run in a clean environment without the optional Lute bundle, neoc-lute or neoc-std. Check the host module list, build dependencies and staged packages as well as imports. Verify old Lute, Rust std, raw SQLx and internal host entry points are unavailable to apps. Retire the old path only after checking other deployments and rollback.
 
 This is a source assessment. No apps have been ported or exercised against a live service in this review.
-| [assistants](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/assistants/app/main.luau) | registry | json | — | — |
-| [chats](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/chats/app/main.luau) | sql, kv, queue, registry, IPC | task, url, unicode, json | @bollard, @agent_client_protocol | json, tar, request, chat |
-| [containers](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/containers/app/main.luau) | sql, registry | json, tracing | @bollard | ./image_reference, ./docker |
-| [desktop](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/desktop/app/main.luau) | registry | — | — | — |
-| [dns](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/dns/app/main.luau) | sql, env, registry | — | @dns | request |
-| [keychain](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/keychain/app/main.luau) | sql, registry, exports | — | @keyring | — |
-| [notebooks](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/notebooks/app/main.luau) | sql, registry | json, unicode | — | text |
-| [notes](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/notes/app/main.luau) | sql, registry | json, unicode | — | — |
-| [notes-react](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/notes-react/app/main.luau) | — | — | — | — |
-| [notes-svelte](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/notes-svelte/app/main.luau) | — | — | — | — |
-| [notes-vanilla](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/notes-vanilla/app/main.luau) | — | — | — | — |
-| [notes-vue](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/notes-vue/app/main.luau) | — | — | — | — |
-| [pages](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/pages/app/main.luau) | env, registry | json, tracing | @bollard | — |
-| [processes](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/processes/app/main.luau) | registry | task | @sysinfo | — |
-| [projects](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/projects/app/main.luau) | sql, registry | unicode | — | — |
-| [pwadebug](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/pwadebug/app/main.luau) | sql, registry | json | — | — |
-| [services](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/services/app/main.luau) | registry | — | @service_manager | — |
-| [skills](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/skills/app/main.luau) | sql, registry, exports | json, unicode, yaml | — | — |
-| [terminal](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/terminal/app/main.luau) | registry | — | @portable_pty | — |
-| [todos](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neocloud-apps/-/blob/54416b17/apps/todos/app/main.luau) | sql, registry, exports | unicode | — | — |
