@@ -76,11 +76,13 @@ Each module directly in `std` is a native package of its own: `std.fs` is in `st
 
 To move a project:
 
-1. Install the packages into it, as neoc-std says, and commit `loom.config.luau`, `neoc.lock` and the file with the aliases.
-2. If `.luaurc` or `.config.luau` has an alias `rust` for a copy of the old types, take it out. The package has its own types.
-3. Change `require("@rust/std")` to `require("std")`, or install `rust-std` too and leave that line as it is.
-4. Change the names in `neoc.json`, `--allow` and `NEOC_ALLOW`. This is needed with both names.
-5. Run the project with `--no-prompt`. Each error names a native package that is not allowed yet.
+1. Choose the names that the project needs: `std`, which is the default, `rust` to keep `require("@rust/std")`, or both. neoc-std takes them as `--aliases std,rust`.
+2. With `rust` among them, look into `.luaurc` or `.config.luau` first. If it has the alias `rust = "./rust"` that you made for the old types in your editor, take out
+   that one entry, or else the install fails. Keep all other aliases, and delete no files.
+3. Install the packages, as neoc-std says, and commit `loom.config.luau`, `neoc.lock` and the file with the aliases.
+4. Without `rust`, change `require("@rust/std")` to `require("std")`.
+5. Change the names in `neoc.json`, `--allow` and `NEOC_ALLOW`. This is needed with both names.
+6. Run the project with `--no-prompt`. Each error names a native package that is not allowed yet.
 
 To go back, take the `neoc` from before together with the old versions of these files.
 
