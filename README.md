@@ -62,7 +62,7 @@ To give scripts functions of your own, use the `luau-vm` library as in [this exa
 
 `crates/luau-vm` runs scripts, `crates/neoc-cli` is the `neoc` program on it, and `crates/luau-sys` builds and binds Luau.
 Some of `crates/luau-sys` comes from Lute, under [its license](crates/luau-sys/LICENSE-LUTE), and so do the [modules of Lute](crates/neocloud/LICENSE-LUTE) that `crates/neocloud` gives apps.
-`crates/neocloud` is [the server that runs apps](requirements/NEOCLOUD.md).
+`crates/neocloud` is [the server that runs apps](requirements/NEOCLOUD.md), also as [an image for Docker](docs/neocloud-image.md).
 `crates/neoc-module` makes a [native module](docs/publish-a-package.md#write-a-native-module) from Rust functions, for packages.
 `crates/neoc-disk` finds the files of scripts on the disk, as `neoc` does, also for other hosts.
 `crates/neoc-install` is the installer. `neoc` includes it, and other hosts can start it as the program `neoc-install` next to them. `crates/neoc-packages` says where hosts and installer find packages.
