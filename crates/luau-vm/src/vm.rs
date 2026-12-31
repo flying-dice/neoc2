@@ -13,6 +13,7 @@ use crate::{
     child::{self, EndingVms, Parent},
     integer::add_types,
     limits::{Limiter, Limits},
+    loaded,
     native::{NativeOffer, SharedThreads},
     object::{self, forget_methods},
     permissions::Permissions,
@@ -452,6 +453,7 @@ impl Vm {
         }
         let script = Script {
             name,
+            is_maybe_loaded: false,
             source,
             arguments,
             of_host: arguments,
@@ -500,6 +502,7 @@ impl Vm {
     pub(crate) fn run_as_child(
         &mut self,
         script: &CStr,
+        is_maybe_loaded: bool,
         path: &[u8],
         of_host: &[&[u8]],
         parent: Parent,
@@ -510,6 +513,7 @@ impl Vm {
             protect(self.main, |l| child::prepare(l))?;
             let script = Script {
                 name: script,
+                is_maybe_loaded,
                 source: child::SOURCE,
                 arguments: &[],
                 of_host,
@@ -715,6 +719,8 @@ pub(crate) unsafe fn protect<F: FnMut(*mut lua_State)>(
 
 struct Script<'a> {
     name: &'a CStr,
+    /// Whether a script can have chosen the name, for source that it has loaded in the VM that created this one.
+    is_maybe_loaded: bool,
     source: &'a [u8],
     /// What it gets as `...`.
     arguments: &'a [&'a [u8]],
@@ -743,6 +749,9 @@ unsafe fn load_script(
             limiter.stop_if_too_late(l);
             if !is_loaded {
                 lua_error(l);
+            }
+            if script.is_maybe_loaded {
+                loaded::remember(l);
             }
             lua_xmove(l, main, 1);
         })?;

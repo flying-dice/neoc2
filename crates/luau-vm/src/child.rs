@@ -45,6 +45,7 @@ use tokio::sync::oneshot;
 
 use self::queue::Queue;
 use crate::{
+    loaded,
     schedule::Finish,
     state::{
         NO_MEMORY, NativeFunction, abort_on_panic, bytes_at, push_text, raise, raise_text,
@@ -227,6 +228,8 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
         };
         let path = bytes_at(l, 1).to_vec();
         let script = script_of_caller(l);
+        // The other VM gets the name, but does not know what was loaded in this one.
+        let is_maybe_loaded = loaded::is_maybe_at(l, 1);
         lua_settop(l, 0);
         lua_createtable(l, 0, 0);
         // Before the VM is there, so that Luau releases it whatever happens.
@@ -240,7 +243,15 @@ unsafe extern "C-unwind" fn create(l: *mut lua_State) -> c_int {
         });
 
         // The run that they are for is not over, because this is a call of it.
-        match start(new_vm, script, path, &*script_arguments, &child) {
+        let started = start(
+            new_vm,
+            script,
+            is_maybe_loaded,
+            path,
+            &*script_arguments,
+            &child,
+        );
+        match started {
             Ok(names) => push(l, &names),
             Err(failure) => {
                 // Now, and not when Luau collects it.
@@ -294,9 +305,11 @@ unsafe fn script_of_caller(l: *mut lua_State) -> CString {
 }
 
 /// Returns the names of the module's functions once it is loaded. Whenever there is a thread then, `child` has it.
+/// `is_maybe_loaded` says whether a script can have chosen the name `script`, for source that it has loaded.
 fn start(
     new_vm: NewVm,
     script: CString,
+    is_maybe_loaded: bool,
     path: Vec<u8>,
     script_arguments: &[&[u8]],
     child: &Child,
@@ -320,7 +333,7 @@ fn start(
         match new_vm() {
             Ok(mut vm) => {
                 let script_arguments: Vec<_> = script_arguments.iter().map(Vec::as_slice).collect();
-                vm.run_as_child(&script, &path, &script_arguments, parent)
+                vm.run_as_child(&script, is_maybe_loaded, &path, &script_arguments, parent)
                     .unwrap_or_else(refuse);
                 vm.close()
             }

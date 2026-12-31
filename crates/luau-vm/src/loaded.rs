@@ -58,6 +58,27 @@ pub(crate) unsafe fn remember(l: *mut lua_State) {
     }
 }
 
+/// Whether the script or module that has called the running `require` can be a source that a script has loaded. Like Luau's library, this leaves out
+/// functions in C, such as `pcall`. If there is nothing else, nobody knows whose call it is, so it can be.
+///
+/// # Safety
+/// `l` must be running `require`, with room for a few values.
+pub(crate) unsafe fn is_maybe_requirer(l: *mut lua_State) -> bool {
+    for level in 1.. {
+        let mut function = MaybeUninit::<lua_Debug>::zeroed();
+        // SAFETY: as above. If there is such a level, Luau fills in `what`, which ends with a zero.
+        unsafe {
+            if lua_getinfo(l, level, c"s".as_ptr(), function.as_mut_ptr()) == 0 {
+                break;
+            }
+            if CStr::from_ptr(function.assume_init_ref().what) != c"C" {
+                return is_maybe_at(l, level);
+            }
+        }
+    }
+    true
+}
+
 /// Whether the function at this level can be from a source that a script has loaded.
 ///
 /// # Safety

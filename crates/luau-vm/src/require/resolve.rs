@@ -42,9 +42,16 @@ pub(crate) unsafe extern "C-unwind" fn resolve_module(l: *mut lua_State) -> c_in
     // SAFETY: called by a script, so there is room for the few values pushed here. The navigator lives as long as the VM.
     unsafe {
         let navigator = kept_navigator(l);
-        let has_bare_packages =
-            with_navigator(navigator, |navigator| navigator.has_bare_packages());
-        lute_resolve_module(l, configure_to_resolve, navigator, has_bare_packages)
+        let (has_bare_packages, has_schemes) = with_navigator(navigator, |navigator| {
+            (navigator.has_bare_packages(), navigator.has_schemes())
+        });
+        lute_resolve_module(
+            l,
+            configure_to_resolve,
+            navigator,
+            has_bare_packages,
+            has_schemes,
+        )
     }
 }
 
@@ -62,6 +69,7 @@ pub(crate) unsafe fn type_of_module(l: *mut lua_State, memory: lute_NativeMemory
             push_input,
             prepare_configuration,
             has_bare_packages: with_navigator(navigator, |navigator| navigator.has_bare_packages()),
+            has_schemes: with_navigator(navigator, |navigator| navigator.has_schemes()),
         };
         lute_type_of_module(l, files, memory, seconds_left(l))
     }
