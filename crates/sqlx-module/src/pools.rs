@@ -138,7 +138,7 @@ pub fn with_connection<R>(
     runtime()?.block_on(async {
         let mut connection = pool.acquire().await?;
         let result = run(&mut connection, most_bytes).await;
-        if let Err(Error::MessageTooLarge(_) | Error::Sqlx(sqlx::Error::Protocol(_))) = result {
+        if result.as_ref().is_err_and(Error::breaks_connection) {
             // The message is still on the way. Or, as after `COPY … FROM STDIN`, PostgreSQL still waits for data.
             // Nothing else could ever use this connection.
             drop(connection.detach());

@@ -6,6 +6,7 @@ use std::{
 use neoc_module::ErrorCode;
 use sqlx::{error::ErrorKind, postgres::PgMessageTooLarge};
 
+#[derive(Debug)]
 pub enum Error {
     Sqlx(sqlx::Error),
     Parameters {
@@ -25,11 +26,33 @@ pub enum Error {
     TooManyBytes(usize),
     /// PostgreSQL sent a message of more than this. Its connection cannot be used again.
     MessageTooLarge(usize),
+    /// One of the two above, in a transaction that was rolled back.
+    TooLargeAndRolledBack(usize),
     /// Only a script that calls the native module itself can get this.
     NoPool,
     Runtime(&'static io::Error),
     /// The system has no random bytes for a key.
     Random(getrandom::Error),
+}
+
+impl Error {
+    /// Whether nothing can use the connection any more.
+    pub(crate) fn breaks_connection(&self) -> bool {
+        matches!(
+            self,
+            Self::MessageTooLarge(_) | Self::Sqlx(sqlx::Error::Protocol(_))
+        )
+    }
+
+    /// The same error for a transaction of which nothing stays.
+    pub(crate) fn rolled_back(self) -> Self {
+        match self {
+            Self::TooManyBytes(most) | Self::MessageTooLarge(most) => {
+                Self::TooLargeAndRolledBack(most)
+            }
+            error => error,
+        }
+    }
 }
 
 impl From<sqlx::Error> for Error {
@@ -69,6 +92,11 @@ impl Display for Error {
                 What the query has written may stay",
                 most >> 20
             ),
+            Self::TooLargeAndRolledBack(most) => write!(
+                formatter,
+                "the rows have more than {} MiB, so nothing was written. Select less at a time, for example with `LIMIT` or `substr`",
+                most >> 20
+            ),
             Self::NoPool => formatter.write_str("there is no such pool"),
             Self::Runtime(error) => write!(formatter, "cannot start threads: {error}"),
             Self::Random(error) => write!(formatter, "cannot make a key: {error}"),
@@ -95,9 +123,11 @@ impl ErrorCode for Error {
             Self::Parameters { .. } | Self::Parameter { .. } => "encode",
             Self::Column { .. } => "column_decode",
             Self::Runtime(_) | Self::Random(_) => "io",
-            Self::Sqlx(_) | Self::TooManyBytes(_) | Self::MessageTooLarge(_) | Self::NoPool => {
-                "error"
-            }
+            Self::Sqlx(_)
+            | Self::TooManyBytes(_)
+            | Self::MessageTooLarge(_)
+            | Self::TooLargeAndRolledBack(_)
+            | Self::NoPool => "error",
         }
     }
 }
