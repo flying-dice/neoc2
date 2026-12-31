@@ -111,6 +111,7 @@ pub struct Foreign {
 }
 
 /// `number` is the index of the row. Values that [`convert`] has to put there go into `foreign`.
+/// Of several columns with the same name, the last one counts.
 pub fn object(
     row: &PgRow,
     number: usize,
@@ -119,10 +120,20 @@ pub fn object(
 ) -> Result<Map<String, Value>, Error> {
     budget.take(Budget::OBJECT)?;
     let mut object = Map::new();
+    let first = foreign.len();
     for (index, column) in row.columns().iter().enumerate() {
         let column = column.name();
         let raw = row.try_get_raw(index)?;
         budget.take(Budget::VALUE + column.len())?;
+        if object.contains_key(column) {
+            // Otherwise `convert` would put the earlier value over this one.
+            let earlier = foreign[first..]
+                .iter()
+                .position(|value| value.column == column);
+            if let Some(earlier) = earlier {
+                foreign.swap_remove(first + earlier);
+            }
+        }
         let value = if raw.is_null() {
             Value::Null
         } else {
@@ -203,4 +214,46 @@ pub async fn convert(
         }
     }
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use app_databases::AppDatabases;
+    use serde_json::json;
+    use tokio::runtime::Runtime;
+
+    use crate::{Pool, server::Server};
+
+    #[test]
+    fn the_last_of_several_columns_with_the_same_name_counts() {
+        let server = Server::start();
+        let databases = AppDatabases::new(server.administrator());
+        let options = Runtime::new().unwrap().block_on(databases.open("columns"));
+        let pool = Pool::new(options.unwrap(), 1 << 20).unwrap();
+        // PostgreSQL converts a `numeric`, but not an `int`.
+        for (columns, expected) in [
+            ("1.5::numeric AS v, 2::int AS v", json!({ "v": 2 })),
+            ("2::int AS v, 1.5::numeric AS v", json!({ "v": 1.5 })),
+            ("1.5::numeric AS v, 2.5::numeric AS v", json!({ "v": 2.5 })),
+            (
+                "1.5::numeric AS v, NULL::numeric AS v",
+                json!({ "v": null }),
+            ),
+            (
+                "1.5::numeric AS v, 2.5::numeric AS v, 3::int AS v",
+                json!({ "v": 3 }),
+            ),
+            (
+                "0.5::numeric AS a, 1.5::numeric AS v, 2.5::numeric AS b, 2::int AS v",
+                json!({ "a": 0.5, "v": 2, "b": 2.5 }),
+            ),
+        ] {
+            let rows = pool.query(&format!("SELECT {columns}"), &[]).unwrap();
+            assert_eq!(rows, json!([expected]), "{columns}");
+        }
+        // Only values of the same row are replaced.
+        let sql = "SELECT n + 0.5 AS a, n + 0.5 AS v, n AS v FROM generate_series(1, 2) n";
+        let expected = json!([{ "a": 1.5, "v": 1 }, { "a": 2.5, "v": 2 }]);
+        assert_eq!(pool.query(sql, &[]).unwrap(), expected);
+    }
 }
