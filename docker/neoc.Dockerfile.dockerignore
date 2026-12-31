@@ -1,0 +1,25 @@
+# Only what the build reads.
+*
+!Cargo.toml
+!Cargo.lock
+# Cargo needs the manifests of all members, and each target that they name, also those of tests and examples.
+!crates
+!bench/Cargo.toml
+!bench/build.rs
+!bench/src
+!vendor/sqlx-postgres
+# As in crates/luau-sys/build.rs.
+!vendor/luau/Common
+!vendor/luau/Ast
+!vendor/luau/Bytecode
+!vendor/luau/Compiler
+!vendor/luau/VM
+!vendor/luau/CodeGen
+!vendor/luau/Config
+!vendor/luau/Require
+!vendor/luau/Analysis
+!vendor/luau/CLI/include
+!vendor/luau/CLI/src/FileUtils.cpp
+# Such as `.env` and `.git`.
+**/.*
+**/target
