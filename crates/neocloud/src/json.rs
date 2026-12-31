@@ -16,6 +16,7 @@ use crate::library::module;
 pub const MODULE: Module = module(c"@neocloud-host/json", || {
     vec![
         Offer::new(c"parse", parse),
+        Offer::new(c"value", value),
         Offer::new(c"build", build),
         Offer::new(c"is_list", is_list),
         Offer::new(c"len", len),
@@ -25,6 +26,7 @@ pub const MODULE: Module = module(c"@neocloud-host/json", || {
         Offer::new(c"put", put),
         Offer::new(c"text", text),
         Offer::new(c"flatten", flatten),
+        Offer::new(c"flatten_for_table", flatten_for_table),
         Offer::new(c"no_room", || NO_ROOM.to_owned()),
     ]
 });
@@ -222,6 +224,18 @@ impl Json {
         Ok(())
     }
 
+    /// Fails if a script cannot have each number in this as it is.
+    fn check_numbers(&self) -> Outcome<()> {
+        match self {
+            Self::Number(number) => check_number(number),
+            Self::Container(container) => match &container.inside.borrow().content {
+                Content::List(items) => items.iter().try_for_each(Self::check_numbers),
+                Content::Map(fields) => fields.values().try_for_each(Self::check_numbers),
+            },
+            _ => Ok(()),
+        }
+    }
+
     /// Adds the tokens that [`read_tokens`] takes.
     fn add_tokens(&self, tokens: &mut Vec<Vec<u8>>) {
         let with = |kind: &[u8], rest: &str| [kind, rest.as_bytes()].concat();
@@ -248,6 +262,19 @@ impl Json {
             },
         }
     }
+}
+
+/// An integer is an `i64` or `u64` here, and Luau's numbers are `f64`, which leave some out beyond 2^53.
+fn check_number(number: &Number) -> Outcome<()> {
+    let signed = number.as_i64().map(i128::from);
+    let integer = signed.or_else(|| number.as_u64().map(i128::from));
+    // Compared as `i128`: back in its own type, 2^63 or 2^64 would become the largest integer again and look exact.
+    if integer.is_some_and(|integer| integer as f64 as i128 != integer) {
+        return error(&format!(
+            "the integer {number} has no exact Luau number. It stays exact in a JSON handle, or can be sent as a text"
+        ));
+    }
+    Ok(())
 }
 
 fn write_text(content: &str, text: &mut Vec<u8>) -> Outcome<()> {
@@ -313,9 +340,17 @@ impl Container {
 pub struct Found(Json);
 
 impl Found {
+    /// Fails for an integer that would be another one in the script. Those inside of a handle stay as they are.
+    fn new(value: Json) -> Outcome<Self> {
+        if let Json::Number(number) = &value {
+            check_number(number)?;
+        }
+        Ok(Self(value))
+    }
+
     /// For what the host has for a script, such as the rows of a database.
     pub fn from_document(document: Document) -> Outcome<Self> {
-        Json::from_document(document, 1).map(Self)
+        Self::new(Json::from_document(document, 1)?)
     }
 }
 
@@ -340,7 +375,7 @@ impl Value for Found {
         match value {
             Json::Null => <Option<bool> as Value>::give(None, state),
             Json::Boolean(boolean) => <bool as Value>::give(boolean, state),
-            // Any that `serde_json` reads has one, which can have lost digits.
+            // Any that `serde_json` reads has one, and `new` has refused an integer that would lose digits.
             Json::Number(number) => {
                 <f64 as Value>::give(number.as_f64().unwrap_or(f64::NAN), state)
             }
@@ -352,14 +387,19 @@ impl Value for Found {
     }
 }
 
-fn parse(text: &[u8]) -> Outcome<Found> {
+/// Any value, also one that is no container. [`value`] gives it to the script, so that a number it cannot have is not taken for broken JSON.
+fn parse(text: &[u8]) -> Outcome<Object<Json>> {
     // `serde_json` asks nobody how much it may take, so the most that this can be has to fit before.
     let mut room = Room::default();
     room.take(most_values(text) * BYTES_OF_VALUE + text.len())?;
     let document = serde_json::from_slice(text);
     let document = document.map_err(|error| TextError(error.to_string()))?;
     drop(room);
-    Found::from_document(document)
+    Json::from_document(document, 1).map(Object::new)
+}
+
+fn value(value: &Json) -> Outcome<Found> {
+    Found::new(value.clone())
 }
 
 /// There is one value at most, and one more behind each of these signs outside of a text.
@@ -466,7 +506,7 @@ fn get(value: &Json, name: &[u8]) -> Outcome<Found> {
         return error("a JSON object expected");
     };
     let found = str::from_utf8(name).ok().and_then(|name| fields.get(name));
-    Ok(Found(found.cloned().unwrap_or(Json::Null)))
+    Found::new(found.cloned().unwrap_or(Json::Null))
 }
 
 /// `place` starts at 1, as in Luau.
@@ -476,7 +516,7 @@ fn at(value: &Json, place: usize) -> Outcome<Found> {
         return error("a JSON array expected");
     };
     let found = place.checked_sub(1).and_then(|index| items.get(index));
-    Ok(Found(found.cloned().unwrap_or(Json::Null)))
+    Found::new(found.cloned().unwrap_or(Json::Null))
 }
 
 fn set(object: &Json, name: &[u8], value: &Json) -> Outcome<()> {
@@ -504,10 +544,17 @@ fn text(value: &Json) -> Outcome<Vec<u8>> {
     Ok(text)
 }
 
+/// For the host, so each integer stays as it is.
 fn flatten(value: &Json) -> Vec<Vec<u8>> {
     let mut tokens = Vec::new();
     value.add_tokens(&mut tokens);
     tokens
+}
+
+/// For `to_table`, which makes Luau numbers from the tokens.
+fn flatten_for_table(value: &Json) -> Outcome<Vec<Vec<u8>>> {
+    value.check_numbers()?;
+    Ok(flatten(value))
 }
 
 #[cfg(test)]
@@ -516,7 +563,7 @@ mod tests {
 
     fn parsed(source: &str) -> Json {
         parse(source.as_bytes())
-            .map_or_else(|TextError(problem)| panic!("{problem}"), |found| found.0)
+            .map_or_else(|TextError(problem)| panic!("{problem}"), Object::into_inner)
     }
 
     fn text_of(value: &Json) -> String {
@@ -551,6 +598,55 @@ mod tests {
             panic!("the document is not taken");
         };
         assert_eq!(text_of(&found.0), source);
+    }
+
+    #[test]
+    fn an_integer_is_given_exactly_or_not_at_all() {
+        for (integer, is_exact) in [
+            ("0", true),
+            ("-9007199254740991", true),
+            ("9007199254740992", true),
+            ("9007199254740993", false),
+            ("-9007199254740993", false),
+            ("9007199254740994", true),
+            // The limits of `i64`.
+            ("9223372036854775807", false),
+            ("-9223372036854775807", false),
+            ("-9223372036854775808", true),
+            // Only a `u64` has these. The last one but one is the largest that `f64` has too.
+            ("9223372036854775808", true),
+            ("9223372036854775809", false),
+            ("18446744073709549568", true),
+            ("18446744073709551615", false),
+            // These are no integers for `serde_json`.
+            ("18446744073709551616", true),
+            ("9007199254740993.0", true),
+            ("1e300", true),
+        ] {
+            let list = parsed(&format!("[{integer}]"));
+            let map = parsed(&format!(r#"{{"a":{integer}}}"#));
+            let nested = parsed(&format!(r#"[{{"a":[{integer}]}}]"#));
+            let document = serde_json::from_str(integer).unwrap();
+            for (way, result) in [
+                ("at", at(&list, 1).map(drop)),
+                ("get", get(&map, b"a").map(drop)),
+                ("value", value(&parsed(integer)).map(drop)),
+                ("document", Found::from_document(document).map(drop)),
+                ("table", flatten_for_table(&nested).map(drop)),
+            ] {
+                let problem = result.err().map(|TextError(problem)| problem);
+                assert_eq!(problem.is_none(), is_exact, "{way} {integer}: {problem:?}");
+                let has_integer = problem.is_none_or(|problem| problem.contains(integer));
+                assert!(has_integer, "{way} {integer}");
+            }
+            if !is_exact {
+                // The containers around it are there, with the same integer.
+                assert!(at(&nested, 1).is_ok());
+                assert_eq!(text_of(&list), format!("[{integer}]"));
+                let tokens = flatten(&list);
+                assert_eq!(tokens[1], format!("n{integer}").into_bytes());
+            }
+        }
     }
 
     #[test]

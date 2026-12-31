@@ -26,7 +26,7 @@ type Add = (tokens: { string }, value: any) -> ()
 
 -- As `json.flatten`, but a handle can be there too.
 local function add_value(tokens: { string }, value: any)
-	if type(value) == "userdata" then
+	if type(value) == "userdata" and value ~= json.api.null then
 		for _, token in native_json.flatten(value) do
 			table.insert(tokens, token)
 		end

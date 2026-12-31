@@ -307,7 +307,7 @@ mod tests {
     /// Modules that load without a server, each with all that an app finds in it.
     const HELPERS: [(&str, &str); 8] = [
         ("env", "get"),
-        ("json", "array decode encode object"),
+        ("json", "array decode encode null object"),
         ("kv", "delete get put"),
         ("log", "warn"),
         ("sql", "batch exec query"),
@@ -837,6 +837,118 @@ mod tests {
             local short = json.decode('[1,2,3]'):to_table()
             table.remove(short)
             assert(json.encode(short) == '[1,2]')",
+        );
+    }
+
+    #[test]
+    fn an_array_from_to_table_is_as_long_as_the_script_makes_it() {
+        passes(
+            "local json = require('@neocloud/json')
+            local function list() return json.decode('[1,null,2]'):to_table() end
+            local compacted = list()
+            assert(#compacted == 3 and compacted[2] == json.null)
+            compacted[2] = compacted[3]
+            compacted[3] = nil
+            assert(json.encode(compacted) == '[1,2]', json.encode(compacted))
+            local cleared = list()
+            table.clear(cleared)
+            assert(json.encode(cleared) == '[]', json.encode(cleared))
+            local removed = list()
+            table.remove(removed)
+            assert(json.encode(removed) == '[1,null]', json.encode(removed))
+            -- A place without anything is no `null`.
+            local gap = list()
+            gap[2] = nil
+            assert(not pcall(json.encode, gap))",
+        );
+    }
+
+    #[test]
+    fn an_object_from_to_table_keeps_each_null() {
+        passes(
+            r#"local json = require('@neocloud/json')
+            local source = '{"a":null,"b":{"c":null,"d":[null]},"e":1}'
+            local value = json.decode(source):to_table()
+            assert(value.a == json.null and value.b.c == json.null and value.b.d[1] == json.null)
+            assert(json.encode(value) == source, json.encode(value))
+            value.e, value.f = 2, json.null
+            assert(json.encode(value) == '{"a":null,"b":{"c":null,"d":[null]},"e":2,"f":null}', json.encode(value))
+            -- Without its name, it is gone.
+            value.a, value.b = nil, nil
+            assert(json.encode(value) == '{"e":2,"f":null}', json.encode(value))"#,
+        );
+    }
+
+    #[test]
+    fn null_is_one_value_that_nobody_can_change() {
+        passes(
+            r#"local json = require('@neocloud/json')
+            local http = require('@neocloud/http')
+            local null = json.null
+            assert(null ~= nil and typeof(null) == 'null' and tostring(null) == 'null')
+            assert(getmetatable(null) == 'the JSON null')
+            assert(not pcall(function() null.a = 1 end) and not pcall(setmetatable, null, {}))
+            assert(json.encode(null) == 'null' and json.encode({ null, a = nil }) == '[null]')
+            assert(http.response(200, null).status == 200)
+            -- Handles take it as they do `nil`, and still give `nil`.
+            local object, array = json.object(), json.array()
+            object:set('a', null)
+            object:set('b', nil)
+            object:set('c', { null })
+            assert(object:get('a') == nil and object:get('b') == nil and object:get('c'):get(1) == nil)
+            assert(json.encode(object) == '{"a":null,"b":null,"c":[null]}', json.encode(object))
+            array:push(null)
+            array:push(1)
+            array:set(2, null)
+            assert(array:len() == 2 and array:get(1) == nil and json.encode(array) == '[null,null]')
+            assert(json.decode('null') == nil)"#,
+        );
+    }
+
+    #[test]
+    fn kv_and_sql_take_null_from_a_table() {
+        let script = r#"local json, kv, sql = require('@neocloud/json'), require('@neocloud/kv'), require('@neocloud/sql')
+            kv.put('a', json.decode('{"a":null,"b":[null]}'):to_table())
+            assert(json.encode(kv.get('a')) == '{"a":null,"b":[null]}')
+            kv.put('a', json.null)
+            assert(kv.get('a') == nil and kv.delete('a'))
+            -- It gets as far as the database, which is not here.
+            local ok, problem = pcall(sql.query, 'SELECT $1, $2', { json.null, { a = json.null } })
+            assert(not ok and string.find(problem, 'has no database for apps', 1, true), problem)"#;
+        run(ALL, &[], script).unwrap();
+    }
+
+    #[test]
+    fn an_integer_that_luau_has_not_stays_in_its_handle() {
+        passes(
+            r#"local json = require('@neocloud/json')
+            for _, integer in { '9007199254740993', '-9007199254740993', '9223372036854775807', '18446744073709551615' } do
+                local source = `\{"id":{integer},"list":[{integer}]}`
+                local value = json.decode(source)
+                for _, read in {
+                    function() return value:get('id') end,
+                    function() return value:get('list'):get(1) end,
+                    function() return value:to_table() end,
+                    function() return value:get('list'):to_table() end,
+                    function() return json.decode(integer) end,
+                } do
+                    local ok, problem = pcall(read)
+                    assert(not ok and string.find(problem, `the integer {integer} has no exact Luau number`, 1, true), problem)
+                    assert(string.find(problem, './main.luau:', 1, true) == 1, problem)
+                    assert(not string.find(problem, 'is not JSON', 1, true), problem)
+                end
+                local outer = json.array()
+                outer:push(value)
+                assert(json.encode(value) == source and json.encode(outer) == `[{source}]`)
+            end
+            -- Those that it has go there and back, also beyond 2^53.
+            for _, integer in {
+                '9007199254740992', '9007199254740994', '1152921504606846976', '-9223372036854775808', '9223372036854775808', '18446744073709549568',
+            } do
+                local value = json.decode(`[{integer}]`)
+                assert(json.encode(value:to_table()) == `[{integer}]`, json.encode(value:to_table()))
+                assert(json.encode(value:get(1)) == integer, json.encode(value:get(1)))
+            end"#,
         );
     }
 

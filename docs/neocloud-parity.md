@@ -57,6 +57,7 @@ In detail:
 - `request.path` is as it was sent, so `%20` stays. `request.node` is gone.
 - An app finds its own files by their paths, as in `require("./lib/text")`. `require("lib.text")` is an error.
 - A table for JSON must be a list without gaps or have only texts as names. The original one could leave out what did not fit.
+- [`to_table()` gives `json.null` for a `null`](../requirements/NEOCLOUD.md#apps-with-a-manifest), which counts as true in a condition, and an integer that Luau has not exactly is an error.
 - A failed request answers 500 with a fixed text. The reason is on the output of the server.
 
 An app without a `neocloud.json` is a program that calls `serve` of `@lute/net/server`. The server uses only its `.luau`, `.lua` and `.luaurc` files, and its `public/` does nothing.

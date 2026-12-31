@@ -70,7 +70,7 @@ These are all modules that `apis` can name:
 | Module | What it has |
 | --- | --- |
 | `@neocloud/http` | `on_request(handler)` and `response(status, body?, headers?)` |
-| `@neocloud/json` | `object()`, `array()`, `decode(text)` and `encode(value)` |
+| `@neocloud/json` | `object()`, `array()`, `decode(text)`, `encode(value)` and the value `null` |
 | `@neocloud/sql` | `query(sql, params?)` gives the rows, `exec(sql, params?)` how many it changed, and `batch(statements)` runs all in one transaction or none |
 | `@neocloud/kv` | `get(key)`, `put(key, value)` and `delete(key)`, for JSON values of this app |
 | `@neocloud/env` | `get(name)`, for the `vars` of the manifest. They are no secrets |
@@ -83,7 +83,12 @@ These are all modules that `apis` can name:
 - A request has `method`, `path` and `query`, and the methods `header(name)`, `param(name)`, `text()`, `json()` and `length()`.
 - A handler returns a text, a table or JSON handle, a response, or `nil` for a 204. An empty table is `{}`, and `json.array()` is `[]`.
 - JSON objects and arrays come as handles, also from `request:json()`, SQL and KV: objects have `get(name)` and `set(name, value)`, arrays `get(place)`, `set(place, value)` and `push(value)`, and both `len()` and `to_table()`.
-  `null` is `nil`. `get` leads into the same document, and `set` and `push` make a copy.
+  `get` leads into the same document, and `set` and `push` make a copy.
+- `get` and `decode` give `nil` for a `null`. In the tables of `to_table()`, it is `json.null` instead, in arrays and objects, so it is still there when the table becomes JSON again.
+  Compare with `value == json.null`: it is not `nil`, and counts as true in a condition. A table for JSON can have it anywhere, and `set`, `push`, `encode`, KV and the parameters of SQL take it too.
+  To remove an item or a field from a table, use `table.remove` or `nil`.
+- A JSON handle keeps each integer from -2^63 to 2^64 - 1 exactly, such as a `bigint` of PostgreSQL. Luau's numbers leave some out beyond 2^53. For one of these, such as 9007199254740993, `get`, `decode` and
+  `to_table()` are an error, and never give another integer. The handle around it can still be returned or stored. To read such a number, select it as `::text`. Larger integers are rounded when they are read, as in any `f64`.
 - A statement of `batch` is `{ sql = ..., params = ..., rows = true }`. Its result has `rows` with that `rows`, and `rows_affected` without it.
 
 Beside these modules, the app has Luau's own libraries and its own files. It gets no `@lute`, `@std`, `@sqlx`, `@rust` or `@neoc`, and nothing for files of the server, its environment, processes,

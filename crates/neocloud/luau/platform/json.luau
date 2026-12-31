@@ -11,6 +11,11 @@ JSON values as handles, for `@neocloud/json` and `@neocloud/http`. The document 
 `get` gives a text, number or boolean as it is, `nil` for `null` and for what is not there, and a handle for an object or array. That is the one in the document,
 so a change is seen there. `set` and `push` make a copy of what they get.
 
+`to_table` gives plain tables, with `json.null` for each `null`, because a table keeps no `nil`. That is one value, always the same, so compare it with `==`. It is
+no `nil`, and so counts as true in a condition. Whatever takes a value takes it as `null`, as it does `nil`.
+
+An integer that no Luau number has exactly, such as 2^53 + 1, stays as it is in the document. `get` and `to_table` refuse it.
+
 `level` is whose line is in front of an error, as for Luau's `error`, from the function that has this parameter. With 0, there is none.
 ]]
 local native = require("@neocloud-host/json")
@@ -38,8 +43,15 @@ local DEEPEST = 127
 
 -- What `to_table` gives an array, so that an empty one does not become an object when it comes back.
 local LIST = table.freeze({})
--- How many places an array from `to_table` had, if one of them was `null`: Luau does not count these. Others have the length that the script gives them.
-local lengths: { [any]: number } = setmetatable({}, { __mode = "k" }) :: any
+
+-- `null` in plain tables. A userdata without anything in it, so no script can change it. It is no handle: check for it before a userdata is taken for one.
+local NULL: any = handles.new(table.freeze({
+	__metatable = "the JSON null",
+	__tostring = function(): string
+		return "null"
+	end,
+	__type = "null",
+}))
 
 local function further(level: number): number
 	return if level == 0 then 0 else level + 1
@@ -70,14 +82,9 @@ local function flatten_table(value: { [any]: any }, tokens: { string }, depth: n
 	end
 	if getmetatable(value :: any) == LIST or (count > 0 and rawlen(value) == count) then
 		table.insert(tokens, "[")
-		local length = lengths[value] or 0
-		local place, seen = 0, 0
-		while place < length or seen < count do
-			place += 1
+		for place = 1, count do
 			local item = rawget(value, place)
-			if item ~= nil then
-				seen += 1
-			elseif place > length then
+			if item == nil then
 				error("a table with gaps, or with both items and names, is no JSON", 0)
 			end
 			flatten(item, tokens, depth + 1)
@@ -99,7 +106,7 @@ end
 -- Adds the tokens that `native.build` takes.
 function flatten(value: any, tokens: { string }, depth: number)
 	local kind = type(value)
-	if kind == "nil" then
+	if value == nil or value == NULL then
 		table.insert(tokens, "z")
 	elseif kind == "boolean" then
 		table.insert(tokens, if value then "t" else "f")
@@ -107,9 +114,13 @@ function flatten(value: any, tokens: { string }, depth: number)
 		if value ~= value or math.abs(value) == math.huge then
 			error(`the number {value} is no JSON`, 0)
 		end
-		-- So that a large whole number does not get an exponent, and with it a point.
-		local is_whole = value % 1 == 0 and math.abs(value) < 2 ^ 53
-		table.insert(tokens, "n" .. if is_whole then string.format("%d", value) else tostring(value))
+		-- So that a whole number does not get an exponent, and with it a point. From 2^53 on, `tostring` ends in zeros that make another integer of it.
+		local size = if value % 1 == 0 then math.abs(value) else math.huge
+		local text = if size < 2 ^ 53
+			then string.format("%d", value)
+			elseif size < 2 ^ 64 then string.format("%.0f", value)
+			else tostring(value)
+		table.insert(tokens, "n" .. text)
 	elseif kind == "string" then
 		table.insert(tokens, "s" .. value)
 	elseif kind == "table" then
@@ -123,7 +134,7 @@ end
 
 -- What the native functions take for a value: a handle is that already.
 local function build(level: number, value: any): any
-	if type(value) == "userdata" then
+	if type(value) == "userdata" and value ~= NULL then
 		return value
 	end
 	local tokens = {}
@@ -135,24 +146,19 @@ local function build(level: number, value: any): any
 end
 
 local function to_table(value: any): any
-	local tokens = try(2, native.flatten, value)
+	local tokens = try(2, native.flatten_for_table, value)
 	local place = 0
 	local function read(): any
 		place += 1
 		local token = tokens[place]
 		local kind, content = string.sub(token, 1, 1), string.sub(token, 2)
 		if kind == "[" then
-			local list, count, has_null = {}, 0, false
+			local list, count = {}, 0
 			while tokens[place + 1] ~= "]" do
 				count += 1
-				local item = read()
-				list[count] = item
-				has_null = has_null or item == nil
+				list[count] = read()
 			end
 			place += 1
-			if has_null then
-				lengths[list] = count
-			end
 			return setmetatable(list, LIST)
 		elseif kind == "{" then
 			local map = {}
@@ -168,7 +174,7 @@ local function to_table(value: any): any
 		elseif kind == "n" then
 			return tonumber(content)
 		elseif kind == "z" then
-			return nil
+			return NULL
 		end
 		return kind == "t"
 	end
@@ -267,7 +273,7 @@ local function parse(level: number, text: string, what: string): any
 	if not ok then
 		error(`{what}: {value}`, further(level))
 	end
-	return found(value)
+	return found(try(further(level), native.value, value))
 end
 
 local function encode(level: number, value: any): string
@@ -276,6 +282,8 @@ end
 
 return table.freeze({
 	api = table.freeze({
+		-- For a `null` in a plain table. `to_table` gives it too, but `get` and `decode` give `nil`.
+		null = NULL,
 		-- The text of a handle or of plain data. A table without anything in it is an object, unless it is from `to_table` of an array.
 		encode = function(value: any): string
 			return encode(2, value)

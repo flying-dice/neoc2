@@ -41,7 +41,7 @@ end
 local function tokens_of(value: any): { string }
 	local tokens = {}
 	local ok, result
-	if type(value) == "userdata" then
+	if type(value) == "userdata" and value ~= json.api.null then
 		ok, result = pcall(native_json.flatten, value)
 		tokens = result
 	else
