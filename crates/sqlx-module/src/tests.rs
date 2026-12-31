@@ -135,6 +135,68 @@ fn parameters_get_the_types_of_the_sql() {
     }
 }
 
+/// `@neocloud/sql` gives a number of a script from 2^53 on as a float, and an integer of a JSON handle as it is.
+#[test]
+fn a_bigint_takes_no_float_that_may_be_rounded() {
+    const SQL: &str = "SELECT $1::bigint AS v";
+    let app = App::new("bigint");
+    let batch = |param: &Value, rows: bool| {
+        app.batch(json!([{ "sql": SQL, "params": [param], "rows": rows }]))
+    };
+    for size in [
+        9_007_199_254_740_992.0,
+        9_007_199_254_740_994.0,
+        9_223_372_036_854_775_808.0,
+        1e300,
+    ] {
+        for param in [json!(size), json!(-size)] {
+            let params = std::slice::from_ref(&param);
+            for (way, error) in [
+                ("query", app.pool.query(SQL, params).unwrap_err()),
+                ("exec", app.pool.exec(SQL, params).unwrap_err()),
+                ("batch", batch(&param, false).unwrap_err()),
+                ("batch with rows", batch(&param, true).unwrap_err()),
+            ] {
+                assert_eq!(error.code(), "encode", "{way} {param}: {error}");
+                let problem = "a whole number that a script has exactly";
+                assert!(error.to_string().contains(problem), "{way}: {error}");
+            }
+            // Compared there, because JSON of a `float8` has fewer digits.
+            let is_same = format!("$1::float8 = '{param}'::float8");
+            assert_eq!(app.value(&is_same, params), json!(true), "{param}");
+        }
+    }
+    for (param, expected) in [
+        (json!(9_007_199_254_740_991.0), 9_007_199_254_740_991),
+        (json!(-9_007_199_254_740_991.0), -9_007_199_254_740_991),
+        (json!(9_007_199_254_740_992_i64), 9_007_199_254_740_992),
+        (json!(-9_007_199_254_740_992_i64), -9_007_199_254_740_992),
+        (json!(9_007_199_254_740_993_i64), 9_007_199_254_740_993),
+        (json!(-9_007_199_254_740_993_i64), -9_007_199_254_740_993),
+        (json!(i64::MAX), i64::MAX),
+        (json!(i64::MIN), i64::MIN),
+    ] {
+        let params = std::slice::from_ref(&param);
+        let rows = json!([{ "v": expected }]);
+        assert_eq!(app.query(SQL, params), rows, "{param}");
+        assert_eq!(app.exec(SQL, params), 1, "{param}");
+        let results = batch(&param, true).unwrap();
+        assert_eq!(results, json!([{ "rows": rows }]), "{param}");
+    }
+    // In JSON, it is still the integer.
+    for (param, expected) in [
+        (json!(9_007_199_254_740_992.0), "9007199254740992"),
+        (json!(-9_007_199_254_740_994.0), "-9007199254740994"),
+        (json!(9_223_372_036_854_775_808.0), "9223372036854775808"),
+        (json!(0.5), "0.5"),
+    ] {
+        for expression in ["$1::json::text", "$1::jsonb::text"] {
+            let found = app.value(expression, std::slice::from_ref(&param));
+            assert_eq!(found, json!(expected), "{expression} with {param}");
+        }
+    }
+}
+
 /// As the app `notes` does it.
 #[test]
 fn sets_up_an_app() {

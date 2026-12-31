@@ -1,7 +1,7 @@
 //! Values on their way between JSON and PostgreSQL.
 
 use neoc_module::Data;
-use serde_json::{Map, Value};
+use serde_json::{Map, Number, Value};
 use sqlx::{
     AssertSqlSafe, Column, Postgres, Row, Type, TypeInfo, ValueRef,
     postgres::{PgArguments, PgConnection, PgRow, PgStatement, PgTypeInfo},
@@ -72,6 +72,7 @@ fn add(arguments: &mut PgArguments, of_postgres: &PgTypeInfo, value: &Value) -> 
             let json = match value {
                 // The script has made JSON of it already.
                 Value::String(json) => json.clone(),
+                Value::Number(number) => number_as_json(number),
                 _ => value.to_string(),
             };
             let mut bytes = json.into_bytes();
@@ -85,6 +86,12 @@ fn add(arguments: &mut PgArguments, of_postgres: &PgTypeInfo, value: &Value) -> 
             // `f64` does not have all of these.
             Some(whole) if name == "INT8" => {
                 return values::encode(arguments, of_postgres, Some(whole));
+            }
+            // Also 2^53 itself, because 2^53 + 1 is rounded to it.
+            None if name == "INT8" && is_beyond_exact(number) => {
+                return Err(format!(
+                    "it is {name} in the SQL, which takes a whole number that a script has exactly"
+                ));
             }
             _ => Data::Number(number.as_f64().unwrap_or(f64::NAN)),
         },
@@ -100,6 +107,23 @@ fn add(arguments: &mut PgArguments, of_postgres: &PgTypeInfo, value: &Value) -> 
         Value::Array(_) | Value::Object(_) => Data::Text(value.to_string()),
     };
     values::add(arguments, of_postgres, &data)
+}
+
+/// Whether the float can be another integer that was rounded.
+fn is_beyond_exact(number: &Number) -> bool {
+    let largest = values::LARGEST_EXACT as f64;
+    number.as_f64().is_some_and(|float| float.abs() >= largest)
+}
+
+/// `@neocloud/sql` gives a large whole number of a script as a float, so that `INT8` refuses it. In JSON, it is an integer all the same, if `i64` or `u64` has it.
+fn number_as_json(number: &Number) -> String {
+    let integers = -(2_f64.powi(63))..2_f64.powi(64);
+    match number.as_f64() {
+        Some(float) if number.is_f64() && is_beyond_exact(number) && integers.contains(&float) => {
+            format!("{float:.0}")
+        }
+        _ => number.to_string(),
+    }
 }
 
 /// A value whose binary form only PostgreSQL knows, such as a `timestamptz`.

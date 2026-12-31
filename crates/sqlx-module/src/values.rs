@@ -11,7 +11,7 @@ use sqlx::{
 use crate::error::Error;
 
 /// Every whole number up to this one is a number in scripts too.
-const LARGEST_EXACT: i64 = 1 << 53;
+pub const LARGEST_EXACT: i64 = 1 << 53;
 
 pub fn arguments(statement: &PgStatement, parameters: &[Data]) -> Result<PgArguments, Error> {
     let types = types(statement, parameters.len())?;

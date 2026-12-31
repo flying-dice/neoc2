@@ -149,6 +149,75 @@ Feature: Use NeoCloud's resources in an app
     # The numbers of the first try are used up.
     And `POST /apps/notes/api/import` with the header `Content-Type: application/json` and the body "[{"text":"Pears","tags":[{"of":["Ada"]}]}]" answers 200 with "[{"rows_affected":1},{"rows":[{"doc":[{"id":3,"tags":[{"of":["Ada"]}],"text":"Pears"}]}]}]"
 
+  Scenario: A number that Luau may have rounded is no `bigint`, and an integer in a JSON handle is
+    Given a file `numbers/neocloud.json` containing:
+      """
+      { "apis": ["neocloud:http", "neocloud:json", "neocloud:sql"] }
+      """
+    And a file `numbers/main.luau` containing:
+      """
+      local http = require("neocloud:http")
+      local json = require("neocloud:json")
+      local sql = require("neocloud:sql")
+
+      local SQL = "SELECT $1::bigint AS id"
+      -- Each gives what it has found as a text.
+      local ways = {
+        query = function(params)
+          return json.encode(sql.query(SQL, params))
+        end,
+        exec = function(params)
+          return tostring(sql.exec(SQL, params))
+        end,
+        batch = function(params)
+          return json.encode(sql.batch({ { sql = SQL, params = params, rows = true } }):get(1):get("rows"))
+        end,
+      }
+
+      http.on_request(function()
+        local wrong = {}
+        local function check(is_right, what)
+          if not is_right then
+            table.insert(wrong, what)
+          end
+        end
+        for way, run in ways do
+          local function takes(params, integer)
+            local ok, result = pcall(run, params)
+            local expected = if way == "exec" then "1" else '[{"id":' .. integer .. "}]"
+            check(ok and result == expected, way .. " " .. integer .. ": " .. tostring(result))
+          end
+          for _, sign in { 1, -1 } do
+            for _, size in { 2 ^ 53, 2 ^ 53 + 2, 2 ^ 60, 2 ^ 63 } do
+              local ok, problem = pcall(run, { sign * size })
+              local is_refused = not ok and string.find(tostring(problem), "a whole number that a script has exactly", 1, true)
+              check(is_refused, way .. " took " .. sign * size)
+            end
+            takes({ sign * 7 }, string.format("%d", sign * 7))
+            takes({ sign * (2 ^ 53 - 1) }, string.format("%d", sign * (2 ^ 53 - 1)))
+          end
+          for _, integer in {
+            "9007199254740992", "-9007199254740992", "9007199254740993", "-9007199254740993", "9223372036854775807", "-9223372036854775808",
+          } do
+            takes(json.decode("[" .. integer .. "]"), integer)
+          end
+        end
+        -- Other types take the same numbers as before.
+        for _, number in { 2 ^ 53, -(2 ^ 53), 2 ^ 53 + 2, 2 ^ 63 } do
+          local is_same = string.format("SELECT $1::float8 = '%.0f'::float8 AS v", number)
+          check(sql.query(is_same, { number }):get(1):get("v"), "float8 " .. number)
+          for _, value in { number, { id = number } } do
+            local text = sql.query("SELECT $1::json::text AS v", { value }):get(1):get("v")
+            check(text == json.encode(value), "json " .. text)
+          end
+        end
+        return "wrong: " .. table.concat(wrong, ", ")
+      end)
+      """
+    And a PostgreSQL for apps
+    When I run `neocloud dev numbers`
+    Then `GET /apps/numbers/` answers 200 with "wrong: "
+
   Scenario: An app neither sees nor changes the rows of another
     Given a server with a database
     When I deploy the folder `notes` as `ada`

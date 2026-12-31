@@ -30,6 +30,9 @@ local function add_value(tokens: { string }, value: any)
 		for _, token in native_json.flatten(value) do
 			table.insert(tokens, token)
 		end
+	elseif type(value) == "number" and math.abs(value) >= 2 ^ 53 and math.abs(value) < 2 ^ 64 then
+		-- It may have been rounded already. As a float, a `bigint` does not take it, unlike an integer of a handle. The exponent changes no digit.
+		table.insert(tokens, "n" .. string.format("%.0fe0", value))
 	else
 		json.flatten(value, tokens, 1)
 	end

@@ -89,6 +89,8 @@ These are all modules that `apis` can name:
   To remove an item or a field from a table, use `table.remove` or `nil`.
 - A JSON handle keeps each integer from -2^63 to 2^64 - 1 exactly, such as a `bigint` of PostgreSQL. Luau's numbers leave some out beyond 2^53. For one of these, such as 9007199254740993, `get`, `decode` and
   `to_table()` are an error, and never give another integer. The handle around it can still be returned or stored. To read such a number, select it as `::text`. Larger integers are rounded when they are read, as in any `f64`.
+- As a parameter of SQL, a `bigint` takes a Luau number only between -2^53 and 2^53, without these two, because a larger one may have been rounded. An integer in a JSON array of parameters, such as
+  `json.decode("[9007199254740993]")`, goes there exactly.
 - A statement of `batch` is `{ sql = ..., params = ..., rows = true }`. Its result has `rows` with that `rows`, and `rows_affected` without it.
 
 Beside these modules, the app has Luau's own libraries and its own files. It gets no `@lute`, `@std`, `@sqlx`, `@rust` or `@neoc`, and nothing for files of the server, its environment, processes,
