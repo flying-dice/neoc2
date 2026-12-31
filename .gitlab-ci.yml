@@ -24,6 +24,7 @@ workflow:
     - when: always
 
 barricade:
+  image: node:24-alpine
   tags: [github] # the existing Enterprise GitHub bridge runner, which submits to Barricade2
   timeout: 1h
 
@@ -148,7 +149,7 @@ performance-on-main:
 
 # GitLab compares the Code Quality findings of a merge request only if the commit of main that it starts from has a pipeline, whatever is in it.
 code-quality-base:
-  image: alpine:3
+  image: node:24-alpine
   tags: [github]
   timeout: 5m
   rules:
