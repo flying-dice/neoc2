@@ -13,6 +13,7 @@ flate2 = "1"
 getrandom = "0.4"
 hyper = { version = "1", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "0.1", default-features = false, features = ["service", "tokio"] }
+icu_casemap = "2.4"
 luau-vm = { path = "../luau-vm" }
 md-5 = "0.11"
 neoc-module = { path = "../neoc-module" }
@@ -27,6 +28,9 @@ subtle = "2"
 tar = { version = "0.4", default-features = false }
 tokio = { version = "1.55", default-features = false, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-io-timeout = "1.2"
+unicode-segmentation = "1.14"
+url = "2.5"
+uuid = { version = "1.30", default-features = false }
 
 [dev-dependencies]
 cucumber = "0.23"

@@ -29,6 +29,21 @@ pub const MODULE: Module = module(c"net_server", || {
     ]
 });
 
+/// The same for `@neocloud/http`, whose requests are not those of Lute.
+pub const PLATFORM_MODULE: Module = module(c"@neocloud-host/server", || {
+    vec![
+        Offer::new(c"listen", listen),
+        Offer::new_async(c"next_request", next_request),
+        Offer::new(c"received", received),
+        Offer::new(c"waited", waited),
+        Offer::new(c"respond", respond),
+        Offer::new(c"param", param),
+        Offer::new(c"lossy_text", |bytes: &[u8]| {
+            String::from_utf8_lossy(bytes).into_owned()
+        }),
+    ]
+});
+
 pub struct Request {
     pub head: Head,
     pub body: Body,
@@ -224,18 +239,50 @@ async fn next_request(server: usize) -> Option<usize> {
 fn request(
     number: usize,
 ) -> Result<((String, String), (Vec<u8>, (Vec<Vec<u8>>, Vec<Vec<u8>>))), TextError> {
-    let content =
-        with_connection(|connection| connection.waiting.requests.get_mut(&number)?.content.take());
-    let (head, body) = content
-        .flatten()
-        .ok_or_else(|| TextError("the request is over".to_owned()))?;
-    let headers = head.headers.into_iter();
-    let headers = headers.flat_map(|(name, value)| [name.into_bytes(), value]);
+    let (head, body) = take_content(number)?;
     let query = query::read(head.query.into_bytes());
     Ok((
         (head.method, head.path),
-        (body.content, (headers.collect(), query)),
+        (body.content, (flat(head.headers), query)),
     ))
+}
+
+/// The method, the path, what is behind the `?`, the headers as in [`request`], and the body. This can be read once.
+#[expect(clippy::type_complexity, reason = "scripts get these as five results")]
+fn received(
+    number: usize,
+) -> Result<((String, String), (String, (Vec<Vec<u8>>, Vec<u8>))), TextError> {
+    let (mut head, body) = take_content(number)?;
+    if head.query.starts_with('?') {
+        head.query.remove(0);
+    }
+    Ok((
+        (head.method, head.path),
+        (head.query, (flat(head.headers), body.content)),
+    ))
+}
+
+fn take_content(number: usize) -> Result<(Head, Body), TextError> {
+    let content =
+        with_connection(|connection| connection.waiting.requests.get_mut(&number)?.content.take());
+    content
+        .flatten()
+        .ok_or_else(|| TextError("the request is over".to_owned()))
+}
+
+/// Each name with its value behind it.
+fn flat(headers: Vec<(String, Vec<u8>)>) -> Vec<Vec<u8>> {
+    let headers = headers.into_iter();
+    headers
+        .flat_map(|(name, value)| [name.into_bytes(), value])
+        .collect()
+}
+
+/// The first value with this name in a query, both decoded as in a form.
+fn param(query: &[u8], name: &[u8]) -> Option<String> {
+    let mut pairs = url::form_urlencoded::parse(query);
+    let (_, value) = pairs.find(|(other, _)| other.as_bytes() == name)?;
+    Some(value.into_owned())
 }
 
 /// For how many seconds the request has waited since the server got it, or 0 if there is none with this number.
@@ -285,6 +332,22 @@ fn copy_answer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_parameter_is_decoded_as_in_a_form() {
+        let query = "q=red+pears%21&q=2&empty=&bare&%61b=c&bad=%zz%ff";
+        for (name, value) in [
+            ("q", Some("red pears!")),
+            ("empty", Some("")),
+            ("bare", Some("")),
+            ("ab", Some("c")),
+            ("bad", Some("%zz\u{fffd}")),
+            ("other", None),
+        ] {
+            let found = param(query.as_bytes(), name.as_bytes());
+            assert_eq!(found.as_deref(), value, "{name}");
+        }
+    }
 
     #[test]
     fn requests_that_nobody_waits_for_do_not_pile_up() {

@@ -9,6 +9,7 @@ use std::{
 
 use neoc_module::{ErrorCode, interface};
 use sqlx_module::Pool;
+use tokio::{runtime::Handle, sync::Semaphore};
 
 /// Where the files of the module are for scripts, as those of Lute's library are under `@lute`.
 pub const FOLDER: &str = "@sqlx";
@@ -16,15 +17,41 @@ const NATIVE: &str = "@sqlx/native.luau";
 
 thread_local! {
     /// The one of the app whose VM this thread runs.
-    static POOL: RefCell<Option<Arc<Pool>>> = const { RefCell::new(None) };
+    static DATABASE: RefCell<Option<Database>> = const { RefCell::new(None) };
 }
 
-/// Runs scripts whose `connect` leads to this pool.
-pub fn connect<R>(pool: Option<Arc<Pool>>, run: impl FnOnce() -> R) -> R {
-    POOL.set(pool);
+/// Of one start of an app, for all its VMs: a clone is the same. It closes after the last one. No script gets any of this.
+#[derive(Clone)]
+pub struct Database {
+    pub pool: Arc<Pool>,
+    /// For `sql.rs`: as many statements at once as the pool has connections.
+    pub turns: Arc<Semaphore>,
+    /// Has the threads for these statements. The runtime of a VM would wait for them at its end.
+    pub server: Handle,
+}
+
+impl Database {
+    /// This must be called in the server's runtime.
+    pub fn new(pool: Pool) -> Self {
+        Self {
+            pool: Arc::new(pool),
+            turns: Arc::new(Semaphore::new(Pool::CONNECTIONS as usize)),
+            server: Handle::current(),
+        }
+    }
+}
+
+/// Runs scripts for which `connect` of `@sqlx` and `@neocloud/sql` lead to this database.
+pub fn connect<R>(database: Option<Database>, run: impl FnOnce() -> R) -> R {
+    DATABASE.set(database);
     let result = run();
-    POOL.set(None);
+    DATABASE.set(None);
     result
+}
+
+/// The one of the app whose script runs on this thread.
+pub fn current() -> Result<Database, NoDatabase> {
+    DATABASE.with_borrow(|database| database.clone().ok_or(NoDatabase))
 }
 
 /// The path of this file as [`FOLDER`] has it, and its source.
@@ -53,11 +80,10 @@ pub fn module() -> &'static interface::Module {
 
 /// Neither of the two waits: the first query connects.
 fn key_for(_url: &str) -> Result<String, NoDatabase> {
-    POOL.with_borrow(|pool| pool.as_ref().map(|pool| pool.key().to_owned()))
-        .ok_or(NoDatabase)
+    current().map(|database| database.pool.key().to_owned())
 }
 
-struct NoDatabase;
+pub struct NoDatabase;
 
 impl Display for NoDatabase {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {

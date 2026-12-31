@@ -15,7 +15,10 @@ use tokio::{sync::Notify, time::timeout};
 use crate::{
     app::{App, Name, Version},
     body::Rooms,
+    database::Database,
+    kv_store::KvStore,
     running::RunningApp,
+    services::Services,
 };
 
 pub type AnyError = Box<dyn Error + Send + Sync>;
@@ -34,6 +37,8 @@ pub struct Apps {
     port: u16,
     /// Each app gets one of its own, if there is a PostgreSQL.
     databases: Option<AppDatabases>,
+    /// Of all apps. Each gets to its own part with its [`Services`].
+    kv: Arc<KvStore>,
     by_name: RwLock<BTreeMap<Name, Live>>,
     /// Also of apps that are gone, while something still holds their room.
     rooms: Mutex<BTreeMap<Name, Rooms>>,
@@ -57,6 +62,16 @@ pub enum State {
     Failed,
 }
 
+impl State {
+    /// `None` if it does not run.
+    pub fn services(&self) -> Option<Arc<Services>> {
+        match self {
+            Self::Running(app) => Some(app.services.clone()),
+            Self::Starting | Self::Failed => None,
+        }
+    }
+}
+
 pub enum NotStarted {
     /// With what is wrong with the app.
     App(String),
@@ -74,23 +89,29 @@ impl Display for NotStarted {
 }
 
 impl Apps {
-    pub fn new(vms: usize, port: u16, databases: Option<AppDatabases>) -> Self {
+    pub fn new(vms: usize, port: u16, databases: Option<AppDatabases>, kv: KvStore) -> Self {
         Self {
             vms,
             port,
             databases,
+            kv: Arc::new(kv),
             by_name: RwLock::default(),
             rooms: Mutex::default(),
             changed: Notify::new(),
         }
     }
 
-    /// No request reaches it before [`Self::set`].
+    /// No request reaches it before [`Self::activate`], and what it publishes is held until then.
     pub async fn start(&self, app: Arc<App>) -> Result<State, NotStarted> {
-        let database = self.open_database(&app.name).await;
-        let database = database.map_err(|error| NotStarted::Database(app.name.clone(), error))?;
+        let database = if uses_database(&app) {
+            let database = self.open_database(&app.name).await;
+            database.map_err(|error| NotStarted::Database(app.name.clone(), error))?
+        } else {
+            None
+        };
         let rooms = self.rooms_of(&app.name);
-        let running = RunningApp::start(app, rooms, self.vms, self.port, database).await;
+        let services = Arc::new(Services::new(&app, self.kv.clone()));
+        let running = RunningApp::start(app, rooms, self.vms, self.port, database, services).await;
         let running = running.map_err(NotStarted::App)?;
         Ok(State::Running(Arc::new(running)))
     }
@@ -105,7 +126,7 @@ impl Apps {
     }
 
     /// Each start has a pool of its own, which closes after the last VM that uses it.
-    async fn open_database(&self, app: &Name) -> Result<Option<Arc<Pool>>, AnyError> {
+    async fn open_database(&self, app: &Name) -> Result<Option<Database>, AnyError> {
         let Some(databases) = &self.databases else {
             return Ok(None);
         };
@@ -114,10 +135,25 @@ impl Apps {
         let database = database.map_err(|_| "PostgreSQL does not answer")??;
         let database = database.options([("statement_timeout", LONGEST_STATEMENT)]);
         let pool = Pool::new(database, MOST_BYTES_OF_A_QUERY).map_err(|error| error.to_string())?;
-        Ok(Some(Arc::new(pool)))
+        Ok(Some(Database::new(pool)))
     }
 
-    /// In place of an earlier one, which still answers the requests that it has.
+    /// Gives a version the requests, once it is kept as the live one. Then the one before publishes nothing any more, and only then this one does.
+    ///
+    /// The caller lets no other change of this app run beside this, and does not drop it before its end.
+    pub async fn activate(&self, name: Name, version: Version, state: State) {
+        let earlier = self.get(&name).and_then(|live| live.state.services());
+        let services = state.services();
+        self.set(name, version, state);
+        if let Some(earlier) = earlier {
+            earlier.end().await;
+        }
+        if let Some(services) = services {
+            services.go_live(version).await;
+        }
+    }
+
+    /// In place of an earlier one, which still answers the requests that it has. An app that runs needs [`Self::activate`].
     pub fn set(&self, name: Name, version: Version, state: State) {
         let earlier = self.change().insert(name, Live { version, state });
         // Not while the lock is held.
@@ -142,11 +178,20 @@ impl Apps {
         self.read().get(name).cloned()
     }
 
-    /// `false` if there is none.
-    pub fn remove(&self, name: &Name) -> bool {
+    /// `false` if there is none. After this, it publishes nothing any more.
+    pub async fn remove(&self, name: &Name) -> bool {
         let removed = self.change().remove(name);
         self.changed.notify_waiters();
-        removed.is_some()
+        let Some(Live { state, .. }) = removed else {
+            return false;
+        };
+        let services = state.services();
+        // Its VMs need not wait for the end of this.
+        drop(state);
+        if let Some(services) = services {
+            services.end().await;
+        }
+        true
     }
 
     pub fn list(&self) -> Vec<(Name, Live)> {
@@ -167,14 +212,45 @@ impl Apps {
     }
 }
 
+/// One with a manifest has to name `@neocloud/sql` there. Any other has `@sqlx`.
+fn uses_database(app: &App) -> bool {
+    let manifest = app.manifest.as_ref();
+    manifest.is_none_or(|manifest| manifest.grants("@neocloud/sql"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::body::{Body, ROOM_FOR_ANSWERS};
+    use crate::{
+        app::{AppFiles, MAIN},
+        body::{Body, ROOM_FOR_ANSWERS},
+        manifest,
+    };
+
+    #[test]
+    fn a_manifest_has_to_ask_for_the_database() {
+        for (manifest, expected) in [
+            (None, true),
+            (Some("{}"), false),
+            (
+                Some(r#"{ "apis": ["neocloud:http", "neocloud:kv"] }"#),
+                false,
+            ),
+            (Some(r#"{ "apis": ["neocloud:sql"] }"#), true),
+            (Some(r#"{ "apis": ["@neocloud/sql"] }"#), true),
+        ] {
+            let mut files = BTreeMap::from([(MAIN.to_owned(), Vec::new())]);
+            if let Some(manifest) = manifest {
+                files.insert(manifest::FILE.to_owned(), manifest.into());
+            }
+            let app = App::new(Name::new("shop").unwrap(), AppFiles::from(files)).unwrap();
+            assert_eq!(uses_database(&app), expected, "{manifest:?}");
+        }
+    }
 
     #[test]
     fn an_app_keeps_its_rooms_while_something_holds_them() {
-        let apps = Apps::new(1, 0, None);
+        let apps = Apps::new(1, 0, None, KvStore::in_memory());
         let [shop, blog] = ["shop", "blog"].map(|name| Name::new(name).unwrap());
         let running = apps.rooms_of(&shop);
         assert!(Arc::ptr_eq(&apps.rooms_of(&shop).bodies, &running.bodies));
