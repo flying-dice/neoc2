@@ -128,6 +128,31 @@ pub trait Files {
         false
     }
 
+    /// Whether scripts can write `require("shop:pears")` for `require("@shop/pears")`, and `require("shop://fruit/pears")` for
+    /// `require("@shop/fruit/pears")`, which is the same alias, module and permission. Each part is such a bare name, and nothing is decoded. Any other
+    /// path means what it does without this. `resolveModule` and `typeofModule` in [`luau_functions`](crate::luau_functions) take such a name too.
+    /// A host with bare packages cannot have this too: then only those count. [`Vm::add_require`](crate::Vm::add_require) asks this once. The default is `false`.
+    fn has_schemes(&self) -> bool {
+        false
+    }
+
+    /// Whether what is at `from` can use this alias for the modules of [`Vm::add_require`](crate::Vm::add_require). Both are as for [`Self::alias`]. If
+    /// not, the alias means what it does without these modules. So a host can keep some for Luau files of its own. The default is `true`.
+    ///
+    /// For source that a script has loaded itself, [`Self::offers_rust_to_loaded`] decides, because the script chooses the name that `from` would come from.
+    fn offers_rust(&self, _name: &str, _from: &Path) -> bool {
+        true
+    }
+
+    /// As [`Self::offers_rust`], for source that a script has loaded with [`luau_functions`](crate::luau_functions), whatever name it gave that. This also
+    /// decides for other code that cannot be told apart from it: a file with the same name, and all code once scripts have used more than 1000 names in the VM.
+    ///
+    /// The default asks [`Self::offers_rust`] with an empty path, which is in no folder. So a host that offers an alias only to some folders keeps it from
+    /// this source. A host that offers it everywhere but in some folders must decide here.
+    fn offers_rust_to_loaded(&self, name: &str) -> bool {
+        self.offers_rust(name, Path::new(""))
+    }
+
     /// The module that a script must be [allowed](crate::Permissions) before it gets this file, which comes as the path
     /// from [`Self::real_path`]. For Luau files of the host itself.
     /// Without one, which is the default, every script gets the file.
@@ -260,9 +285,13 @@ pub(crate) unsafe fn push_require(l: *mut lua_State, navigator: *mut Navigator) 
     // SAFETY: as above, so nothing else is using the navigator now. `configure` fills in what the functions below need.
     unsafe {
         let context = navigator.cast();
-        let has_bare_packages = with_navigator(context, |navigator| navigator.has_bare_packages());
+        let (has_bare_packages, has_schemes) = with_navigator(context, |navigator| {
+            (navigator.has_bare_packages(), navigator.has_schemes())
+        });
         let push = if has_bare_packages {
             lute_push_require_with_bare_packages
+        } else if has_schemes {
+            lute_push_require_with_schemes
         } else {
             luarequire_pushrequire
         };
@@ -353,13 +382,20 @@ unsafe fn script_name<'a>(script: *const c_char) -> Option<Cow<'a, Path>> {
     }
 }
 
+/// The library calls this for each `require`, before it asks for an alias.
 unsafe extern "C-unwind" fn reset(
-    _: *mut lua_State,
+    l: *mut lua_State,
     context: *mut c_void,
     script: *const c_char,
 ) -> NavigateResult {
-    // SAFETY: called by Luau's library.
-    unsafe { go_to_named_script(context, script, Navigator::start_at_script) }
+    // SAFETY: called by Luau's library, in the call of `require`, with room for a few values.
+    unsafe {
+        let is_loaded = loaded::is_maybe_requirer(l);
+        with_navigator(context, |navigator| {
+            navigator.set_requirer_loaded(is_loaded);
+        });
+        go_to_named_script(context, script, Navigator::start_at_script)
+    }
 }
 
 /// Has the navigator go to the script with this name, in one of the ways that it has for that.

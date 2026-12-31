@@ -36,6 +36,9 @@ pub(crate) struct Navigator {
     modules: &'static [Module],
     permissions: Rc<dyn Permissions>,
     has_bare_packages: bool,
+    has_schemes: bool,
+    /// Whether the running `require` can come from source that a script has loaded. The name of that does not say whose code it is.
+    is_requirer_loaded: bool,
     /// Its path, without the suffix of its file.
     path: PathBuf,
     /// The same path as errors show it, from where relative paths start, such as `./pears` or `../pears`. `None` if they show the whole one. As in Lute, that
@@ -105,8 +108,13 @@ impl Navigator {
         modules: &'static [Module],
         permissions: Rc<dyn Permissions>,
     ) -> Self {
+        let has_bare_packages = files.has_bare_packages();
         Self {
-            has_bare_packages: files.has_bare_packages(),
+            has_bare_packages,
+            // A host cannot have both.
+            has_schemes: !has_bare_packages && files.has_schemes(),
+            // Until `require` says who calls it.
+            is_requirer_loaded: true,
             files,
             modules,
             permissions,
@@ -124,6 +132,14 @@ impl Navigator {
 
     pub(super) fn has_bare_packages(&self) -> bool {
         self.has_bare_packages
+    }
+
+    pub(super) fn has_schemes(&self) -> bool {
+        self.has_schemes
+    }
+
+    pub(super) fn set_requirer_loaded(&mut self, is_requirer_loaded: bool) {
+        self.is_requirer_loaded = is_requirer_loaded;
     }
 
     pub(super) fn set_deadline(&mut self, deadline: Option<Instant>) {
@@ -430,13 +446,22 @@ impl Navigator {
         // The library passes the name as it is written if another alias names it.
         let name = &name.to_ascii_lowercase();
         let rust_path = PathBuf::from(format!("@{name}"));
-        if self.is_rust_folder(&rust_path) {
+        if self.is_rust_folder(&rust_path) && self.is_rust_offered(name) {
             return self.go_to(rust_path, None, Place::Rust);
         }
         let path = self.files.alias(name, &self.path);
         match path.and_then(|path| from_host(&path)) {
             Some(path) => self.go_to(path, None, Place::Files),
             None => NAVIGATE_NOT_FOUND,
+        }
+    }
+
+    fn is_rust_offered(&self, name: &str) -> bool {
+        if self.is_requirer_loaded {
+            // The path comes from the name that a script chose, also that of a configuration which was found from there.
+            self.files.offers_rust_to_loaded(name)
+        } else {
+            self.files.offers_rust(name, &self.path)
         }
     }
 

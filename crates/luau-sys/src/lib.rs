@@ -84,6 +84,8 @@ pub struct lute_ModuleFiles {
     pub prepare_configuration: unsafe extern "C-unwind" fn(*mut lua_State, *mut c_void) -> c_int,
     /// Whether a bare name such as `pears` is `@pears`, as for [`lute_push_require_with_bare_packages`].
     pub has_bare_packages: bool,
+    /// Whether `shop:pears` is `@shop/pears`, as for [`lute_push_require_with_schemes`].
+    pub has_schemes: bool,
 }
 
 /// How the host counts what Luau's own tools take for a script. Neither function may unwind, or call anything in C++
@@ -339,11 +341,18 @@ unsafe extern "C-unwind" {
         init: luarequire_Configuration_init,
         context: *mut c_void,
     ) -> c_int;
+    /// As [`lute_push_require_with_bare_packages`], but takes `shop:pears` for `@shop/pears`, and no bare name.
+    pub fn lute_push_require_with_schemes(
+        l: *mut lua_State,
+        init: luarequire_Configuration_init,
+        context: *mut c_void,
+    ) -> c_int;
     pub fn lute_resolve_module(
         l: *mut lua_State,
         init: luarequire_Configuration_init,
         context: *mut c_void,
         has_bare_packages: bool,
+        has_schemes: bool,
     ) -> c_int;
 
     /// From `vm_memory_limit.cpp`. Lets a VM that `luaL_newstate` has made take no more bytes than this from now on, and
