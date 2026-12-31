@@ -18,16 +18,17 @@ use serde_json::Value;
 use tokio::{
     runtime::Handle,
     sync::{Mutex, Semaphore},
+    time::Instant,
 };
 
 use crate::{
     app::{App, Name, Version},
-    kv_store::{KvError, KvStore, REGISTRY_OWNER, check_key},
+    kv_store::{KvError, KvStore, LONGEST_OPERATION, REGISTRY_OWNER, check_key, end_by},
     settings::{self, Settings},
 };
 
 /// At the same time, of all VMs of the app. Their values are in the server's memory, where the limit of a VM does not count them.
-const MOST_OPERATIONS: usize = 16;
+pub const MOST_OPERATIONS: usize = 16;
 
 pub struct Services {
     app: Name,
@@ -75,6 +76,15 @@ impl Services {
             room: Arc::new(Semaphore::new(MOST_OPERATIONS)),
             entry: Mutex::new(Entry::Held(None)),
             is_replaced: AtomicBool::new(false),
+        }
+    }
+
+    /// So many VMs may start at the same time, so that each has room for an operation while it does.
+    pub fn most_starts(&self) -> usize {
+        if self.has_kv || self.has_registry {
+            MOST_OPERATIONS
+        } else {
+            usize::MAX
         }
     }
 
@@ -141,7 +151,9 @@ impl Services {
         let this = self.with_registry()?;
         check_key(key)?;
         let key = key.to_owned();
-        self.on_server(async move { this.publish(&key, value).await })
+        // Also for the wait for `entry`, which is not the store's.
+        let deadline = Instant::now() + LONGEST_OPERATION;
+        self.on_server(async move { end_by(deadline, this.publish(&key, value)).await })
             .await
     }
 
@@ -334,6 +346,29 @@ mod tests {
         assert_eq!(shop.kv_get("a").await, Err(KvError::Busy));
         drop(places);
         assert_eq!(shop.kv_get("a").await, Ok(None));
+    }
+
+    #[tokio::test]
+    async fn publishers_that_wait_for_each_other_have_one_limit() {
+        let store = Arc::new(KvStore::in_memory());
+        let services = start(&store, "apps", Some(DESKTOP));
+        services.go_live(Version::FIRST).await;
+        let turn = store.turn_of(&services.app).lock_owned().await;
+        let start = Instant::now();
+        let (first, second) = tokio::join!(
+            services.registry_put("apps", json!("1")),
+            services.registry_put("apps", json!("2")),
+        );
+        let unavailable = Err(KvError::Unavailable);
+        assert_eq!((first, second), (unavailable, unavailable));
+        let elapsed = start.elapsed();
+        assert!(elapsed < LONGEST_OPERATION * 3 / 2, "{elapsed:?}");
+
+        // Neither comes later.
+        drop(turn);
+        assert_eq!(services.registry_list(10).await, Ok(Vec::new()));
+        services.registry_put("apps", json!("3")).await.unwrap();
+        assert_eq!(services.registry_list(10).await, entry("3"));
     }
 
     /// As in a VM, whose thread has a runtime of its own.

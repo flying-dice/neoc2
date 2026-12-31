@@ -138,19 +138,19 @@ impl Apps {
         Ok(Some(Database::new(pool)))
     }
 
-    /// Gives a version the requests, once it is kept as the live one. Then the one before publishes nothing any more, and only then this one does.
+    /// Gives a version the requests, once it is kept as the live one. Before that, the one before stops publishing, and then this one starts to. So no
+    /// request reaches a version that still holds what it publishes. Until then, the one before answers.
     ///
     /// The caller lets no other change of this app run beside this, and does not drop it before its end.
     pub async fn activate(&self, name: Name, version: Version, state: State) {
         let earlier = self.get(&name).and_then(|live| live.state.services());
-        let services = state.services();
-        self.set(name, version, state);
         if let Some(earlier) = earlier {
             earlier.end().await;
         }
-        if let Some(services) = services {
+        if let Some(services) = state.services() {
             services.go_live(version).await;
         }
+        self.set(name, version, state);
     }
 
     /// In place of an earlier one, which still answers the requests that it has. An app that runs needs [`Self::activate`].
@@ -220,6 +220,8 @@ fn uses_database(app: &App) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use crate::{
         app::{AppFiles, MAIN},
@@ -246,6 +248,53 @@ mod tests {
             let app = App::new(Name::new("shop").unwrap(), AppFiles::from(files)).unwrap();
             assert_eq!(uses_database(&app), expected, "{manifest:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_version_gets_requests_only_once_what_it_publishes_is_live() {
+        let apps = Apps::new(1, 0, None, KvStore::in_memory());
+        let name = Name::new("apps").unwrap();
+        let start = async || {
+            let manifest = r#"{
+                "app": "apps",
+                "apis": ["neocloud:http"],
+                "resources": { "kv": { "registry": { "share": "*" } } },
+                "resource_allowlist": ["kv://apps/registry"]
+            }"#;
+            let script = "require('@neocloud/http').on_request(function() end)";
+            let files = BTreeMap::from([
+                (MAIN.to_owned(), script.as_bytes().to_vec()),
+                (manifest::FILE.to_owned(), manifest.into()),
+            ]);
+            let app = App::new(name.clone(), AppFiles::from(files)).unwrap();
+            let started = apps.start(Arc::new(app)).await;
+            started.ok().expect("it does not start")
+        };
+        let first = start().await;
+        let earlier = first.services().unwrap();
+        apps.activate(name.clone(), Version::FIRST, first).await;
+
+        let second = start().await;
+        let services = second.services().unwrap();
+        services.registry_put("apps", json!("2")).await.unwrap();
+        // So that the store does not take the entry yet.
+        let turn = apps.kv.turn_of(&name).lock_owned().await;
+        let next = Version::new(2).unwrap();
+        let activate = apps.activate(name.clone(), next, second);
+        let look = async {
+            while !earlier.is_replaced() {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(apps.get(&name).unwrap().version, Version::FIRST);
+            drop(turn);
+        };
+        tokio::join!(activate, look);
+
+        assert_eq!(apps.get(&name).unwrap().version, next);
+        let entry = |value: &str| Ok(vec![("apps".to_owned(), json!(value))]);
+        assert_eq!(services.registry_list(10).await, entry("2"));
+        services.registry_put("apps", json!("3")).await.unwrap();
+        assert_eq!(services.registry_list(10).await, entry("3"));
     }
 
     #[test]

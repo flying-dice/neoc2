@@ -82,10 +82,14 @@ impl RunningApp {
         let threads = SharedThreads::new(Pool::CONNECTIONS as usize);
         // With a database one after another, since `main.luau` can prepare tables and functions there. PostgreSQL fails if several do so at once, also
         // with `IF NOT EXISTS` or `OR REPLACE`.
-        let at_once = if database.is_some() { 1 } else { vms };
-        let start_some = async || {
+        let at_once = if database.is_some() {
+            1
+        } else {
+            running.services.most_starts()
+        };
+        let start_some = async |count: usize| {
             let (started, mut starts) = mpsc::unbounded_channel();
-            for _ in 0..at_once {
+            for _ in 0..count {
                 let vm = AppVm {
                     app: app.clone(),
                     services: running.services.clone(),
@@ -106,15 +110,18 @@ impl RunningApp {
             }
             // Only the threads have it then, so that `recv` ends with them.
             drop(started);
-            for _ in 0..at_once {
+            for _ in 0..count {
                 // Each thread tells it once, unless there was a panic.
                 let started = starts.recv().await;
                 started.unwrap_or_else(|| Err("it stopped while it started".to_owned()))?;
             }
             Ok(())
         };
-        for _ in 0..vms / at_once {
-            let started = timeout(LONGEST_START, start_some()).await;
+        let mut left = vms;
+        while left > 0 {
+            let count = left.min(at_once);
+            left -= count;
+            let started = timeout(LONGEST_START, start_some(count)).await;
             let started = started.unwrap_or_else(|_| {
                 let seconds = LONGEST_START.as_secs();
                 let start = start_of(&app);
@@ -278,4 +285,47 @@ fn start_of(app: &App) -> &'static str {
 /// Goes on if nobody can read it.
 fn tell(app: &App, problem: impl Display) {
     let _ = writeln!(io::stderr(), "{}: {problem}", app.name);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use crate::{
+        app::{AppFiles, MAIN, Name},
+        kv_store::KvStore,
+        manifest,
+        services::MOST_OPERATIONS,
+    };
+
+    use super::*;
+
+    #[tokio::test]
+    async fn each_of_many_vms_can_use_the_store_while_it_starts() {
+        let manifest = r#"{ "apis": ["neocloud:http", "neocloud:kv"] }"#;
+        let script = "require('@neocloud/kv').get('a')
+            require('@neocloud/http').on_request(function() end)";
+        let files = BTreeMap::from([
+            (MAIN.to_owned(), script.as_bytes().to_vec()),
+            (manifest::FILE.to_owned(), manifest.into()),
+        ]);
+        let app = App::new(Name::new("shop").unwrap(), AppFiles::from(files)).unwrap();
+        let store = Arc::new(KvStore::in_memory());
+        let services = Arc::new(Services::new(&app, store.clone()));
+        // The calls wait for this, so that they are all there at the same time.
+        let turn = store.turn_of(&app.name).lock_owned().await;
+        let vms = MOST_OPERATIONS + 1;
+        let start = RunningApp::start(Arc::new(app), Rooms::default(), vms, 0, None, services);
+        let release = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            drop(turn);
+        };
+        let (started, ()) = tokio::join!(start, release);
+        let running = started.unwrap_or_else(|problem| panic!("{problem}"));
+        // Also those that are left over after the last full batch.
+        assert_eq!(
+            running.stops.handles().as_ref().map(HashMap::len),
+            Some(vms)
+        );
+    }
 }

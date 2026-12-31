@@ -17,7 +17,10 @@ use sqlx::{
     PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
-use tokio::{sync::Mutex as Turn, time::timeout};
+use tokio::{
+    sync::Mutex as Turn,
+    time::{Instant, timeout, timeout_at},
+};
 
 use crate::{app::Name, manifest::FILE as MANIFEST};
 
@@ -39,7 +42,7 @@ const MOST_BYTES: usize = 32 << 20;
 const MOST_LISTED: usize = 1000;
 
 /// For a whole operation, with the wait for the ones before it.
-const LONGEST_OPERATION: Duration = Duration::from_secs(5);
+pub const LONGEST_OPERATION: Duration = Duration::from_secs(5);
 /// For all apps. Each has one at most, so that none takes them all.
 const MOST_CONNECTIONS: u32 = 8;
 
@@ -304,12 +307,7 @@ impl KvStore {
         app: &Name,
         operation: impl Future<Output = sqlx::Result<T>>,
     ) -> Result<T, KvError> {
-        let turn = {
-            let mut turns = lock(&self.turns);
-            // Only those that something holds.
-            turns.retain(|_, turn| Arc::strong_count(turn) > 1);
-            turns.entry(app.clone()).or_default().clone()
-        };
+        let turn = self.turn_of(app);
         let done = timeout(LONGEST_OPERATION, async {
             let _turn = turn.lock().await;
             operation.await
@@ -320,6 +318,23 @@ impl KvStore {
             Err(_) => Err(unavailable("an operation took too long")),
         }
     }
+
+    /// Whoever has it locked holds up the operations of this app.
+    pub fn turn_of(&self, app: &Name) -> Arc<Turn<()>> {
+        let mut turns = lock(&self.turns);
+        // Only those that something holds.
+        turns.retain(|_, turn| Arc::strong_count(turn) > 1);
+        turns.entry(app.clone()).or_default().clone()
+    }
+}
+
+/// For an operation that also waits for something outside of the store. If it is too late, it is dropped, so it begins no change afterwards.
+pub async fn end_by<T>(
+    deadline: Instant,
+    operation: impl Future<Output = Result<T, KvError>>,
+) -> Result<T, KvError> {
+    let done = timeout_at(deadline, operation).await;
+    done.unwrap_or_else(|_| Err(unavailable("an operation took too long")))
 }
 
 /// Only the operator sees why.
