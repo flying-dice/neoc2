@@ -1,0 +1,80 @@
+# Evidence that NeoCloud's image builds and answers on each architecture. It releases nothing: the images are only artifacts.
+name: NeoCloud image
+on:
+  push:
+    branches: ['evidence/neocloud-image**']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: image ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    defaults:
+      run:
+        shell: bash
+    env:
+      ARCH: ${{ matrix.arch }}
+      IMAGE: flyingdice/neocloud:sha-${{ github.sha }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with: { submodules: recursive, persist-credentials: false }
+      - name: Read the version of the workspace
+        run: |
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          test -n "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      # Without attestations, which would make it an index of several manifests.
+      - name: Build
+        run: |
+          docker build --file docker/neocloud.Dockerfile --platform "linux/$ARCH" --provenance=false --sbom=false \
+            --build-arg "REVISION=$GITHUB_SHA" --build-arg "VERSION=$VERSION" --tag "$IMAGE" .
+      - name: Verify the image
+        run: |
+          expect() {
+            echo "$1: $3"
+            test "$2" = "$3" || { echo "::error::$1 is not $2"; exit 1; }
+          }
+          inspect() { docker image inspect --format "$1" "$IMAGE"; }
+          label() { inspect "{{index .Config.Labels \"org.opencontainers.image.$1\"}}"; }
+          expect platform "linux/$ARCH" "$(inspect '{{.Os}}/{{.Architecture}}')"
+          expect source https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2 "$(label source)"
+          expect revision "$GITHUB_SHA" "$(label revision)"
+          expect version "$VERSION" "$(label version)"
+          expect command '["/usr/local/bin/neocloud"] ["serve"]' "$(inspect '{{json .Config.Entrypoint}} {{json .Config.Cmd}}')"
+          expect program "neocloud $VERSION" "$(docker run --rm "$IMAGE" --version)"
+          expect user 65532:65532 "$(docker run --rm --entrypoint sh "$IMAGE" -c 'echo "$(id -u):$(id -g)"')"
+      - name: Get an answer from an app
+        run: |
+          app="$RUNNER_TEMP/smoke"
+          mkdir "$app"
+          echo '{ "app": "smoke", "name": "Smoke", "version": "0.0.0-dev", "apis": ["@neocloud/http"] }' > "$app/neocloud.json"
+          echo 'require("@neocloud/http").on_request(function() return "pears" end)' > "$app/main.luau"
+          # The user of the image is another one than the runner's.
+          chmod -R a+rX "$app"
+          trap 'docker logs neocloud-smoke || true; docker rm --force neocloud-smoke || true' EXIT
+          docker run --detach --name neocloud-smoke --publish 127.0.0.1::8080 \
+            --mount "type=bind,source=$app,target=/app,readonly" "$IMAGE" dev /app
+          address=$(docker port neocloud-smoke 8080/tcp)
+          answer=$(curl --fail --silent --show-error --max-time 5 --retry 30 --retry-delay 1 --retry-all-errors \
+            "http://$address/apps/smoke/api/hello")
+          echo "$answer"
+          test "$answer" = pears
+      - name: Save the image
+        run: docker save --output "neocloud-linux-$ARCH.tar" "$IMAGE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          overwrite: true
+          name: neocloud-linux-${{ matrix.arch }}
+          path: neocloud-linux-${{ matrix.arch }}.tar
+          if-no-files-found: error
