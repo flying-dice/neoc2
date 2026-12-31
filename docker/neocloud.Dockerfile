@@ -15,11 +15,15 @@ ARG VERSION
 LABEL org.opencontainers.image.source="https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2" \
       org.opencontainers.image.revision="$REVISION" \
       org.opencontainers.image.version="$VERSION"
+# The first process of a container ignores SIGTERM unless it handles it, which NeoCloud does not. So `tini` is first, and passes it on.
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends tini \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/target/release/neocloud /usr/local/bin/neocloud
 USER 65532:65532
 # Also shows that all shared libraries are there.
 RUN test -n "$REVISION" && test "$(neocloud --version)" = "neocloud $VERSION"
 ENV NEOCLOUD_LISTEN=0.0.0.0:8080
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/neocloud"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/neocloud"]
 CMD ["serve"]

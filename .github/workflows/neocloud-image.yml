@@ -51,7 +51,7 @@ jobs:
           expect source https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2 "$(label source)"
           expect revision "$GITHUB_SHA" "$(label revision)"
           expect version "$VERSION" "$(label version)"
-          expect command '["/usr/local/bin/neocloud"] ["serve"]' "$(inspect '{{json .Config.Entrypoint}} {{json .Config.Cmd}}')"
+          expect command '["/usr/bin/tini","--","/usr/local/bin/neocloud"] ["serve"]' "$(inspect '{{json .Config.Entrypoint}} {{json .Config.Cmd}}')"
           expect program "neocloud $VERSION" "$(docker run --rm "$IMAGE" --version)"
           expect user 65532:65532 "$(docker run --rm --entrypoint sh "$IMAGE" -c 'echo "$(id -u):$(id -g)"')"
       - name: Get an answer from an app
@@ -70,6 +70,11 @@ jobs:
             "http://$address/apps/smoke/api/hello")
           echo "$answer"
           test "$answer" = pears
+          # 143 is the end by SIGTERM. It would be 137 if Docker had to kill it.
+          docker stop --timeout 5 neocloud-smoke
+          status=$(docker inspect --format '{{.State.ExitCode}}' neocloud-smoke)
+          echo "exit status: $status"
+          test "$status" = 143
       - name: Save the image
         run: docker save --output "neocloud-linux-$ARCH.tar" "$IMAGE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

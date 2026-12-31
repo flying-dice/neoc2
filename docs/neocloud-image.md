@@ -1,14 +1,15 @@
 # NeoCloud's image
 
-The image has only the server `neocloud`. A person publishes it to `flyingdice/neocloud` on Docker Hub. CI builds and tests it, but publishes nothing.
+The image has the server `neocloud`, and `tini` to start it and pass signals on. CI builds and tests it for each architecture, but publishes nothing. A person publishes it to `flyingdice/neocloud` on Docker Hub, first as a candidate, and releases exactly the digest that was tested.
 
 **It is not compatible with the older NeoCloud images in the same Docker Hub repository**, and cannot upgrade or reuse their database. Give it a new PostgreSQL, and [deploy the apps again](neocloud-parity.md).
 
 | Tag | Use |
 | --- | --- |
-| `neoc2-COMMIT` | Both architectures, with the full SHA of the commit. Never moved |
-| `sha-COMMIT-amd64`, `sha-COMMIT-arm64` | One architecture, as CI tested it |
-| `latest` | Moved only by a person, after the checks below |
+| `neoc2-COMMIT` | A release for both architectures, with the full SHA of the commit. Never moved |
+| `candidate-COMMIT-RUN` | The same before its test, with the number of the CI run. Not for use |
+| `sha-COMMIT-amd64`, `sha-COMMIT-arm64` | One architecture, as CI built it |
+| `latest` | Optional. Moved only by a person, to a release |
 | Older version tags | Belong to the older NeoCloud. Never move or reuse them |
 
 ## Build
@@ -28,17 +29,23 @@ The image runs as user 65532, who must be able to read the folder. This app answ
 mkdir hello
 echo '{ "app": "hello", "apis": ["@neocloud/http"] }' > hello/neocloud.json
 echo 'require("@neocloud/http").on_request(function() return "Hello" end)' > hello/main.luau
-docker run --rm --init --publish 127.0.0.1:8080:8080 \
+docker run --rm --publish 127.0.0.1:8080:8080 \
   --mount "type=bind,source=$PWD/hello,target=/app,readonly" neocloud-local dev /app
 ```
 
 ## Serve
 
-`serve` needs a dedicated PostgreSQL outside the container, with a login that has `CREATEROLE` and `CREATEDB`. Only one server may use it at a time. In its URL, `localhost` would be the container itself. Set `NEOCLOUD_DATABASE_URL` and a long random `NEOCLOUD_API_TOKEN` in your environment, from where Docker takes them:
+`serve` is what the image does without a command. It needs a dedicated PostgreSQL outside the container, which only one server may use at a time:
+
+- The login needs `CREATEDB` and `CREATEROLE`, because each app gets a database and a login.
+- The database in the URL must exist already. The login must own it, or have `CREATE` on it.
+- `localhost` in the URL would be the container itself.
+
+Set `NEOCLOUD_DATABASE_URL` and a long random `NEOCLOUD_API_TOKEN` in your environment, from where Docker takes them:
 
 ```sh
-docker run --detach --init --name neocloud --publish 127.0.0.1:8080:8080 \
-  -e NEOCLOUD_API_TOKEN -e NEOCLOUD_DATABASE_URL neocloud-local serve
+image=neocloud-local
+docker run --detach --publish 127.0.0.1:8080:8080 -e NEOCLOUD_API_TOKEN -e NEOCLOUD_DATABASE_URL "$image"
 ```
 
 The server has no HTTPS: keep the port on `127.0.0.1`, and put a proxy with HTTPS in front for other computers. Its connection to PostgreSQL has no TLS either, so keep that on a private network.
@@ -54,7 +61,9 @@ printf 'Authorization: Bearer %s\n' "$NEOCLOUD_API_TOKEN" |
 
 ## Publish
 
-Start with both archives of one successful run of [the workflow](../.github/workflows/neocloud-image.yml), already downloaded. **Never publish an artifact that nobody has reviewed**, with its commit and run. Docker must be logged in to an account that may push to `flyingdice/neocloud`. If `neoc2-COMMIT` is on Docker Hub already, stop.
+Start with both archives of one successful run of [the workflow](../.github/workflows/neocloud-image.yml), already downloaded. **Never publish an artifact that nobody has reviewed**, with its commit and run. Docker must be logged in to an account that may push to `flyingdice/neocloud`. If `neoc2-COMMIT` or the candidate tag is on Docker Hub already, stop.
+
+### 1. Push both architectures
 
 Run this with `sh` as one script, next to the archives. It pushes only if both images are right:
 
@@ -72,19 +81,38 @@ docker push "$image-amd64"
 docker push "$image-arm64"
 ```
 
-Each push prints a digest. Make the common tag from these two, because tags can move:
+### 2. Make a candidate
+
+Each push prints a digest. Make the candidate from these two, because tags can move:
 
 ```sh
-docker buildx imagetools create --tag flyingdice/neocloud:neoc2-COMMIT \
+docker buildx imagetools create --tag flyingdice/neocloud:candidate-COMMIT-RUN \
   flyingdice/neocloud@sha256:AMD64_DIGEST flyingdice/neocloud@sha256:ARM64_DIGEST
+docker buildx imagetools inspect flyingdice/neocloud:candidate-COMMIT-RUN
+```
+
+The last command must show `linux/amd64` and `linux/arm64` with the same two digests. Record them and the digest at the top, that of the index.
+
+### 3. Test the candidate by its digest
+
+Do this on a native `linux/amd64` machine and on a native `linux/arm64` one, without emulation. CI tests only `dev`, so this is the only test of `serve` in the image.
+
+Follow [Serve](#serve) with `image=flyingdice/neocloud@sha256:INDEX_DIGEST`. Each machine needs a new container and a new, empty PostgreSQL of its own: not the other machine's, and none that a server has used before. On both, the token check must print 401 and then 200. **Otherwise, do not release it.**
+
+### 4. Release the digest
+
+Only after both tests, give the same index its permanent tag:
+
+```sh
+docker buildx imagetools create --tag flyingdice/neocloud:neoc2-COMMIT flyingdice/neocloud@sha256:INDEX_DIGEST
 docker buildx imagetools inspect flyingdice/neocloud:neoc2-COMMIT
 ```
 
-The last command must show `linux/amd64` and `linux/arm64` with the same two digests. Record them and the digest at the top, that of the index. Run servers with `flyingdice/neocloud@sha256:INDEX_DIGEST`.
+It must show the index digest that you tested. Run servers with `flyingdice/neocloud@sha256:INDEX_DIGEST`.
 
 ### Move `latest`
 
-This is optional. First check `serve` and the token with the index digest on both architectures, and record the digest that `latest` has now. Whoever still pulls `latest` for the older NeoCloud gets this incompatible server. Afterwards, `latest` must show the same index digest:
+This is optional, and only for a release. First record the digest that `latest` has now. Whoever still pulls `latest` for the older NeoCloud gets this incompatible server. Afterwards, `latest` must show the same index digest:
 
 ```sh
 docker buildx imagetools create --tag flyingdice/neocloud:latest flyingdice/neocloud@sha256:INDEX_DIGEST
