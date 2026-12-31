@@ -216,11 +216,13 @@ impl Store for Postgres {
         .bind(name.to_string())
         .bind(i64::from(version.number()));
         let files: Vec<(String, Vec<u8>)> = in_time(files.fetch_all(&mut connection)).await?;
-        // An app that is kept has `main.luau` at least.
-        Ok((!files.is_empty()).then(|| App {
-            name: name.clone(),
-            files: AppFiles::from(BTreeMap::from_iter(files)),
-        }))
+        // An app that is kept has the file that runs first at least.
+        if files.is_empty() {
+            return Ok(None);
+        }
+        // Its manifest is one of them, so the app gets the same as when it was deployed.
+        let files = AppFiles::from(BTreeMap::from_iter(files));
+        Ok(Some(App::new(name.clone(), files)?))
     }
 
     async fn versions(&self, name: &Name) -> Outcome<Vec<KeptVersion>> {

@@ -12,17 +12,26 @@ use std::{
 use flate2::bufread::GzDecoder;
 use tar::Archive;
 
-/// The file that runs first.
+use crate::{
+    assets,
+    manifest::{self, Manifest},
+};
+
+/// The file that runs first, unless a manifest names another one.
 pub const MAIN: &str = "main.luau";
 const MOST_FILES: usize = 2000;
 const MOST_BYTES: usize = 8 << 20;
 const LONGEST_NAME: usize = 48;
 /// In bytes once it is unpacked, with all that does not count as part of the app.
 const LARGEST_ARCHIVE: u64 = 64 << 20;
+/// In bytes.
+const LARGEST_MANIFEST: u64 = 64 << 10;
 
 pub struct App {
     pub name: Name,
     pub files: AppFiles,
+    /// Without one, it is a program for Lute's server. With one, it gets only what that names.
+    pub manifest: Option<Manifest>,
 }
 
 /// The part of a URL that leads to an app.
@@ -86,17 +95,27 @@ pub struct AppFiles {
 }
 
 impl AppFiles {
-    pub fn read_from(folder: &Path) -> Result<Self, String> {
-        let mut files = Self::default();
-        files.add_folder(folder, "")?;
-        files.with_main()
+    fn read_from(folder: &Path) -> Result<Self, String> {
+        let mut reading = Reading::default();
+        reading.add_folder(folder, "")?;
+        reading.finish()
     }
 
-    fn with_main(self) -> Result<Self, String> {
-        if self.get(MAIN).is_none() {
-            return Err(format!("there is no `{MAIN}`"));
+    /// Unpacks a `.tar.gz`.
+    fn read_archive(archive: &[u8]) -> Result<Self, String> {
+        // One more byte shows that it is too large.
+        let mut unpacked = Members(GzDecoder::new(archive)).take(LARGEST_ARCHIVE + 1);
+        let mut reading = Reading::default();
+        let added = reading.add_archive(&mut unpacked);
+        if unpacked.limit() == 0 {
+            // It was cut off there, whatever else that looks like.
+            let size = LARGEST_ARCHIVE >> 20;
+            return Err(format!(
+                "the archive has more than {size} MiB once it is unpacked"
+            ));
         }
-        Ok(self)
+        added?;
+        reading.finish()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&str, &[u8])> {
@@ -118,6 +137,55 @@ impl AppFiles {
         from_there
             .next()
             .is_some_and(|(file, _)| file.starts_with(&inside))
+    }
+
+    /// No more than what shows [`Self::add`] that it is too large.
+    fn read(&self, file: impl Read) -> io::Result<Vec<u8>> {
+        let room = MOST_BYTES - self.size + 1;
+        let mut content = Vec::new();
+        file.take(room as u64).read_to_end(&mut content)?;
+        Ok(content)
+    }
+
+    fn add(&mut self, path: String, content: Vec<u8>) -> Result<(), String> {
+        self.size += content.len();
+        self.contents.insert(path, content);
+        if self.contents.len() > MOST_FILES || self.size > MOST_BYTES {
+            return Err(format!(
+                "an app may have {MOST_FILES} files and {} MiB of them",
+                MOST_BYTES >> 20
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// The files of a folder or an archive, until all have come: only then it is known whether there is a manifest.
+#[derive(Default)]
+struct Reading {
+    /// Those of every app.
+    files: AppFiles,
+    manifest: Option<Vec<u8>>,
+    /// Those in [`assets::FOLDER`], which only count with a manifest. An app without one can have any number of them.
+    public: AppFiles,
+    /// Why some of these are missing in `public`.
+    problem: Option<String>,
+}
+
+impl Reading {
+    fn finish(self) -> Result<AppFiles, String> {
+        let mut files = self.files;
+        let Some(manifest) = self.manifest else {
+            return Ok(files);
+        };
+        if let Some(problem) = self.problem {
+            return Err(problem);
+        }
+        files.add(manifest::FILE.to_owned(), manifest)?;
+        for (path, content) in self.public.contents {
+            files.add(path, content)?;
+        }
+        Ok(files)
     }
 
     /// `path` is the one from the app, and empty for its own folder.
@@ -146,23 +214,6 @@ impl AppFiles {
             self.add_file(path, kind.is_file(), || File::open(&file))?;
         }
         Ok(())
-    }
-
-    /// Unpacks a `.tar.gz`.
-    fn read_archive(archive: &[u8]) -> Result<Self, String> {
-        // One more byte shows that it is too large.
-        let mut unpacked = Members(GzDecoder::new(archive)).take(LARGEST_ARCHIVE + 1);
-        let mut files = Self::default();
-        let added = files.add_archive(&mut unpacked);
-        if unpacked.limit() == 0 {
-            // It was cut off there, whatever else that looks like.
-            let size = LARGEST_ARCHIVE >> 20;
-            return Err(format!(
-                "the archive has more than {size} MiB once it is unpacked"
-            ));
-        }
-        added?;
-        files.with_main()
     }
 
     fn add_archive(&mut self, unpacked: &mut impl Read) -> Result<(), String> {
@@ -207,35 +258,39 @@ impl AppFiles {
         }
         match kind {
             Kind::Source => {
-                let content = open().and_then(|file| self.read(file));
+                let content = open().and_then(|file| self.files.read(file));
                 let content = content.map_err(|error| format!("{path}: {error}"))?;
-                self.add(path, content)
+                self.files.add(path, content)
             }
             Kind::Native => Err(format!(
                 "NeoCloud loads no native modules, such as `{path}`"
             )),
+            // Never skipped: without it, the app would get what it does not ask for.
+            Kind::Manifest => {
+                let mut content = Vec::new();
+                let read = open().and_then(|file| {
+                    let mut start = file.take(LARGEST_MANIFEST + 1);
+                    start.read_to_end(&mut content)
+                });
+                read.map_err(|error| format!("{path}: {error}"))?;
+                if content.len() as u64 > LARGEST_MANIFEST {
+                    let size = LARGEST_MANIFEST >> 10;
+                    return Err(format!("{path}: it has more than {size} KiB"));
+                }
+                self.manifest = Some(content);
+                Ok(())
+            }
+            Kind::Public => {
+                if self.problem.is_none() {
+                    let content = open().and_then(|file| self.public.read(file));
+                    let content = content.map_err(|error| format!("{path}: {error}"));
+                    let added = content.and_then(|content| self.public.add(path, content));
+                    self.problem = added.err();
+                }
+                Ok(())
+            }
             Kind::Hidden | Kind::Other => Ok(()),
         }
-    }
-
-    /// No more than what shows [`Self::add`] that it is too large.
-    fn read(&self, file: impl Read) -> io::Result<Vec<u8>> {
-        let room = MOST_BYTES - self.size + 1;
-        let mut content = Vec::new();
-        file.take(room as u64).read_to_end(&mut content)?;
-        Ok(content)
-    }
-
-    fn add(&mut self, path: String, content: Vec<u8>) -> Result<(), String> {
-        self.size += content.len();
-        self.contents.insert(path, content);
-        if self.contents.len() > MOST_FILES || self.size > MOST_BYTES {
-            return Err(format!(
-                "an app may have {MOST_FILES} files and {} MiB of them",
-                MOST_BYTES >> 20
-            ));
-        }
-        Ok(())
     }
 }
 
@@ -271,6 +326,9 @@ enum Kind {
     Native,
     /// Such as those that macOS puts beside others in an archive.
     Hidden,
+    Manifest,
+    /// Any other file that the server answers with, if the app has a manifest.
+    Public,
     Other,
 }
 
@@ -288,28 +346,70 @@ fn kind_of(path: &str) -> Kind {
     {
         Some("luau" | "lua") => Kind::Source,
         Some("so" | "dll" | "dylib") => Kind::Native,
+        _ if path == manifest::FILE => Kind::Manifest,
+        _ if path.starts_with(assets::FOLDER) => Kind::Public,
         _ => Kind::Other,
     }
 }
 
 impl App {
-    /// Its name is the one of the folder.
+    /// However the files have come: from a folder, from an archive or from where they were kept.
+    pub fn new(name: Name, files: AppFiles) -> Result<Self, String> {
+        let manifest = Manifest::read(&files).map_err(|problem| format!("{name}: {problem}"))?;
+        Self::with_manifest(name, files, manifest)
+    }
+
+    fn with_manifest(
+        name: Name,
+        files: AppFiles,
+        manifest: Option<Manifest>,
+    ) -> Result<Self, String> {
+        let of_manifest = manifest.as_ref().and_then(|manifest| manifest.app.as_ref());
+        if let Some(app) = of_manifest.filter(|app| **app != name) {
+            let file = manifest::FILE;
+            return Err(format!("{name}: {file} is for the app `{app}`"));
+        }
+        // That of a manifest is there.
+        if manifest.is_none() && files.get(MAIN).is_none() {
+            return Err(format!("{name}: there is no `{MAIN}`"));
+        }
+        Ok(Self {
+            name,
+            files,
+            manifest,
+        })
+    }
+
+    /// Its name is the one in the manifest, or else that of the folder.
     pub fn from_folder(folder: &Path) -> Result<Self, String> {
         let real_folder: PathBuf = folder
             .canonicalize()
             .map_err(|error| format!("{}: {error}", folder.display()))?;
-        let name = real_folder.file_name().unwrap_or_default();
-        let name = Name::new(&name.to_string_lossy())?;
-        let files =
-            AppFiles::read_from(&real_folder).map_err(|problem| format!("{name}: {problem}"))?;
-        Ok(Self { name, files })
+        let folder_name = real_folder.file_name().unwrap_or_default();
+        let folder_name = folder_name.to_string_lossy();
+        let fail = |problem| format!("{folder_name}: {problem}");
+        let files = AppFiles::read_from(&real_folder).map_err(fail)?;
+        let manifest = Manifest::read(&files).map_err(fail)?;
+        let of_manifest = manifest.as_ref().and_then(|manifest| manifest.app.clone());
+        let name = match of_manifest {
+            Some(name) => name,
+            None => Name::new(&folder_name)?,
+        };
+        Self::with_manifest(name, files, manifest)
     }
 
     /// `archive` is a `.tar.gz` of its folder.
     pub fn from_archive(name: Name, archive: &[u8]) -> Result<Self, String> {
         let files =
             AppFiles::read_archive(archive).map_err(|problem| format!("{name}: {problem}"))?;
-        Ok(Self { name, files })
+        Self::new(name, files)
+    }
+
+    /// The path of the file that runs first.
+    pub fn entry(&self) -> &str {
+        self.manifest
+            .as_ref()
+            .map_or(MAIN, |manifest| &manifest.entry)
     }
 }
 
@@ -350,6 +450,69 @@ mod tests {
         let files = files.unwrap();
         let expected: [(&str, &[u8]); 2] = [("a/.luaurc", b"2"), (MAIN, b"1")];
         assert_eq!(files.iter().collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn public_files_count_only_with_a_manifest() {
+        let main = (MAIN, EntryType::Regular, &b""[..]);
+        let page = ("public/index.html", EntryType::Regular, &b"<p>"[..]);
+        let other = ("notes.txt", EntryType::Regular, &b"private"[..]);
+        let hidden = ("public/.env", EntryType::Regular, &b"private"[..]);
+        let inner = ("a/neocloud.json", EntryType::Regular, &b"{}"[..]);
+        let manifest = (manifest::FILE, EntryType::Regular, &b"{}"[..]);
+        let paths = |files: &[_]| {
+            let files = unpack(files).unwrap();
+            files.iter().map(|(path, _)| path.to_owned()).collect()
+        };
+        let without: Vec<String> = paths(&[page, main, other, inner]);
+        assert_eq!(without, [MAIN]);
+        // Also if it comes last.
+        for files in [
+            [page, main, other, hidden, manifest],
+            [manifest, page, hidden, main, other],
+        ] {
+            let with: Vec<String> = paths(&files);
+            assert_eq!(with, [MAIN, manifest::FILE, "public/index.html"]);
+        }
+    }
+
+    #[test]
+    fn a_manifest_is_never_skipped() {
+        let main = (MAIN, EntryType::Regular, &b""[..]);
+        let large = vec![b' '; LARGEST_MANIFEST as usize + 1];
+        let large = (manifest::FILE, EntryType::Regular, &large[..]);
+        assert!(unpack(&[main, large]).is_err_and(|problem| problem.contains("64 KiB")));
+        let link = (manifest::FILE, EntryType::Symlink, &b""[..]);
+        assert!(unpack(&[main, link]).is_err());
+
+        let too_much = vec![0; MOST_BYTES + 1];
+        let too_much = ("public/a", EntryType::Regular, &too_much[..]);
+        assert!(unpack(&[main, too_much, too_much]).is_ok());
+        let manifest = (manifest::FILE, EntryType::Regular, &b"{}"[..]);
+        let refused = unpack(&[main, too_much, too_much, manifest]);
+        assert!(refused.is_err_and(|problem| problem.contains("8 MiB")));
+        // Neither is too much alone.
+        let half = vec![b' '; MOST_BYTES / 2 + 1];
+        let source = ("a.luau", EntryType::Regular, &half[..]);
+        let public = ("public/a", EntryType::Regular, &half[..]);
+        assert!(unpack(&[main, source, public]).is_ok());
+        assert!(unpack(&[main, source, public, manifest]).is_err());
+    }
+
+    #[test]
+    fn an_app_is_the_one_that_its_manifest_names() {
+        let new = |name, manifest: &str| {
+            let files = [(MAIN, ""), (manifest::FILE, manifest)];
+            let files = files.map(|(path, content)| (path.to_owned(), content.into()));
+            App::new(Name::new(name).unwrap(), BTreeMap::from(files).into())
+        };
+        let manifest = r#"{ "app": "notes" }"#;
+        assert!(new("notes", manifest).is_ok());
+        let problem = new("shop", manifest).err();
+        let expected = "shop: neocloud.json is for the app `notes`";
+        assert_eq!(problem.as_deref(), Some(expected));
+        assert!(new("shop", "{}").is_ok());
+        assert!(new("shop", "{").is_err());
     }
 
     #[test]

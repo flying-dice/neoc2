@@ -21,11 +21,13 @@ use tokio::{
 };
 
 use crate::{
-    app::{App, MAIN},
+    app::App,
     body::{Body, Rooms},
-    database,
+    database::{self, Database},
+    platform,
     queue::{Queue, Refused},
     sandbox::Packages,
+    services::{self, Services},
     serving::{self, Answer, Head, NoAnswer, Request},
 };
 
@@ -40,8 +42,12 @@ const TIME_PER_START: Duration = Duration::from_secs(1);
 
 /// Its VMs are stopped when this is dropped, also what they do in the background. Whoever waits for an answer holds this, so nobody does then.
 pub struct RunningApp {
+    /// For the files that the server answers with itself.
+    pub app: Arc<App>,
     /// Those of the app's name, which other versions of it share.
     pub rooms: Rooms,
+    /// Of this start, for all its VMs.
+    pub services: Arc<Services>,
     requests: Arc<Queue<Request>>,
     stops: Arc<VmStops>,
 }
@@ -61,11 +67,14 @@ impl RunningApp {
         rooms: Rooms,
         vms: usize,
         port: u16,
-        database: Option<Arc<Pool>>,
+        database: Option<Database>,
+        services: Arc<Services>,
     ) -> Result<Self, String> {
         // If the start fails, dropping this stops the VMs.
         let running = Self {
+            app: app.clone(),
             rooms,
+            services,
             requests: Arc::new(Queue::new(WAITING_REQUESTS)),
             stops: Arc::default(),
         };
@@ -73,12 +82,17 @@ impl RunningApp {
         let threads = SharedThreads::new(Pool::CONNECTIONS as usize);
         // With a database one after another, since `main.luau` can prepare tables and functions there. PostgreSQL fails if several do so at once, also
         // with `IF NOT EXISTS` or `OR REPLACE`.
-        let at_once = if database.is_some() { 1 } else { vms };
-        let start_some = async || {
+        let at_once = if database.is_some() {
+            1
+        } else {
+            running.services.most_starts()
+        };
+        let start_some = async |count: usize| {
             let (started, mut starts) = mpsc::unbounded_channel();
-            for _ in 0..at_once {
+            for _ in 0..count {
                 let vm = AppVm {
                     app: app.clone(),
+                    services: running.services.clone(),
                     requests: running.requests.clone(),
                     room_for_answers: running.rooms.answers.clone(),
                     stops: running.stops.clone(),
@@ -96,20 +110,22 @@ impl RunningApp {
             }
             // Only the threads have it then, so that `recv` ends with them.
             drop(started);
-            for _ in 0..at_once {
+            for _ in 0..count {
                 // Each thread tells it once, unless there was a panic.
                 let started = starts.recv().await;
                 started.unwrap_or_else(|| Err("it stopped while it started".to_owned()))?;
             }
             Ok(())
         };
-        for _ in 0..vms / at_once {
-            let started = timeout(LONGEST_START, start_some()).await;
+        let mut left = vms;
+        while left > 0 {
+            let count = left.min(at_once);
+            left -= count;
+            let started = timeout(LONGEST_START, start_some(count)).await;
             let started = started.unwrap_or_else(|_| {
                 let seconds = LONGEST_START.as_secs();
-                Err(format!(
-                    "it has not come to `serve` of `@lute/net/server` in {seconds} seconds"
-                ))
+                let start = start_of(&app);
+                Err(format!("it has not come to {start} in {seconds} seconds"))
             });
             started.map_err(fail)?;
         }
@@ -179,12 +195,13 @@ impl VmStops {
 
 struct AppVm {
     app: Arc<App>,
+    services: Arc<Services>,
     requests: Arc<Queue<Request>>,
     room_for_answers: Arc<Semaphore>,
     stops: Arc<VmStops>,
     port: u16,
-    database: Option<Arc<Pool>>,
-    /// For queries, one for each connection. So those that wait hold up no other app.
+    database: Option<Database>,
+    /// For queries of `@sqlx`, one for each connection. So those that wait hold up no other app.
     threads: SharedThreads,
     started: mpsc::UnboundedSender<Result<(), String>>,
 }
@@ -197,8 +214,8 @@ impl AppVm {
             let start = Instant::now();
             let result = self.run_once(&was_started);
             if !was_started.load(Relaxed) {
-                let no_serve = "it ended without `serve` of `@lute/net/server`";
-                let problem = result.err().unwrap_or_else(|| no_serve.to_owned());
+                let no_start = || format!("it ended without {}", start_of(&self.app));
+                let problem = result.err().unwrap_or_else(no_start);
                 let _ = self.started.send(Err(problem));
                 return;
             }
@@ -215,15 +232,26 @@ impl AppVm {
         let mut vm = Vm::new()?;
         let app = self.app.clone();
         vm.report_failed_tasks(move |error| tell(&app, error));
-        Packages::DEPLOYED.add_require(&mut vm, self.app.clone())?;
+        let is_for_platform = self.app.manifest.is_some();
+        if is_for_platform {
+            platform::add_require(&mut vm, self.app.clone())?;
+        } else {
+            Packages::DEPLOYED.add_require(&mut vm, self.app.clone())?;
+        }
         vm.share_threads(self.threads.clone());
         vm.limit(Limits {
             time: None,
             memory: Some(MOST_MEMORY),
             request: Some(LONGEST_REQUEST),
         });
-        let name = CString::new(format!("@./{MAIN}")).expect("it has no zero byte");
-        let source = self.app.files.get(MAIN).unwrap_or_default();
+        let entry = self.app.entry();
+        let of_app = CString::new(format!("@./{entry}")).map_err(|error| error.to_string())?;
+        let (name, source) = if is_for_platform {
+            (platform::MAIN_NAME, platform::MAIN)
+        } else {
+            let source = self.app.files.get(entry).unwrap_or_default();
+            (of_app.as_c_str(), source)
+        };
         let was_started = was_started.clone();
         let started = self.started.clone();
         let on_serve = move || {
@@ -234,17 +262,70 @@ impl AppVm {
         if !self.stops.keep(vm.stop_handle()) {
             return Ok(());
         }
-        database::connect(self.database.clone(), || {
+        let run = || {
             let requests = self.requests.clone();
             let room = self.room_for_answers.clone();
-            serving::connect(requests, self.port, room, on_serve, || {
-                vm.run(&name, source)
-            })
+            serving::connect(requests, self.port, room, on_serve, || vm.run(name, source))
+        };
+        services::connect(self.services.clone(), || {
+            database::connect(self.database.clone(), run)
         })
+    }
+}
+
+/// What the app has to call before it gets requests.
+fn start_of(app: &App) -> &'static str {
+    if app.manifest.is_some() {
+        "`on_request` of `@neocloud/http`"
+    } else {
+        "`serve` of `@lute/net/server`"
     }
 }
 
 /// Goes on if nobody can read it.
 fn tell(app: &App, problem: impl Display) {
     let _ = writeln!(io::stderr(), "{}: {problem}", app.name);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use crate::{
+        app::{AppFiles, MAIN, Name},
+        kv_store::KvStore,
+        manifest,
+        services::MOST_OPERATIONS,
+    };
+
+    use super::*;
+
+    #[tokio::test]
+    async fn each_of_many_vms_can_use_the_store_while_it_starts() {
+        let manifest = r#"{ "apis": ["neocloud:http", "neocloud:kv"] }"#;
+        let script = "require('@neocloud/kv').get('a')
+            require('@neocloud/http').on_request(function() end)";
+        let files = BTreeMap::from([
+            (MAIN.to_owned(), script.as_bytes().to_vec()),
+            (manifest::FILE.to_owned(), manifest.into()),
+        ]);
+        let app = App::new(Name::new("shop").unwrap(), AppFiles::from(files)).unwrap();
+        let store = Arc::new(KvStore::in_memory());
+        let services = Arc::new(Services::new(&app, store.clone()));
+        // The calls wait for this, so that they are all there at the same time.
+        let turn = store.turn_of(&app.name).lock_owned().await;
+        let vms = MOST_OPERATIONS + 1;
+        let start = RunningApp::start(Arc::new(app), Rooms::default(), vms, 0, None, services);
+        let release = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            drop(turn);
+        };
+        let (started, ()) = tokio::join!(start, release);
+        let running = started.unwrap_or_else(|problem| panic!("{problem}"));
+        // Also those that are left over after the last full batch.
+        assert_eq!(
+            running.stops.handles().as_ref().map(HashMap::len),
+            Some(vms)
+        );
+    }
 }

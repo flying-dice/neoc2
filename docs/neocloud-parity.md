@@ -25,12 +25,42 @@ Scripts for the original API need these changes:
 | `POST .../rollback`, body | `{"revision":"ID","accept":true,"by":"cli"}` | `{"version":3}`. A body with `revision` answers 400 |
 | `POST .../rollback`, answer | `app`, `revision`, `held`, `extra`. It could be 200 without a rollback, if `held` | `name`, `path`, `state`, `version`. 200 always means that the version is live |
 | `DELETE /api/apps/NAME` | 200 with `app`, `deleted`, `unbound`. 409 if other apps used it, unless `force=true` | 204 without a body. `force` is ignored |
-| `DELETE /api/apps/NAME`, data | Deleted with the app | The database of the app stays |
+| `DELETE /api/apps/NAME`, data | Deleted with the app | The database and the KV values of the app stay. The desktop no longer lists it |
 
 A **revision** was named by a digest of its content, and all were kept. A **version** is a number for each app, and [the last 20 that were live](../requirements/features/029-release-and-roll-back-an-app.feature)
 are kept. Nothing turns one into the other, and this server does not read the database of the original one. Deploy the apps again.
 
-An app also changes: it calls `serve` of `@lute/net/server`. The server uses only its `.luau`, `.lua` and `.luaurc` files, so `public/` and `neocloud.json` do nothing.
+## What has changed for apps
+
+An app keeps its `neocloud.json`, its `public/` and its handler for `neocloud:http`, if it [names nothing that this server has not](../requirements/features/034-give-an-app-only-what-it-names.feature).
+[NeoCloud](../requirements/NEOCLOUD.md#apps-with-a-manifest) has the modules with their limits, and [the plan for the apps](neocloud-apps.md) is from before they were made. This compares the source of both, and no original app has been run here.
+
+| Before | Now |
+| --- | --- |
+| `neocloud:http` or `@neocloud/http`, and so for each module | Both still work. `@neocloud/http` is the one to write |
+| `@neoc/json`, `@neoc/url`, `@neoc/unicode` | `@neocloud/json`, `@neocloud/url`, `@neocloud/unicode`, in `apis` and in the script |
+| `warn` of `@neoc/tracing` | `warn` of `@neocloud/log` |
+| `neocloud:sql` | [The same calls](../requirements/features/035-use-neocloud-resources.feature), without `bind` |
+| `neocloud:kv` | `get`, `put` and `delete`. No `list`, `ttl` or `bind` |
+| `neocloud:env`, for variables and secrets | Only the `vars` of the manifest. Do not put secrets there |
+| `resource_allowlist` and `share`, for KV, SQL, queues and IPC | Only `kv://apps/registry`, written exactly so. It has `put`, for the app's own name, and `list` with `limit` |
+| `neocloud:queue`, `neocloud:cron`, `neocloud:cache`, `neocloud:node` | Refused |
+| `exports`, and other fields that ask for something | Refused, unless they are empty |
+| `@neoc/task`, `@neoc/yaml` | Refused. An app can bring Luau files of its own |
+| Native packages, such as those for Docker or terminals (PTY) | Refused. Nothing replaces them |
+
+In detail:
+
+- The app name in the manifest must be the one in the URL, because there are no namespaces. `dev~shop` answers 400, and `shop-preview` with the manifest of `shop` answers 422.
+  **Do not drop the prefix to get a preview deployed: that replaces the live `shop`.** Use a second server with its own PostgreSQL.
+- An entry that an app puts into the registry while it starts is only there once its version is live.
+- `request.path` is as it was sent, so `%20` stays. `request.node` is gone.
+- An app finds its own files by their paths, as in `require("./lib/text")`. `require("lib.text")` is an error.
+- A table for JSON must be a list without gaps or have only texts as names. The original one could leave out what did not fit.
+- [`to_table()` gives `json.null` for a `null`](../requirements/NEOCLOUD.md#apps-with-a-manifest), which counts as true in a condition, and an integer that Luau has not exactly is an error.
+- A failed request answers 500 with a fixed text. The reason is on the output of the server.
+
+An app without a `neocloud.json` is a program that calls `serve` of `@lute/net/server`. The server uses only its `.luau`, `.lua` and `.luaurc` files, and its `public/` does nothing.
 
 ## Where each workflow is
 
@@ -49,13 +79,13 @@ An app also changes: it calls `serve` of `@lute/net/server`. The server uses onl
 | Health, limits and what the server offers | Shell | | `platform_info` | Planned: [#35] |
 | See the files of a version | Code | | `get_revision` | Planned: [#35] |
 | Send a test request, also to a version that is not live | Overview | | `invoke_app` | Planned: [#35] |
-| Read logs | Logs | `logs` | `read_logs` | Planned: [#35]. Until then, on the output of the server |
-| Review, grant and withdraw what an app may use | Environment | `deploy --grant`, `rollback --accept` | `list_grants`, `set_grants`, `grant_module`, `revoke_module`, `grant_history` | Planned: [#36] |
-| Settings and secrets | Environment | `secret set`, `list`, `delete` | `list_secrets`, `set_secret`, `delete_secret` | Planned: [#36] |
+| Read logs | Logs | `logs` | `read_logs` | Planned: [#35]. Until then, on the output of the server, where warnings of `@neocloud/log` name their app and version |
+| Review, grant and withdraw what an app may use | Environment | `deploy --grant`, `rollback --accept` | `list_grants`, `set_grants`, `grant_module`, `revoke_module`, `grant_history` | Planned: [#36]. Until then, an app gets what its manifest names, without a review |
+| Settings and secrets | Environment | `secret set`, `list`, `delete` | `list_secrets`, `set_secret`, `delete_secret` | Planned: [#36]. Until then, only `vars` in the manifest, which are no secrets |
 | Start an app from a template | Projects | `init` | `init_app` | Planned: [#37] on the server, [#15] and [#20] on a computer |
 | Install from releases, preview, hold and accept updates, webhooks | Releases | `install` | `add_source`, `remove_source`, `catalog_app`, `sync_releases`, `deploy_release`, `accept_release` | Planned: [#37] |
 | Deploy a sealed `.app.ntar` | | `deploy` | | Planned: [#17] for the packages, [#37] for installing them |
-| Look at KV and SQL | Kv, Sql | | `kv_list`, `kv_delete`, `sql` | Deferred: [#42] |
+| Look at KV and SQL of an app from outside | Kv, Sql | | `kv_list`, `kv_delete`, `sql` | Deferred: [#42]. Apps themselves have both |
 | Queues, dead letters and scheduled jobs | Queues | | `send_queue_message`, `queue_status`, `redrive_dead_letters` | Deferred: [#42] |
 | Nodes of a cluster, namespaces and hosts of their own | Cluster | `--namespace` | `cluster_status` | Deferred: [#43] |
 | Telemetry adapters | Adapters | | `list_adapters`, `install_adapter`, `set_adapter_active`, `remove_adapter` | Deferred: [#43] |

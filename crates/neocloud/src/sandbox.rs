@@ -1,4 +1,4 @@
-//! What the scripts of an app can load: its own files, the part of Lute's library that reaches nothing outside of the app, and `@sqlx` for its own database.
+//! What the scripts of an app without a manifest can load (`platform.rs` is for the others): its own files, the part of Lute's library that reaches nothing outside of the app, and `@sqlx` for its own database.
 
 use std::{
     io,
@@ -126,7 +126,7 @@ impl FilesOfApp {
 }
 
 /// The path from the folder of the app, for one that [`FilesOfApp::locate`] has made or that `require` has made of that.
-fn path_in_app(path: &Path) -> Option<String> {
+pub fn path_in_app(path: &Path) -> Option<String> {
     let mut names = Vec::new();
     for part in path.components() {
         match part {
@@ -249,6 +249,7 @@ mod tests {
         Arc::new(App {
             name: Name::new("shop").unwrap(),
             files: AppFiles::from(files.collect::<BTreeMap<_, _>>()),
+            manifest: None,
         })
     }
 

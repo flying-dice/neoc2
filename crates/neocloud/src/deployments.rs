@@ -119,7 +119,7 @@ impl<S: Store> Deployments<S> {
                 started.map_err(|problem| problem.to_string())
             }
             Ok(None) => {
-                self.apps.remove(&name);
+                self.apps.remove(&name).await;
                 return;
             }
             Err(error) => Err(format!("{name}: {error}")),
@@ -129,7 +129,7 @@ impl<S: Store> Deployments<S> {
             let _ = writeln!(io::stderr(), "{problem}");
             State::Failed
         });
-        self.apps.set(name, version, state);
+        self.apps.activate(name, version, state).await;
     }
 
     /// Returns once the app gets the requests for its URL. `archive` is the one of [`App::from_archive`].
@@ -176,7 +176,9 @@ impl<S: Store> Deployments<S> {
             None => self.store.save(&app).await,
         };
         let version = version.map_err(NotDeployed::NotStored)?;
-        self.apps.set(app.name.clone(), version, started);
+        // Every return before this drops what the new version has published.
+        let name = app.name.clone();
+        self.apps.activate(name, version, started).await;
         Ok(version)
     }
 
@@ -200,7 +202,7 @@ impl<S: Store> Deployments<S> {
     pub async fn remove(&self, name: &Name) -> Result<bool, NotStored> {
         let _changing = self.changing.lock().await;
         self.store.remove(name).await?;
-        Ok(self.apps.remove(name))
+        Ok(self.apps.remove(name).await)
     }
 }
 
@@ -219,6 +221,8 @@ mod tests {
     use super::*;
     use crate::{
         app::{AppFiles, MAIN},
+        kv_store::KvStore,
+        services::Services,
         serving::Head,
     };
 
@@ -304,10 +308,10 @@ mod tests {
             match name.as_str() {
                 "broken" => Err("the connection is lost".into()),
                 "gone" => Ok(None),
-                _ => Ok(Some(App {
-                    name: Name::new(&name)?,
-                    files: AppFiles::from(BTreeMap::from([(MAIN.to_owned(), script)])),
-                })),
+                _ => Ok(Some(App::new(
+                    Name::new(&name)?,
+                    AppFiles::from(BTreeMap::from([(MAIN.to_owned(), script)])),
+                )?)),
             }
         }
 
@@ -331,7 +335,7 @@ mod tests {
     }
 
     fn with_store(mut store: Kept) -> Arc<Deployments<Kept>> {
-        let apps = Arc::new(Apps::new(1, 0, None));
+        let apps = Arc::new(Apps::new(1, 0, None, KvStore::in_memory()));
         store.apps = Some(apps.clone());
         Arc::new(Deployments::new(apps, store))
     }
@@ -540,6 +544,42 @@ mod tests {
             let versions = deployments.versions(&Name::new("shop").unwrap()).await;
             assert!(matches!(versions, Ok(Some((Version::FIRST, _)))));
         }
+    }
+
+    /// Of the version of `shop` that is live, once it has started.
+    async fn services(deployments: &Deployments<Kept>) -> Arc<Services> {
+        let state = state_of(deployments, "shop").await;
+        state.and_then(|state| state.services()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn only_a_version_that_takes_over_or_a_removal_ends_the_services_before() {
+        let deployments = restoring(&["shop"], "").await;
+        let first = services(&deployments).await;
+        assert!(roll_back(&deployments, BROKEN).await.is_err());
+        assert!(!first.is_replaced());
+        deploy(&deployments, "shop").await;
+        assert!(first.is_replaced());
+        let second = services(&deployments).await;
+        assert!(!second.is_replaced());
+        assert!(roll_back(&deployments, 1).await.is_ok());
+        assert!(second.is_replaced());
+        // The one before does not come back with a rollback. The version starts anew.
+        let third = services(&deployments).await;
+        assert!(!third.is_replaced() && first.is_replaced());
+        remove(&deployments, "shop").await;
+        assert!(third.is_replaced());
+
+        let failing = with_store(Kept {
+            names: Some(&["shop"]),
+            failure: Some(NotStored::Failed),
+            ..Kept::default()
+        });
+        assert!(failing.restore().await.is_ok());
+        let live = services(&failing).await;
+        assert!(roll_back(&failing, 3).await.is_err());
+        assert!(!live.is_replaced());
+        assert!(Arc::ptr_eq(&live, &services(&failing).await));
     }
 
     #[tokio::test]

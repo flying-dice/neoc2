@@ -30,6 +30,7 @@ use tokio_io_timeout::TimeoutStream;
 use crate::{
     app::Name,
     apps::{self, Apps},
+    assets,
     body::Body,
     serving::{Answer, Head, NoAnswer},
 };
@@ -124,6 +125,9 @@ async fn answer_from_app(apps: &Apps, request: Request) -> Result<Response, Refu
         let problem = "the app does not run".to_owned();
         return Err((StatusCode::BAD_GATEWAY, problem));
     };
+    if let Some(file) = assets::answer(&app.app, &parts.method, path) {
+        return Ok(file);
+    }
 
     let headers = parts.headers.iter();
     let headers = headers.map(|(name, value)| (name.to_string(), value.as_bytes().to_vec()));

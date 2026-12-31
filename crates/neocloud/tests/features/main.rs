@@ -275,6 +275,13 @@ fn answers(world: &mut World, path: String, status: u16, body: String) {
     assert_eq!(world.check("GET", &path, "", "", status), body);
 }
 
+/// The whole file, with its last line ending.
+#[then(regex = "^`GET (.+)` answers with the file `(.+)`$")]
+fn answers_with_file(world: &mut World, path: String, file: String) {
+    let expected = fs::read_to_string(world.dir.path().join(file)).unwrap();
+    assert_eq!(world.check("GET", &path, "", "", 200), expected);
+}
+
 #[then(regex = "^([0-9]+) times `GET (.+)` answers ([0-9]+) with \"(.*)\"$")]
 fn answers_again(world: &mut World, count: usize, path: String, status: u16, body: String) {
     for _ in 0..count {

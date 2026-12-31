@@ -3,18 +3,28 @@
 mod api;
 mod app;
 mod apps;
+mod assets;
 mod body;
 mod crypto;
 mod database;
 mod deployments;
 mod http;
+mod json;
+mod kv;
+mod kv_store;
 mod library;
+mod manifest;
+mod platform;
 mod postgres;
 mod query;
 mod queue;
 mod running;
 mod sandbox;
+mod services;
 mod serving;
+mod settings;
+mod sql;
+mod web_helpers;
 
 use std::{
     convert::Infallible,
@@ -37,6 +47,7 @@ use crate::{
     app::{App, Version},
     apps::Apps,
     deployments::Deployments,
+    kv_store::KvStore,
     postgres::Postgres,
 };
 
@@ -240,10 +251,11 @@ fn database() -> Result<Option<PgConnectOptions>, String> {
         .map_err(|error| format!("{DATABASE_VARIABLE}: {error}"))
 }
 
-/// With no apps yet. `database` is for theirs.
+/// With no apps yet. `database` is for theirs, and `kv` has the keys and values of all of them.
 async fn listen(
     address: &str,
     database: Option<PgConnectOptions>,
+    kv: KvStore,
 ) -> Outcome<(TcpListener, Arc<Apps>)> {
     let listener = TcpListener::bind(address)
         .await
@@ -253,16 +265,17 @@ async fn listen(
         cores,
         listener.local_addr()?.port(),
         database.map(AppDatabases::new),
+        kv,
     );
     Ok((listener, Arc::new(apps)))
 }
 
 async fn dev(app: App, address: &str) -> Outcome<Infallible> {
-    let (listener, apps) = listen(address, database()?).await?;
+    let (listener, apps) = listen(address, database()?, KvStore::in_memory()).await?;
     let name = app.name.clone();
     let running = apps.start(Arc::new(app)).await;
     let running = running.map_err(|problem| problem.to_string())?;
-    apps.set(name.clone(), Version::FIRST, running);
+    apps.activate(name.clone(), Version::FIRST, running).await;
     say_where(&name.to_string(), &listener, &http::path_of(&name))?;
     http::serve(listener, http::router(apps)).await
 }
@@ -274,7 +287,10 @@ async fn serve(address: &str) -> Outcome<Infallible> {
     let token = variable(TOKEN_VARIABLE).ok_or_else(|| not_set(TOKEN_VARIABLE))?;
     let failed = |error| format!("cannot use the database: {error}");
     let store = Postgres::new(database.clone()).await.map_err(failed)?;
-    let (listener, apps) = listen(address, Some(database)).await?;
+    // After the store, which makes the schema for both.
+    let kv = KvStore::postgres(database.clone()).await;
+    let kv = kv.map_err(|error| failed(error.into()))?;
+    let (listener, apps) = listen(address, Some(database), kv).await?;
     let deployments = Arc::new(Deployments::new(apps.clone(), store));
     deployments.restore().await.map_err(failed)?;
     say_where("NeoCloud", &listener, "/")?;

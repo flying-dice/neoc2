@@ -11,19 +11,10 @@ use sqlx::{
 use crate::error::Error;
 
 /// Every whole number up to this one is a number in scripts too.
-const LARGEST_EXACT: i64 = 1 << 53;
+pub const LARGEST_EXACT: i64 = 1 << 53;
 
 pub fn arguments(statement: &PgStatement, parameters: &[Data]) -> Result<PgArguments, Error> {
-    let types = match statement.parameters() {
-        Some(Either::Left(types)) => types,
-        _ => &[],
-    };
-    if types.len() != parameters.len() {
-        return Err(Error::Parameters {
-            expected: types.len(),
-            given: parameters.len(),
-        });
-    }
+    let types = types(statement, parameters.len())?;
     let mut arguments = PgArguments::default();
     for ((number, of_postgres), parameter) in (1..).zip(types).zip(parameters) {
         add(&mut arguments, of_postgres, parameter.get("value"))
@@ -32,7 +23,26 @@ pub fn arguments(statement: &PgStatement, parameters: &[Data]) -> Result<PgArgum
     Ok(arguments)
 }
 
-fn add(arguments: &mut PgArguments, of_postgres: &PgTypeInfo, value: &Data) -> Result<(), String> {
+/// Those of the parameters. Fails if not as many are `given`.
+pub fn types(statement: &PgStatement, given: usize) -> Result<&[PgTypeInfo], Error> {
+    let types = match statement.parameters() {
+        Some(Either::Left(types)) => types,
+        _ => &[],
+    };
+    if types.len() != given {
+        return Err(Error::Parameters {
+            expected: types.len(),
+            given,
+        });
+    }
+    Ok(types)
+}
+
+pub fn add(
+    arguments: &mut PgArguments,
+    of_postgres: &PgTypeInfo,
+    value: &Data,
+) -> Result<(), String> {
     let name = of_postgres.name();
     let wrong = |expected: &str| Err(format!("it is {name} in the SQL, which takes {expected}"));
     match (name, value) {
@@ -78,7 +88,8 @@ fn add(arguments: &mut PgArguments, of_postgres: &PgTypeInfo, value: &Data) -> R
     }
 }
 
-fn encode<'a, T: Encode<'a, Postgres> + Type<Postgres> + 'a>(
+/// `value` must have the binary form of the type `of_postgres`, whatever `T` is.
+pub fn encode<'a, T: Encode<'a, Postgres> + Type<Postgres> + 'a>(
     arguments: &mut PgArguments,
     of_postgres: &PgTypeInfo,
     value: Option<T>,
@@ -144,13 +155,13 @@ pub fn value(row: &PgRow, index: usize) -> Result<Data, Error> {
 }
 
 /// `NULL` is not for this.
-fn decode<'a, T>(row: &'a PgRow, index: usize) -> Result<T, Error>
+pub fn decode<'a, T>(row: &'a PgRow, index: usize) -> Result<T, Error>
 where
     T: Decode<'a, Postgres> + Type<Postgres>,
 {
     Ok(row.try_get(index)?)
 }
 
-fn is_text(name: &str) -> bool {
+pub fn is_text(name: &str) -> bool {
     ["TEXT", "VARCHAR", "CHAR", "NAME", "UNKNOWN", "citext"].contains(&name)
 }

@@ -3,7 +3,14 @@
 //! What scripts cannot hold yet, such as a pool of connections, stays here and has a key. `init.luau` keeps the keys to itself.
 
 mod error;
+mod json;
 mod pools;
+#[cfg(all(test, unix))]
+#[path = "../../app-databases/tests/features/server.rs"]
+mod server;
+mod statements;
+#[cfg(all(test, unix))]
+mod tests;
 mod values;
 
 use futures_util::TryStreamExt;
@@ -16,6 +23,7 @@ use sqlx::{
 
 pub use error::Error;
 pub use pools::Pool;
+pub use statements::Statement;
 
 /// The files of Luau by their names, for a program that has this module built in.
 pub const FILES: [(&str, &str); 2] = [
