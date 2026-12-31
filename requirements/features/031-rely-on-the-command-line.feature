@@ -142,14 +142,15 @@ Feature: Rely on the command line
     And stderr contains "wrong"
 
   Scenario: Without a terminal a refusal does not wait for stdin
-    Given a file `main.luau` containing:
+    Given the folder `pears` has the native module
+    And a file `main.luau` containing:
       """
-      local _ = require("@rust/std").process
+      require("./pears/native")
       """
     When I run `neoc main.luau` while stdin stays open and says nothing
     Then it exits with status 1
     And stdout is empty
-    And stderr contains "--allow @rust/std/process"
+    And stderr contains "--allow pears"
     And stderr does not contain "> "
 
   Scenario: A project runs without a terminal
@@ -157,6 +158,7 @@ Feature: Rely on the command line
       """
       { "aliases": { "data": "./data" } }
       """
+    And the folder `shop/pears` has the native module
     And a file `shop/data/fruits.luau` containing:
       """
       return { "pears", "plums" }
@@ -167,17 +169,17 @@ Feature: Rely on the command line
       """
     And a file `shop/src/main.luau` containing:
       """
-      local process = require("@rust/std").process
+      local pears = require("../pears/native")
       print(table.concat(require("@data/fruits"), ", "))
-      print(require("./price"), (select(2, ...)), process.id() > 0)
+      print(require("./price"), (select(2, ...)), pears.count())
       """
-    When I run `neoc --allow @rust/std/process shop/src/main.luau "ripe pears"`
+    When I run `neoc --allow pears shop/src/main.luau "ripe pears"`
     Then it exits with status 0
     And stderr is empty
     And stdout is:
       """
       pears, plums
-      3	ripe pears	true
+      3	ripe pears	3
       """
 
   Scenario: What is for `neoc` is no argument of the script
@@ -185,7 +187,7 @@ Feature: Rely on the command line
       """
       print(...)
       """
-    When I run `neoc --allow @rust/std/process --no-native main.luau pears --no-native` in the folder `the shop`
+    When I run `neoc --allow pears --no-native main.luau pears --no-native` in the folder `the shop`
     Then stdout is "main.luau	pears	--no-native"
 
   Scenario: One odd argument does not keep a script from the others

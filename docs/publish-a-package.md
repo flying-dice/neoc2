@@ -21,18 +21,18 @@ Name every package that you load in your `loom.config.luau`. A project may have 
 
 The `name` in `loom.config.luau` is the one that `require` gets in new projects, unless neoc reserves that alias or Luau cannot find something
 by it. Then, and without a `loom.config.luau`, it is the name of the repository. If that cannot be used either, `neoc install`
-fails, so a repository with the name `neoc`, `rust` or `self` needs another `name`.
+fails, so a repository with the name `neoc` or `self` needs another `name`.
 
 ## Say what users have to allow
 
 If your package loads modules that a script needs permission for, list them in a `neoc.json` at the top of the repository:
 
 ```json
-{ "allow": ["@rust/std/fs", "plums"] }
+{ "allow": ["std-fs", "plums"] }
 ```
 
 `neoc install` shows this to whoever installs your package. It allows nothing: they still decide for each of their scripts. When somebody runs a script of the
-repository itself, neoc [asks for these modules at once](../requirements/features/017-decide-what-a-script-may-reach.feature). Name the modules as `--allow` takes them,
+repository itself, neoc still [asks for each native module](../requirements/features/017-decide-what-a-script-may-reach.feature) when the script loads it. Name the modules as `--allow` takes them,
 so a native module of a package by the name of its repository in lower case. List only what your own files load. Each package that yours uses is shown with its own list.
 
 ## Release a version
@@ -275,7 +275,7 @@ neoc_module::export!(|| Module::new().function("open", open));
 To let scripts [loop over](#loops) the keys, implement `IntoIterator` for `&Prices` with `btree_map::Keys`, and name `methods.iterable(Item::clone)`.
 For `for item, price in prices do`, take `btree_map::Iter`, and name `methods.iterable(|(item, price): (&Item, &Item)| (item.clone(), price.clone()))`.
 
-- Items are ordered and hashed as in `@rust/std`: booleans, numbers, texts by their bytes. `5` and the `u64` 5 are one key.
+- Items are ordered and hashed in the same way in every package: booleans, numbers, texts by their bytes. `5` and the `u64` 5 are one key.
 - A function returns an `Item`, or an `Option<Item>` for one that need not be there, also as one of several results. It cannot take an `Option`.
 - The first value of an entry of a loop cannot be an `Option`, since Luau ends a loop at `nil`. The others can be.
 - **No tables, functions or objects.** A script gets an error that says so.

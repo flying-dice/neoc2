@@ -175,7 +175,7 @@ pub struct NativeLibrary {
     pub origin: String,
 }
 
-/// Rust functions that scripts load together, as in `require("@rust/std")`.
+/// Rust functions that scripts load together, as in `require("@shop/stock")`.
 ///
 /// ```
 /// # use std::path::{Path, PathBuf};
@@ -191,7 +191,7 @@ pub struct NativeLibrary {
 /// use luau_vm::{Everything, Module, Offer};
 ///
 /// const NUMBERS: Module = Module {
-///     name: c"@rust/numbers",
+///     name: c"@shop/numbers",
 ///     functions: || vec![Offer::new(c"double", |number: f64| number * 2.0)],
 ///     methods_of: None,
 ///     modules: Vec::new,
@@ -201,11 +201,11 @@ pub struct NativeLibrary {
 /// let mut vm = luau_vm::Vm::new()?;
 /// # let files = NoFiles;
 /// vm.add_require(files, &[NUMBERS], Everything)?;
-/// vm.run(c"@example", br#"assert(require("@rust/numbers").double(4) == 8)"#)?;
+/// vm.run(c"@example", br#"assert(require("@shop/numbers").double(4) == 8)"#)?;
 /// # Ok::<(), luau_vm::Error>(())
 /// ```
 pub struct Module {
-    /// What a script gives to `require`, such as `@rust/std`: an `@` and at least two parts, of which
+    /// What a script gives to `require`, such as `@shop/stock`: an `@` and at least two parts, of which
     /// the first is in lower case, as Luau's library asks for it. For a module inside another one,
     /// its name there.
     pub name: &'static CStr,
@@ -231,8 +231,8 @@ pub struct Module {
 
 impl Module {
     /// The names for [`Permissions`]: its own, and that of each module directly inside it, which brings all that is
-    /// inside that one. A script's use of `@rust/std/fs` is always asked about by that name. So if a person allows
-    /// `@rust/std` and that is to cover it, [`Permissions::is_allowed`] must say yes to both.
+    /// inside that one. A script's use of `@shop/stock/fruit` is always asked about by that name. So if a person allows
+    /// `@shop/stock` and that is to cover it, [`Permissions::is_allowed`] must say yes to both.
     pub fn names_to_allow(&self) -> Vec<String> {
         let inside = (self.modules)().into_iter();
         let mut names = vec![self.name.to_string_lossy().into_owned()];

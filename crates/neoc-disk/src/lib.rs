@@ -36,7 +36,7 @@ impl Disk {
         }
     }
 
-    /// Lets scripts leave out the `@` of an alias, as [`Files::has_bare_packages`] says. `neoc` does not.
+    /// Lets scripts leave out the `@` of an alias, as [`Files::has_bare_packages`] says. Without this, they cannot.
     pub fn with_bare_packages(self) -> Self {
         Self {
             has_bare_packages: true,

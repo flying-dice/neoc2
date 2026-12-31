@@ -11,8 +11,8 @@ path = "src/main.rs"
 [dependencies]
 luau-vm = { path = "../luau-vm" }
 neoc-disk = { path = "../neoc-disk" }
+neoc-install = { path = "../neoc-install" }
 neoc-packages = { path = "../neoc-packages" }
-rust-std = { path = "../rust-std" }
 sha2 = "0.11"
 
 [target.'cfg(unix)'.dependencies]

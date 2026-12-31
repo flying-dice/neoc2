@@ -9,8 +9,8 @@ use neoc_disk::{Disk, MAX_SOURCE_SIZE, NativeOrigins, StartDirectory};
 
 use crate::sources::Sources;
 
-/// What a script must be allowed before `typeofModule("-")` reads stdin. It has the `stdin` of Rust in it.
-const MODULE_FOR_INPUT: &str = "@rust/std/io";
+/// What a script must be allowed before `typeofModule("-")` reads stdin. No module has this name: neoc itself reads.
+pub const PERMISSION_FOR_INPUT: &str = "@neoc/stdio";
 
 /// The files on the disk, whose sources a question can show.
 pub struct ScriptFiles {
@@ -92,8 +92,12 @@ impl Files for ScriptFiles {
         self.disk.alias(name, from)
     }
 
+    fn has_bare_packages(&self) -> bool {
+        true
+    }
+
     fn module_for_input(&self) -> Option<&'static str> {
-        Some(MODULE_FOR_INPUT)
+        Some(PERMISSION_FOR_INPUT)
     }
 
     fn read_input(&self) -> io::Result<Vec<u8>> {
@@ -137,17 +141,7 @@ fn as_fgets_reads(source: &[u8]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use luau_vm::Module;
-
     use super::*;
-    use crate::packages;
-
-    /// Or else nobody could allow it.
-    #[test]
-    fn the_input_has_a_permission_that_is_there() {
-        let mut names = packages::MODULES.iter().flat_map(Module::names_to_allow);
-        assert!(names.any(|name| name == MODULE_FOR_INPUT));
-    }
 
     #[test]
     fn a_zero_byte_in_the_input_hides_the_rest_of_its_part() {

@@ -28,15 +28,12 @@ comment, a document or a `TODO: clean-code` marker explains it.
 
 ## Generated files
 
-Do not read these, they are too large. Leave them out of `git diff`:
+Do not read this one, it is too large. Leave it out of `git diff`:
 
 ```sh
-git diff BASE HEAD -- ':!crates/rust-std/generated' ':!crates/module-bindgen/tests/sample/expected-std.md'
+git diff BASE HEAD -- ':!crates/module-bindgen/tests/sample/expected-std.md'
 ```
 
-Tests make them again and compare them:
-
-- `crates/rust-std/generated/`, in `cargo test --package module-bindgen --test committed`
-- `crates/module-bindgen/tests/sample/expected-std.md`, in `cargo test --package module-bindgen --test reports`
+`cargo test --package module-bindgen --test reports` makes it again and compares it.
 
 Add only files here that a test compares, as nobody else notices a change by hand.

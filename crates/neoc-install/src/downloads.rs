@@ -241,7 +241,7 @@ impl<'a> Downloads<'a> {
         let in_folder = |error| in_file(folder, &error);
         let place = files_in(folder, source);
         files.write(&place).map_err(in_folder)?;
-        let configurations = configurations_without_aliases_of_author(&files, self.reserved);
+        let configurations = configurations_without_aliases_of_author(&files);
         for Configuration { path, text, .. } in &configurations {
             fs::write(place.join(path), &**text).map_err(in_folder)?;
         }

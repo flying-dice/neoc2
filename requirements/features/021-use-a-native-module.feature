@@ -356,15 +356,16 @@ Feature: Use a native module
 
     Scenario: The end of neoc ends a function wherever it is
       Given the folder `nursery` has the example `nursery` as a package
+      And the folder `ledger` has the example `ledger` as a package
       And a file `main.luau` containing:
         """
         local task = require("./nursery")
         local pears = require("./pears/native")
         task.spawn(pears.ripen, 60000)
         task.wait(0.05)
-        require("@rust/std").process.exit(0)
+        require("./ledger").exit(0)
         """
-      When I run `neoc --allow pears,@rust/std/process,nursery main.luau`
+      When I run `neoc --allow pears,ledger,nursery main.luau`
       Then it exits with status 0
       And it finishes within 5000 ms
 
@@ -1882,7 +1883,7 @@ Feature: Use a native module
       Examples:
         | folder                                                 | arguments                   | name       | origin                      | how to allow it                       |
         | pears                                                  | --no-native                 | pears      | pears/native.luau           | --allow pears                         |
-        | pears                                                  | --allow @rust/std/fs,plums  | pears      | pears/native.luau           | --allow pears                         |
+        | pears                                                  | --allow @neoc/stdio,plums   | pears      | pears/native.luau           | --allow pears                         |
         | neoc_packages/github.com/example/pears@v1.2.0/pears    | --allow plums               | pears      | neoc_packages/github.com/example/pears@v1.2.0/pears/native.luau | --allow pears                         |
         | my pears                                               | --allow pears               | my pears   | my pears/native.luau        | rename its folder, or allow everything with -A |
         | -pears                                                 | --allow pears               | -pears     | -pears/native.luau          | --allow=-pears                        |
@@ -1906,16 +1907,16 @@ Feature: Use a native module
       Then stdout is "3"
 
     Scenario: A native module cannot have a name like those of neoc
-      Or else its permission could be taken for one that covers `@rust/std/fs` too.
+      Or else its permission could be taken for the one that neoc has for `@neoc/stdio`.
 
-      Given the folder `@rust` has the native module
+      Given the folder `@neoc` has the native module
       And a file `main.luau` containing:
         """
-        require("./@rust/native")
+        require("./@neoc/native")
         """
-      When I run `neoc --allow @rust/std/fs main.luau`
+      When I run `neoc --allow @neoc/stdio main.luau`
       Then it exits with status 1
-      And stderr contains "main.luau:1: could not load the native module './@rust/native.luau': its folder is called `@rust`, and only neoc's own modules have names with an `@` in front"
+      And stderr contains "main.luau:1: could not load the native module './@neoc/native.luau': its folder is called `@neoc`, and only neoc's own modules have names with an `@` in front"
 
     Scenario: A folder beside a package is not a version of it
       Given the folder `neoc_packages/github.com/example/pears@v1.2.0/pears` has the native module

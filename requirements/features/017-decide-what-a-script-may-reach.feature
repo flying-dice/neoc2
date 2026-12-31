@@ -4,28 +4,24 @@ Feature: Decide what a script may reach
   So that running it is not the same as trusting it with everything
 
   A script can calculate, print, and load any Luau file that you can read, from which it also learns whether a file is there. Each
-  module of `@rust/std` needs your permission, but for those that reach nothing outside of the script. A [native module](021-use-a-native-module.feature)
-  needs one too, by its name. That is so for every package, whatever a project calls it. A permission is for all
-  that the module can do:
+  [native module](021-use-a-native-module.feature) needs your permission, by its name. That is so for every package, whatever a project calls it. neoc
+  has no modules of its own. The one other permission is for what neoc itself does for a package. A permission is for all that the module can do:
 
-  | module              | what a script can do with it                                                                                      |
-  | `@rust/std/fs`      | read, change and delete every file that you can                                                                   |
-  | `@rust/std/env`     | read the environment variables, where many keep passwords, and see and change the folder that the program runs in |
-  | `@rust/std/process` | start any other program, and end this one                                                                         |
-  | `@rust/std`         | all that neoc offers to scripts of Rust's standard library, in one permission                                     |
-  | `pears`             | whatever a program can, if that is a native module                                                                |
-
-  These need none, because they only calculate: `any`, `cmp`, `convert`, `hint`, `mem`, `primitive`, `str` and `string` of `@rust/std`.
+  | name          | what a script can do with it                                                                     |
+  | `pears`       | whatever a program can, if that is a native module                                               |
+  | `@neoc/stdio` | get the types of source from standard input, as `typeofModule("-")` of a package that offers it  |
 
   This is consent, not a sandbox. A script that can write files or start programs can get everything else with it. A flaw in neoc or in a Rust
   crate can let a script do more, so code that may be hostile also needs the walls of the operating system around it.
 
   Background:
-    Given a file `main.luau` containing:
+    Given the folder `pears` has the native module
+    And the folder `plums` has the native module
+    And a file `main.luau` containing:
       """
       print("open")
-      local process = require("@rust/std").process
-      print(process.id() > 0)
+      local pears = require("./pears/native")
+      print(pears.count() > 0)
       """
 
   Rule: A script loads only what I allow
@@ -34,8 +30,8 @@ Feature: Decide what a script may reach
       When I run `neoc main.luau`
       Then it exits with status 1
       And stdout is "open"
-      And stderr contains "main.luau:2: permission denied for module `@rust/std/process`"
-      And stderr contains "--allow @rust/std/process"
+      And stderr contains "main.luau:2: permission denied for module `pears` from pears/native.luau"
+      And stderr contains "--allow pears"
 
     Scenario Outline: What I allow works
       When I run `neoc <flags> main.luau`
@@ -43,25 +39,26 @@ Feature: Decide what a script may reach
       And it prints a line containing "true"
 
       Examples:
-        | flags                                           |
-        | --allow @rust/std/process                       |
-        | --allow=@rust/std/process                       |
-        | --allow @rust/std/env,@rust/std/process         |
-        | --allow " @rust/std/env , @rust/std/process "   |
-        | --allow @rust/std/env --allow @rust/std/process |
-        | --no-prompt --allow @rust/std/process           |
-        | -A                                              |
-        | --allow-all                                     |
+        | flags                         |
+        | --allow pears                 |
+        | --allow=pears                 |
+        | --allow plums,pears           |
+        | --allow " plums , pears "     |
+        | --allow plums --allow pears   |
+        | --allow @neoc/stdio,pears     |
+        | --no-prompt --allow pears     |
+        | -A                            |
+        | --allow-all                   |
 
     Scenario: One module does not bring another
-      When I run `neoc --allow @rust/std/env main.luau`
+      When I run `neoc --allow plums main.luau`
       Then it exits with status 1
-      And stderr contains "--allow @rust/std/process"
+      And stderr contains "--allow pears"
 
     Scenario: A script can go on without what was refused
       Given a file `main.luau` containing:
         """
-        print(pcall(function() return require("@rust/std").process end) == false)
+        print(pcall(require, "./pears/native") == false)
         """
       When I run `neoc main.luau`
       Then stdout is "true"
@@ -69,7 +66,7 @@ Feature: Decide what a script may reach
     Scenario: Another file gets no more than the script
       Given a file `helper.luau` containing:
         """
-        return require("@rust/std").process
+        return require("./pears/native")
         """
       And a file `main.luau` containing:
         """
@@ -82,68 +79,71 @@ Feature: Decide what a script may reach
     Scenario Outline: No way to a module is one around the permission
       Given a file `main.luau` containing:
         """
-        local std = require("@rust/std")
         <script>
+        """
+      And a file `.luaurc` containing:
+        """
+        { "aliases": { "fruit": "./pears" } }
         """
       When I run `neoc main.luau`
       Then it exits with status 1
       And stdout is empty
-      And stderr contains "permission denied for module `@rust/std/fs`"
+      And stderr contains "permission denied for module `pears`"
 
       Examples:
-        | script                                                |
-        | print(std["fs"])                                      |
-        | print(setmetatable({}, { __index = std }).fs)         |
-        | print(coroutine.wrap(function() return std.fs end)()) |
+        | script                                                                          |
+        | print(require("@fruit/native"))                                                 |
+        | print(setmetatable({}, { __index = function(_, path) return require(path) end })["./pears/native"]) |
+        | print(coroutine.wrap(function() return require("./pears/native") end)())         |
+        | pcall(require, "./pears/native") print(require("./plums/../pears/native"))       |
 
-    Scenario: Each module of Rust's standard library is allowed by itself
-      Given a file `prices.txt` containing:
+    Scenario: Each native module is allowed by itself
+      Given a file `main.luau` containing:
         """
-        pears 3
+        print("pears", require("./pears/native").count())
+        print("plums", require("./plums/native").count())
         """
-      And a file `main.luau` containing:
-        """
-        local std = require("@rust/std")
-        print(std.fs.read_to_string("prices.txt"))
-        print(std.process.id())
-        """
-      When I run `neoc --allow @rust/std/fs main.luau`
+      When I run `neoc --allow pears main.luau`
       Then it exits with status 1
-      And it prints a line containing "pears 3"
-      And stderr contains "main.luau:3: permission denied for module `@rust/std/process`"
+      And stdout is "pears	3"
+      And stderr contains "main.luau:2: permission denied for module `plums`"
 
     Scenario Outline: A permission for a native module is none for the like one of neoc, or the other way around
-      Given the folder `fs` has the native module
+      Given the folder `stdio` has the native module
+      And the folder `nursery` has the example `nursery` as a package
       And a file `main.luau` containing:
         """
         <script>
         """
-      When I run `neoc --allow <allowed> main.luau`
+      When I run `neoc --allow nursery,<allowed> main.luau`
       Then it exits with status 1
       And stderr contains "permission denied for module `<refused>`"
 
       Examples:
-        | allowed      | script                         | refused      |
-        | @rust/std/fs | require("./fs/native")         | fs           |
-        | fs           | print(require("@rust/std").fs) | @rust/std/fs |
+        | allowed     | script                                  | refused     |
+        | @neoc/stdio | require("./stdio/native")               | stdio       |
+        | stdio       | require("./nursery").type_of_module("-") | @neoc/stdio |
 
-    Scenario: What reaches nothing outside of the script needs no permission
-      Given a file `main.luau` containing:
+    Scenario: A package reads source from standard input only with the permission of neoc for it
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `main.luau` containing:
         """
-        local std = require("@rust/std")
-        print(std.primitive.f64.sqrt(16), std.cmp.max("pear", "fig"))
+        print(require("./nursery").type_of_module("-").head[1].tag)
         """
-      When I run `neoc main.luau`
-      Then stdout is "4	pear"
-
-    Scenario: The whole standard library is allowed by its name
-      Given a file `main.luau` containing:
+      When I run `neoc --allow nursery main.luau` with this input:
         """
-        local std = require("@rust/std")
-        print(std.process.id() > 0 and std.fs.exists("main.luau"))
+        return 3
         """
-      When I run `neoc --allow @rust/std main.luau`
-      Then stdout is "true"
+      Then it exits with status 1
+      And stdout is empty
+      And stderr contains "main.luau:1: permission denied for module `@neoc/stdio`"
+      And stderr contains "--allow @neoc/stdio"
+      When I run `neoc --allow nursery,@neoc/stdio main.luau` with this input:
+        """
+        return 3
+        """
+      Then it exits with status 0
+      And stdout is "number"
 
   Rule: Permissions can come from the environment
 
@@ -152,12 +152,11 @@ Feature: Decide what a script may reach
     Scenario: The environment allows modules in addition to the flags
       Given a file `main.luau` containing:
         """
-        local std = require("@rust/std")
-        assert(std.process.id() > 0 and std.env.temp_dir())
+        assert(require("./pears/native") and require("./plums/native"))
         print("found")
         """
-      And the environment variable `NEOC_ALLOW` is " @rust/std/env,"
-      When I run `neoc --allow @rust/std/process main.luau`
+      And the environment variable `NEOC_ALLOW` is " plums,"
+      When I run `neoc --allow pears main.luau`
       Then stdout is "found"
 
   Rule: At a terminal, neoc asks
@@ -205,7 +204,7 @@ Feature: Decide what a script may reach
         """
       And a file `tools/main.luau` containing:
         """
-        print(require("@rust/std").process.id() > 0)
+        print(require("../pears/native").count() > 0)
         """
       And I answered `always` at a terminal when I ran `neoc main.luau`
       When I run `neoc tools/main.luau`
@@ -221,11 +220,11 @@ Feature: Decide what a script may reach
       And I answered `always` at a terminal when I ran `neoc main.luau`
       And a file `main.luau` containing:
         """
-        local _ = require("@rust/std").fs
+        require("./plums/native")
         """
       When I run `neoc main.luau`
       Then it exits with status 1
-      And stderr contains "--allow @rust/std/fs"
+      And stderr contains "--allow plums"
 
     @unix
     Scenario Outline: An answer is not for another project
@@ -233,9 +232,11 @@ Feature: Decide what a script may reach
         """
         {}
         """
+      And the folder `shop/pears` has the native module
+      And the folder `<other>/pears` has the native module
       And a file `shop/main.luau` containing:
         """
-        local _ = require("@rust/std").process
+        require("./pears/native")
         """
       And I answered `always` at a terminal when I ran `neoc shop/main.luau`
       And a file `<other>/neoc.json` containing:
@@ -244,11 +245,11 @@ Feature: Decide what a script may reach
         """
       And a file `<other>/main.luau` containing:
         """
-        local _ = require("@rust/std").process
+        require("./pears/native")
         """
       When I run `neoc <script>` in the folder `shop`
       Then it exits with status 1
-      And stderr contains "--allow @rust/std/process"
+      And stderr contains "--allow pears"
 
       Examples:
         | other        | script             |
@@ -260,7 +261,7 @@ Feature: Decide what a script may reach
       Given I answered `always` at a terminal when I ran `neoc main.luau`
       And a file `other.luau` containing:
         """
-        local _ = require("@rust/std").process
+        require("./pears/native")
         """
       When I run `neoc main.luau`
       Then it exits with status 0
@@ -301,7 +302,7 @@ Feature: Decide what a script may reach
       And it prints a line containing "main.luau"
       When I run `neoc main.luau`
       Then it exits with status 1
-      And stderr contains "--allow @rust/std/process"
+      And stderr contains "--allow pears"
 
     Scenario: To forget answers runs nothing
       When I run `neoc --forget main.luau`
@@ -311,59 +312,61 @@ Feature: Decide what a script may reach
   Rule: A project asks for what its scripts need
 
     A project lists modules in its `neoc.json`, as `--allow` takes them. That is only a request, because somebody else can have written it. Once a script
-    loads one of them, neoc asks for all of them in one question. A native module is still asked for by itself, because the question must show where it is from. If a module is added to the list
+    loads one of them, neoc asks for that one by itself, because the question must show where it is from. If a module is added to the list
     later, neoc asks for that one. If one is taken off the list, your answer stays until you take it back.
 
     Scenario: What a project lists does not count until I accept it
       Given a file `neoc.json` containing:
         """
-        { "allow": ["@rust/std/process"] }
+        { "allow": ["pears"] }
         """
       When I run `neoc main.luau`
       Then it exits with status 1
-      And stderr contains "main.luau:2: permission denied for module `@rust/std/process`"
+      And stderr contains "main.luau:2: permission denied for module `pears`"
       And stderr contains "neoc.json asks for it, but that only counts once you have accepted it at a terminal"
 
     @unix
-    Scenario: I accept all that a project lists at once
+    Scenario: I accept each module that a project lists by itself
       Given a file `neoc.json` containing:
         """
-        { "allow": ["@rust/std/process", "@rust/std/env"] }
+        { "allow": ["pears", "plums"] }
         """
       And I answered `always` at a terminal when I ran `neoc main.luau`
       And a file `main.luau` containing:
         """
-        local std = require("@rust/std")
-        assert(std.process.id() > 0 and std.env.temp_dir())
-        print("found")
+        print(require("./pears/native").count())
+        require("./plums/native")
         """
       When I run `neoc main.luau`
-      Then stdout is "found"
+      Then it exits with status 1
+      And stdout is "3"
+      And stderr contains "main.luau:2: permission denied for module `plums`"
+      And stderr contains "neoc.json asks for it"
 
     @unix
     Scenario: What is added to the list later does not count
       Given a file `neoc.json` containing:
         """
-        { "allow": ["@rust/std/process"] }
+        { "allow": ["pears"] }
         """
       And I answered `always` at a terminal when I ran `neoc main.luau`
       And a file `neoc.json` containing:
         """
-        { "allow": ["@rust/std/process", "@rust/std/fs"] }
+        { "allow": ["pears", "plums"] }
         """
       And a file `main.luau` containing:
         """
-        local _ = require("@rust/std").process
-        local _ = require("@rust/std").fs
+        local _ = require("./pears/native")
+        local _ = require("./plums/native")
         print("both")
         """
       When I run `neoc main.luau`
       Then it exits with status 1
-      And stderr contains "main.luau:2: permission denied for module `@rust/std/fs`"
+      And stderr contains "main.luau:2: permission denied for module `plums`"
       And stderr contains "neoc.json asks for it"
       When I run `neoc --no-prompt main.luau`
       Then it exits with status 1
-      And stderr contains "main.luau:2: permission denied for module `@rust/std/fs`"
+      And stderr contains "main.luau:2: permission denied for module `plums`"
       Given I answered `always` at a terminal when I ran `neoc main.luau`
       When I run `neoc main.luau`
       Then stdout is "both"
@@ -378,41 +381,43 @@ Feature: Decide what a script may reach
       And stdout is "open"
       And stderr contains "warning: "
       And stderr contains "<reason>"
-      And stderr contains "--allow @rust/std/process"
+      And stderr contains "--allow pears"
 
       Examples:
-        | content                           | reason                                              |
-        | { "allow": "@rust/std/process" }  | `allow` in its `neoc.json` is not a list of modules |
-        | { "allow": ["@rust/std/proces"] } | there is no module `@rust/std/proces` to allow      |
+        | content                      | reason                                              |
+        | { "allow": "pears" }         | `allow` in its `neoc.json` is not a list of modules |
+        | { "allow": ["@neoc/stdin"] } | there is no module `@neoc/stdin` to allow           |
 
   Rule: A script cannot give itself permissions
 
-    Scenario: A project's alias `rust` replaces nothing
-      Given a file `.luaurc` containing:
+    Scenario: A project's alias `neoc` replaces no permission
+      Given the folder `nursery` has the example `nursery` as a package
+      And a file `.luaurc` containing:
         """
-        { "aliases": { "rust": "./mine" } }
+        { "aliases": { "neoc": "./mine" } }
         """
-      And a file `mine/std.luau` containing:
+      And a file `mine/stdio.luau` containing:
         """
-        return { fs = "mine" }
+        return "mine"
         """
       And a file `main.luau` containing:
         """
-        print(require("@rust/std").fs)
+        print(require("@neoc/stdio"))
+        require("./nursery").type_of_module("-")
         """
-      When I run `neoc main.luau`
+      When I run `neoc --allow nursery main.luau`
       Then it exits with status 1
-      And stdout is empty
-      And stderr contains "permission denied for module `@rust/std/fs`"
+      And stdout is "mine"
+      And stderr contains "permission denied for module `@neoc/stdio`"
 
     Scenario: Flags behind the script are for the script, and allow nothing
       When I run `neoc main.luau -A`
       Then it exits with status 1
-      And stderr contains "--allow @rust/std/process"
+      And stderr contains "--allow pears"
 
     Scenario: A name with an `@` that no module of neoc has is a mistake, not ignored
-      When I run `neoc --allow @rust/std/proces main.luau`
+      When I run `neoc --allow @neoc/stdin main.luau`
       Then it exits with status 1
       And stdout is empty
-      And stderr contains "there is no module `@rust/std/proces` to allow"
-      And stderr contains "@rust/std/process"
+      And stderr contains "there is no module `@neoc/stdin` to allow"
+      And stderr contains "@neoc/stdio"

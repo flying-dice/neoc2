@@ -7,7 +7,6 @@ use crate::{
     manifest::{self, Manifest},
     names::{Dependencies, ReservedAliases},
     release::{Release, parse_version},
-    rust_types,
     source::Source,
 };
 
@@ -97,9 +96,7 @@ fn new_name(
     reserved: &ReservedAliases,
 ) -> Result<String, Error> {
     let own_name = downloads.fetch_own_name(source, lock.locked(source))?;
-    let can_have =
-        |name: &String| reserved.check_free(name).is_ok() || rust_types::is_named(name, reserved);
-    let name = match own_name.filter(can_have) {
+    let name = match own_name.filter(|name| reserved.check_free(name).is_ok()) {
         Some(name) => name,
         None => {
             let name = downloads.name_of(source);

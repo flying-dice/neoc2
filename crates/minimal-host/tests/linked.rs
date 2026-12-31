@@ -35,10 +35,18 @@ const LEFT_OUT: [&str; 11] = [
     "7luau_vm5child6create",
 ];
 
-/// The member of the workspace that `neoc` has, and no other host may have anything of.
-const OF_NEOC: &str = "rust-std";
-/// The crates of Lute's library, which is in packages. No program here may have anything of them.
-const OF_LUTE: [&str; 2] = ["lute", "lute-library"];
+/// Crates of the libraries of Rust and Lute for scripts: those that `neoc` had, and some that are packages now. No program here may have
+/// anything of them, `neoc` included.
+const OF_LIBRARIES: [&str; 6] = [
+    "rust-std",
+    "std-fs",
+    "std-process",
+    "lute",
+    "lute-library",
+    "lute-fs",
+];
+/// What `neoc` has built in, and other hosts start as a program next to them.
+const INSTALLER: &str = "neoc-install";
 
 /// The names of the symbols of a 64-bit little-endian ELF file, one after the other. Not the whole file: the debug information also names
 /// functions that the linker has dropped.
@@ -112,18 +120,16 @@ fn built(package: &str, kind: &str, name: &str) -> PathBuf {
 }
 
 #[test]
-fn only_neoc_has_rusts_standard_library_and_no_program_has_lutes() {
+fn no_program_links_a_library_for_scripts() {
     let neoc = built("neoc-cli", "--bin", "neoc");
-    let neoc = symbol_names(neoc.to_str().unwrap());
-    let hosts = [MINIMAL, TASKS, FULL].map(|host| (host, symbol_names(host)));
-    // Else the search would find nothing anywhere.
-    assert!(is_from(&neoc, OF_NEOC), "neoc has no {OF_NEOC}");
-    for name in OF_LUTE {
-        assert!(!is_from(&neoc, name), "neoc has {name}");
-    }
-    for (host, names) in &hosts {
-        for name in OF_LUTE.into_iter().chain([OF_NEOC]) {
-            assert!(!is_from(names, name), "{host} has {name}");
+    let neoc = neoc.to_str().unwrap();
+    for program in [neoc, MINIMAL, TASKS, FULL] {
+        let names = symbol_names(program);
+        // Also shows that the search finds a crate that is there.
+        let has_installer = is_from(&names, INSTALLER);
+        assert_eq!(has_installer, program == neoc, "{INSTALLER} in {program}");
+        for name in OF_LIBRARIES {
+            assert!(!is_from(&names, name), "{program} has {name}");
         }
     }
 }
@@ -144,15 +150,18 @@ fn dependencies_of(package: &str) -> BTreeSet<String> {
 }
 
 #[test]
-fn neither_the_host_nor_the_installer_depends_on_what_neoc_gives_scripts() {
-    let [host, installer, neoc] = ["minimal-host", "neoc-install", "neoc-cli"].map(dependencies_of);
-    for name in OF_LUTE.into_iter().chain([OF_NEOC, "sqlx-module"]) {
-        assert!(!host.contains(name), "minimal-host has {name}");
-        assert!(!installer.contains(name), "neoc-install has {name}");
-    }
-    assert!(neoc.contains(OF_NEOC), "neoc-cli has no {OF_NEOC}");
-    for name in OF_LUTE {
-        assert!(!neoc.contains(name), "neoc-cli has {name}");
+fn no_program_depends_on_a_library_for_scripts() {
+    for (package, has_installer) in [
+        ("neoc-cli", true),
+        ("minimal-host", false),
+        (INSTALLER, true),
+    ] {
+        let dependencies = dependencies_of(package);
+        let found = dependencies.contains(INSTALLER);
+        assert_eq!(found, has_installer, "{INSTALLER} in {package}");
+        for name in OF_LIBRARIES.into_iter().chain(["sqlx-module"]) {
+            assert!(!dependencies.contains(name), "{package} has {name}");
+        }
     }
 }
 

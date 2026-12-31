@@ -31,16 +31,12 @@ pub struct Configuration<'a> {
 /// would hide the ones that neoc writes for the package, so they are left out, also of a `.LUAURC`, which some systems find by both
 /// names. A broken file stays, and
 /// Luau says so when it needs it. One that computes its aliases stays too, and Luau takes those before the ones of neoc.
-pub fn configurations_without_aliases_of_author<'a>(
-    files: &'a Files,
-    reserved: &ReservedAliases,
-) -> Vec<Configuration<'a>> {
+pub fn configurations_without_aliases_of_author(files: &Files) -> Vec<Configuration<'_>> {
     let mut configurations = Vec::new();
     for file in ConfigurationFile::ALL {
         for (path, text) in files.named(file.name()) {
-            let without = |text: &str, packages| {
-                file.replace_aliases(text, packages, &Aliases::new(), reserved)
-            };
+            let without =
+                |text: &str, packages| file.replace_aliases(text, packages, &Aliases::new());
             // The author's packages are next to this file, or at the top of the repository.
             let mut changed = without(text, FROM_PROJECT);
             let depth = path.matches('/').count();

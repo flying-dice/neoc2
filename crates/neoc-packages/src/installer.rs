@@ -1,5 +1,5 @@
-//! How a host runs `neoc install`. The installer is a program of its own, next to the one of the host, so that scripts
-//! start without loading it.
+//! How a host other than `neoc` runs `neoc install`: as the program `neoc-install`, next to its own, so that it does not
+//! need the code for downloads. `neoc` has the installer built in.
 
 use std::{convert::Infallible, env, ffi::OsString, io, process::Command};
 
@@ -13,8 +13,8 @@ pub const RESERVED_ALIASES: &str = "--reserved-aliases";
 /// taken right after [`RESERVED_ALIASES`] and its names. Without it, the installer takes all that it knows.
 pub const NATIVE_CAPABILITIES: &str = "--native-capabilities";
 
-/// The aliases that packages cannot have in `neoc`: `@rust` is linked into it, and `@neoc` is kept for its own.
-pub const NEOC_ALIASES: &str = "neoc,rust";
+/// The aliases that packages cannot have in `neoc`: `@neoc` is kept for its own, such as `@neoc/stdio` in `--allow`.
+pub const NEOC_ALIASES: &str = "neoc";
 
 /// Runs the installer with the arguments of the user, for a host that has these aliases and
 /// this for native modules, and ends this process with it.

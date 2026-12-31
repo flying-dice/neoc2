@@ -351,6 +351,7 @@ fn a_script_in_a_folder_with_a_very_long_path_loads_its_files() {
     let dir = TempDir::new().unwrap();
     // The system could not open the library of a package by the long path either.
     example_library::write_package(&dir.path().join("nursery"), "nursery");
+    example_library::write_cellar(&dir.path().join("cellar"));
     let script = r#"set -e
         name=$(printf 'a%.0s' $(seq 200))
         way=.
@@ -358,11 +359,11 @@ fn a_script_in_a_folder_with_a_very_long_path_loads_its_files() {
         [ ${#PWD} -gt 4095 ]
         mkdir -p fruit shop real/sub
         ln -s real/sub link
-        printf '{ "aliases": { "fruit": "./fruit", "nursery": "%s/nursery" } }' "$1" > .luaurc
+        printf '{ "aliases": { "fruit": "./fruit", "nursery": "%s/nursery", "cellar": "%s/cellar" } }' "$1" "$1" > .luaurc
         echo 'return 3' > fruit/pears.luau
         mkdir -p "$1/fruit"
         echo 'return "wrong"' | tee "$1/fruit/pears.luau" > "$1/fruit/basket.luau"
-        echo 'return { count = function() return require("./pears") end, move = require("@rust/std").env.set_current_dir }' > fruit/basket.luau
+        echo 'return { count = function() return require("./pears") end, move = require("@cellar/native").enter }' > fruit/basket.luau
         # Another file of the same name is where the script goes, also if another VM takes it there.
         echo 'local create = require("@nursery").create_vm
             create("./fruit/basket").move((select(2, ...)))
@@ -441,7 +442,7 @@ fn a_script_in_a_folder_that_is_not_utf_8_loads_the_files_next_to_it() {
     let alike = dir.path().join(&*odd.to_string_lossy());
     fs::create_dir(&folder).unwrap();
     fs::create_dir(&alike).unwrap();
-    let main = "print(require('./pears'), type(require('@rust/std').process))";
+    let main = "print(require('./pears'))";
     fs::write(folder.join("main.luau"), main).unwrap();
     fs::write(folder.join("pears.luau"), "return 'mine'").unwrap();
     fs::write(alike.join("pears.luau"), "return 'of another folder'").unwrap();
@@ -452,7 +453,7 @@ fn a_script_in_a_folder_that_is_not_utf_8_loads_the_files_next_to_it() {
         (&folder, "main.luau".into()),
     ] {
         let (stdout, stderr) = run(folder, &script);
-        assert_eq!(stdout.trim_end(), "mine\ttable", "{stderr}");
+        assert_eq!(stdout.trim_end(), "mine", "{stderr}");
     }
 }
 
@@ -482,10 +483,11 @@ fn a_deleted_current_folder_is_not_the_one_where_neoc_started() {
     fs::create_dir(dir.join("gone")).unwrap();
     fs::write(dir.join("pears.luau"), "return 3").unwrap();
     example_library::write_package(&dir.join("nursery"), "nursery");
-    let script = "local std, nursery = require('@rust/std'), require('./nursery')
+    example_library::write_cellar(&dir.join("cellar"));
+    let script = "local cellar, nursery = require('./cellar/native'), require('./nursery')
         print((pcall(nursery.resolve_module, './pears', '@main.luau')))
-        std.env.set_current_dir('gone')
-        std.fs.remove_dir('../gone')
+        cellar.enter('gone')
+        cellar.remove_folder('../gone')
         print((pcall(nursery.resolve_module, './pears', '@main.luau')))
         print(nursery.type_of_module('pears.luau'))";
     fs::write(dir.join("main.luau"), script).unwrap();

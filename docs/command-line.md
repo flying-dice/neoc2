@@ -21,7 +21,7 @@ What `neoc` and `neocloud` promise to people and CI. The features
 
 A message about a wrong command line leaves out the values of unknown options and all packages, because they can have passwords in them.
 
-On Unix, `neoc install` turns into the installer, so a signal to that process ends the installer. A `git` that it has started goes on, unless the
+`neoc install` runs in the process of `neoc`, so a signal to that process ends the install. A `git` that it has started goes on, unless the
 signal goes to the whole group, as with Ctrl-C.
 
 As the first process of a container, `neoc` and `neocloud` do not end with `SIGINT` or `SIGTERM`, because Linux leaves these out for a program that does
@@ -31,7 +31,7 @@ not handle them. Start the container with an init, as in `docker run --init`.
 
 Only the last thing that ran decides, and not always. An error in a [task that has waited](../requirements/features/019-do-several-things-at-once.feature)
 or in [another VM](../requirements/features/020-run-a-module-in-another-vm.feature) is on stderr, and the status can still be 0. If CI must fail then, catch the error
-and end with `require("@rust/std").process.exit(1)`, which needs `--allow @rust/std/process`.
+and end with a function that sets the status, such as `require("std").process.exit(1)` of [neoc-std](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-std), which needs `--allow std-process`.
 
 ## Arguments
 
@@ -46,14 +46,56 @@ and end with `require("@rust/std").process.exit(1)`, which needs `--allow @rust/
 
 | Name | What it allows |
 |---|---|
-| `@rust/std/fs` | That module of Rust's standard library, which is built in. `@rust/std` allows all of them. |
-| `lute-fs` | The native module of a package, by the name of its repository in lower case. In a folder that is not installed, it is the name of the folder. |
+| `std-fs` | The native module of a package, by the name of its repository in lower case. In a folder that is not installed, it is the name of the folder. |
+| `@neoc/stdio` | That `neoc` itself reads standard input for a script, as for `typeofModule("-")` of `@lute/luau`. It is not a module, and allows no package to read. |
 
-`@lute/fs` is no name to allow. It is Luau in an installed package, and the native package that it uses needs the permission: `lute-fs` for `@lute/fs`, `lute-net` for
-`@lute/net`. `lute-fs` does not allow `@rust/std/fs`, nor the other way around.
+What a script loads can be Luau that uses other packages, and then those need the permission: `std-fs` for `require("std").fs`, `lute-fs` for `@lute/fs`.
+Neither of these two allows the other. No name allows all native packages of a library at once. `-A` allows everything.
 
-Any other name with an `@` is an error in `--allow` and `NEOC_ALLOW`, and no script runs. In the `neoc.json` of a project it is a warning, and the rest of the list still counts.
+Any other name with an `@`, such as `@lute/fs`, is an error in `--allow` and `NEOC_ALLOW`, and no script runs. In the `neoc.json` of a project it is a warning, and the rest of the list still counts.
 [What a permission means](../requirements/features/017-decide-what-a-script-may-reach.feature) has more.
+
+## Coming from a `neoc` with Rust std built in
+
+Up to commit `9b364e3d` of this repository, Rust's standard library was a part of `neoc`, as `@rust/std`. Now it is in packages of
+[neoc-std](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-std). These have no release yet: build and install them locally, as that repository says.
+Each module directly in `std` is a native package of its own: `std.fs` is in `std-fs`, `std.net` in `std-net`, and so on.
+
+| Before | Now |
+|---|---|
+| `require("@rust/std")` works in every script | `require("std")` works in a project that has the package `neoc-std`, and so does `require("@std")`, which editors need. An optional package, `rust-std`, gives the same library the old name. Without them, none of these names is there. |
+| `--allow @rust/std/fs`, also in `NEOC_ALLOW` | `--allow std-fs`. The old name is an error with status 1. |
+| `{ "allow": ["@rust/std/fs"] }` in `neoc.json` | `{ "allow": ["std-fs"] }`. The old name is a warning, and allows nothing. |
+| `--allow @rust/std` allows all of std | Name each native package that the script uses. |
+| Modules that only calculate, such as `primitive` and `cmp`, need no permission | What is in a native package needs one, also if it only calculates: `std-primitive` for `primitive`. |
+| At a terminal, one question is for all of `@rust/std` that `neoc.json` lists | One question for each native package, when a script first uses it. Earlier answers for `@rust/std` do not count for these. |
+| `std.cmp.max(10, 9)` compares texts and gives `9` as a text | It is an error: [a native module](publish-a-package.md#one-package-for-several-systems) does not turn a number into a text where the function also takes other types. |
+| A value of one module works in all others | Only in its own native package. Some functions take a `Duration` of another one all the same, as `std.thread.sleep` does. neoc-std says more. |
+| A name that scripts cannot have is an error with the reason | It is `nil`, as in any native module. |
+| The alias `rust` always leads to `neoc` | It is free. `neoc` reserves only `@neoc`. |
+
+To move a project:
+
+1. Choose the names that the project needs: `std`, which is the default, `rust` to keep `require("@rust/std")`, or both. neoc-std takes them as `--aliases std,rust`.
+2. With `rust` among them, look into `.luaurc` or `.config.luau` first. If it has the alias `rust = "./rust"` that you made for the old types in your editor, take out
+   that one entry, or else the install fails. Keep all other aliases, and delete no files.
+3. Install the packages, as neoc-std says, and commit `loom.config.luau`, `neoc.lock` and the file with the aliases.
+4. Without `rust`, change `require("@rust/std")` to `require("std")`.
+5. Change the names in `neoc.json`, `--allow` and `NEOC_ALLOW`. This is needed with both names.
+6. Run the project with `--no-prompt`. Each error names a native package that is not allowed yet.
+
+To go back, take the `neoc` from before together with the old versions of these files.
+
+Rust's `std` is not the `@std` of Lute, which [neoc-lute](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-lute) can install too.
+`@lute/fs` and the rest of `@lute` work next to Rust's `std`. But the alias `std` can only lead to one of the two libraries:
+
+| The project has | `require("std")` and `require("@std")` | `require("@rust/std")` |
+|---|---|---|
+| `neoc-std` | Rust's | Not there |
+| `neoc-std` and `rust-std` | Rust's | Rust's |
+| `rust-std`, and Lute's `@std` | Lute's | Rust's |
+
+In the last case, `rust-std` brings `neoc-std` for itself, and the project gets no alias for that.
 
 ## Coming from a `neoc` with Lute built in
 
@@ -66,10 +108,10 @@ Up to commit `02c17f8f` of this repository, Lute's library was a part of `neoc`.
 | `--allow @lute/fs`, also in `NEOC_ALLOW` | `--allow lute-fs`. The old name is an error with status 1. |
 | `{ "allow": ["@lute/fs"] }` in `neoc.json` | `{ "allow": ["lute-fs"] }`. The old name is a warning, and allows nothing. |
 | `@lute/task`, `@lute/time`, `@lute/crypto` and `@lute/vm` need no permission | They need one too: `lute-task`, `lute-time`, `lute-crypto` and `lute-vm`. |
-| `typeofModule("-")` of `@lute/luau` reads standard input with `--allow @lute/luau,@lute/io` | It needs `--allow lute-luau,@rust/std/io`. |
+| `typeofModule("-")` of `@lute/luau` reads standard input with `--allow @lute/luau,@lute/io` | It needs `--allow lute-luau,@neoc/stdio`. |
 | `@std/json` and the rest of Lute's `@std` are built in | `neoc` has no `@std`. A package can use that name for its own files. |
 | `neocloud` gives apps a part of `@lute` and `@std` | The same part of `@lute`, for which apps need no package. `@std` is only in a `neocloud` that was [built with it](../crates/neocloud/BUNDLE.md). |
-| `@rust/std` is built in, and allowed as `@rust/std/fs` | The same. |
+| `@rust/std` is built in | It [is a package too](#coming-from-a-neoc-with-rust-std-built-in). |
 
 ## Coming from the `neoc` before this repository
 

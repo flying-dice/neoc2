@@ -1,5 +1,6 @@
 //! Compares the generated files in the repository with what the bindgen makes now. After a change that is meant,
-//! `ACCEPT=1` writes the new ones.
+//! `ACCEPT=1` writes the new ones. Those of std are not here, but in the `neoc-std` repository: this test only makes them in
+//! memory, as those of a large crate that differs between the systems.
 //!
 //! The files are for every system that `neoc` runs on, and this test makes them on any of these systems. rustc
 //! needs no other system for that, only its std.
@@ -20,7 +21,10 @@ use std::{
     thread,
 };
 
-use module_bindgen::{LeftOut, NativePlan, SystemPlan, cargo, plan::Plan};
+use module_bindgen::{
+    LeftOut, NativePlan, SystemPlan, cargo,
+    plan::{Answer, Offer, Plan},
+};
 use serde_json::Value;
 
 use files::check_file;
@@ -67,14 +71,44 @@ static LIBRARIES: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
 });
 
 #[test]
-fn std_is_up_to_date() {
+fn a_native_module_of_std_has_all_that_its_bindings_have() {
     let (plan, natives) = plan_for_all_systems("std");
     let native = NativePlan::merge(natives, &LeftOut::default()).unwrap();
-    let folder = Path::new(REPOSITORY).join("crates/rust-std/generated");
-    check_file(&folder.join("bindings.rs"), &plan.bindings());
-    check_file(&folder.join("std.luau"), &plan.luau_types());
-    check_file(&folder.join("report.md"), &plan.to_string());
-    check_file(&folder.join("native-gaps.md"), &native.gaps());
+    let gaps = native.gaps();
+    // The list behind the counts has a line for each signature.
+    let missing: Vec<_> = gaps.lines().filter(|line| line.starts_with("- ")).collect();
+    assert!(missing.is_empty(), "{}", missing.join("\n"));
+    build_for_all_systems(&native);
+
+    let bindings = plan.bindings();
+    let [(_, source), (_, types), _] = native.files();
+    for (path, systems) in [
+        (
+            "std::fs::read_to_string",
+            &["linux", "macos", "windows"][..],
+        ),
+        ("std::os::unix::fs::chown", &["linux", "macos"]),
+        ("std::os::windows::fs::symlink_file", &["windows"]),
+    ] {
+        assert_eq!(offered_on(&plan, path), systems, "{path}");
+        let call = format!("::{path}(");
+        assert!(bindings.contains(&call), "the bindings lack {path}");
+        assert!(source.contains(&call), "the native module lacks {path}");
+        let name = path.rsplit("::").next().unwrap();
+        assert!(types.contains(&format!("{name}: (")), "no type for {path}");
+    }
+}
+
+/// The systems on which scripts can call the function.
+fn offered_on(plan: &Plan, path: &str) -> Vec<String> {
+    let is_offer = |answer: &Answer| matches!(answer, Answer::Offered(Offer::Function(_)));
+    let items = plan.items.iter();
+    let offers = items.filter(|item| item.path == path && is_offer(&item.answer));
+    let names: BTreeSet<_> = offers
+        .flat_map(|item| &item.systems)
+        .map(|system| system.os.clone())
+        .collect();
+    names.into_iter().collect()
 }
 
 #[test]
@@ -93,15 +127,19 @@ fn orchard_is_up_to_date() {
 }
 
 fn check_native_module(package: &str, native: &NativePlan) {
-    for system in systems() {
-        native.build_source(&arguments_for(system)).unwrap();
-    }
+    build_for_all_systems(native);
     let folder = Path::new(REPOSITORY)
         .join("crates")
         .join(package)
         .join("generated");
     for (name, text) in native.files() {
         check_file(&folder.join(name), &text);
+    }
+}
+
+fn build_for_all_systems(native: &NativePlan) {
+    for system in systems() {
+        native.build_source(&arguments_for(system)).unwrap();
     }
 }
 

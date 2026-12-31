@@ -196,14 +196,14 @@ fn the_hive_package_installs_and_runs() {
     assert_hive_ran(&output);
 }
 
-const LUTE_SCRIPT: &str = r#"
+const NAMES_SCRIPT: &str = r#"
 local fs = require("@lute/fs")
-print(fs.name, fs == require("@pears"), require("@std/path").name)
+print(fs.name, fs == require("@pears"), require("@std/path").name, require("@rust/std").name)
 "#;
 
-/// `lute` and `std` are names like any other. What a package calls `@std` itself is only for its own files.
+/// `lute`, `rust` and `std` are names like any other. What a package calls `@std` itself is only for its own files.
 #[test]
-fn packages_can_be_lute_and_std() {
+fn packages_can_be_lute_rust_and_std() {
     build_programs();
     let github = GitHub::start();
     let release = |repository: &str, files: &[(&str, &str)]| {
@@ -223,6 +223,15 @@ fn packages_can_be_lute_and_std() {
     release("example/lute", &files);
     let files = [("path.luau", r#"return { name = "of the project" }"#)];
     release("example/std", &files);
+    // This one says its name itself, so its repository can have another.
+    let files = [
+        (
+            "loom.config.luau",
+            r#"return { package = { name = "rust" } }"#,
+        ),
+        ("std.luau", r#"return { name = "Rust's" }"#),
+    ];
+    release("example/neoc-std", &files);
     let manifest = format!(
         r#"return {{ package = {{ name = "pears", dependencies = {{ lute = {{ rev = "{TAG}", source = "https://github.com/example/lute", sourceKind = "github" }} }} }} }}"#
     );
@@ -234,17 +243,25 @@ fn packages_can_be_lute_and_std() {
 
     let project = project();
     let project = project.path();
-    for repository in ["example/lute", "example/std", "example/pears"] {
+    for repository in [
+        "example/lute",
+        "example/std",
+        "example/neoc-std",
+        "example/pears",
+    ] {
         let output = neoc(&github, project, &["install", repository]);
         assert!(output.status.success(), "{output:?}");
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(!stdout.contains("warning:"), "{stdout}");
     }
-    fs::write(project.join("main.luau"), LUTE_SCRIPT).unwrap();
+    fs::write(project.join("main.luau"), NAMES_SCRIPT).unwrap();
     let output = neoc(&github, project, &["main.luau"]);
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert_eq!(stdout.trim_end(), "of the package\ttrue\tof the project");
+    assert_eq!(
+        stdout.trim_end(),
+        "of the package\ttrue\tof the project\tRust's"
+    );
 }
 
 /// One installer serves both hosts, which are beside it. `tasks-host` offers `spawn` and `defer`, and `minimal-host` offers nothing.

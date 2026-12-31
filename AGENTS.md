@@ -1,8 +1,8 @@
 # NeoC2 technical reference
 
 The `neoc` binary runs Luau scripts that call Rust functions. Luau is a Git submodule.
-Rust's standard library (`@rust/std`) is built in. Lute's library (`@lute/*`) is not: the separate
-[neoc-lute](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-lute) repository has it as packages.
+It has no library of its own. Rust's standard library (`require("std")`) and Lute's (`@lute/*`) are packages, in the separate repositories
+[neoc-std](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-std) and [neoc-lute](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-lute).
 `neocloud` has the modules of Lute that it gives apps in `crates/neocloud/luau`.
 The build requires Rust and a C++17 compiler. Native code generation is enabled where supported.
 `neoc --no-native main.luau` runs without native compilation.
@@ -39,6 +39,7 @@ A full build can occupy more than 6 GB.
 | Scenario name filter | `cargo test -p CRATE --test features -- --name 'PART OF THE NAME'` |
 
 The `features` target exists in `app-databases`, `module-bindgen`, `neoc-cli`, `neoc-install`, `neocloud` and `sqlx-module`.
+`crates/orchard-native` stands for any generated package in these tests. The tests of Rust's standard library are in neoc-std.
 CLI scenarios exercise release binaries because the specifications include time limits.
 The [NeoCloud API examples](docs/neocloud-api.md) are executable scenarios named “examples of the contract”.
 The [Valgrind configuration](.gitlab-ci.yml) covers the `luau-vm` library and its `collecting` integration test.

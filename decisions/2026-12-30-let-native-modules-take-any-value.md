@@ -30,6 +30,6 @@ object is gone for the script then. A native module could not offer such a funct
 ## Consequences
 
 - `std::mem::drop` and `std::mem::forget` are in a native module of std. `neoc` leaves `forget`, `ManuallyDrop::new`, `MaybeUninit::new` and `Box::into_non_null` out of its own `@rust/std`,
-  because [a script could fill the memory with them](../requirements/features/005-use-rusts-standard-library.feature). A generated module has them all, so a package of std must leave them out itself.
+  because [a script could fill the memory with them](https://github.com/flying-dice/neoc2/blob/9b364e3d47ab94dfc8e693cd0850bf454da17938/requirements/features/005-use-rusts-standard-library.feature). A generated module has them all, so a package of std must leave them out itself.
 - An older `neoc` refuses a library that uses it when it loads it. A package [names it](2026-12-30-let-packages-name-what-their-library-needs.md) as `anything`.
 - A panic in the destructor of an object that is freed this way does not reach the script, whereas a linked function raises it.
