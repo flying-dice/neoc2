@@ -1,0 +1,104 @@
+# Tests `serve` in a published candidate of NeoCloud's image, by its digest, on each architecture. It releases nothing.
+name: NeoCloud candidate
+on:
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: Digest of the candidate's index, as sha256:…
+        required: true
+        type: string
+permissions: {}
+
+jobs:
+  serve:
+    name: serve ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            machine: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            machine: aarch64
+            runner: ubuntu-24.04-arm
+    defaults:
+      run:
+        shell: bash
+    env:
+      ARCH: ${{ matrix.arch }}
+      MACHINE: ${{ matrix.machine }}
+      POSTGRES_IMAGE: postgres:17-alpine
+      CURL_IMAGE: curlimages/curl:8.11.1
+      # Of the network and, with a suffix, of each container.
+      NAME: neocloud-candidate
+    steps:
+      - name: Validate the digest
+        env:
+          DIGEST: ${{ inputs.digest }}
+        run: |
+          LC_ALL=C
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo '::error::The digest is not sha256: and 64 lowercase hex digits'; exit 1; }
+          echo "IMAGE=flyingdice/neocloud@$DIGEST" >> "$GITHUB_ENV"
+      - name: Verify the platforms
+        run: |
+          test "$(uname -m)" = "$MACHINE"
+          docker buildx imagetools inspect --raw "$IMAGE" |
+            jq --exit-status '(["linux/amd64", "linux/arm64"] - [.manifests[].platform | "\(.os)/\(.architecture)"]) == []'
+          for ref in "$IMAGE" "$POSTGRES_IMAGE" "$CURL_IMAGE"; do
+            docker pull --quiet --platform "linux/$ARCH" "$ref"
+            test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$ref")" = "linux/$ARCH"
+          done
+      - name: Check the token with a new PostgreSQL
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          POSTGRES_PASSWORD=$(openssl rand -hex 32)
+          NEOCLOUD_API_TOKEN=$(openssl rand -hex 32)
+          password=$(openssl rand -hex 32)
+          NEOCLOUD_DATABASE_URL="postgres://neocloud:$password@$NAME-postgres:5432/neocloud"
+          export POSTGRES_PASSWORD NEOCLOUD_API_TOKEN NEOCLOUD_DATABASE_URL
+
+          docker network create --internal "$NAME"
+          docker run --detach --pull never --name "$NAME-postgres" --network "$NAME" -e POSTGRES_PASSWORD "$POSTGRES_IMAGE"
+          # Over TCP, because the temporary server that sets PostgreSQL up has only a socket.
+          for ((try = 1; ; try++)); do
+            if docker exec "$NAME-postgres" pg_isready --quiet --host 127.0.0.1 --username postgres; then break; fi
+            ((try < 60)) || fail 'PostgreSQL is not ready'
+            sleep 1
+          done
+          docker exec --interactive "$NAME-postgres" \
+            psql -v ON_ERROR_STOP=1 --no-psqlrc --quiet --host 127.0.0.1 --username postgres <<SQL
+          CREATE ROLE neocloud LOGIN NOSUPERUSER CREATEDB CREATEROLE PASSWORD '$password';
+          CREATE DATABASE neocloud OWNER neocloud;
+          SQL
+
+          docker run --detach --pull never --name "$NAME-server" --network "$NAME" \
+            -e NEOCLOUD_API_TOKEN -e NEOCLOUD_DATABASE_URL "$IMAGE"
+          # Prints the status of the answer. Takes more options for curl.
+          request() {
+            docker run --rm --interactive --pull never --name "$NAME-curl" --network "$NAME" "$CURL_IMAGE" \
+              --silent --output /dev/null --write-out '%{http_code}' --noproxy '*' --max-time 5 "$@" \
+              "http://$NAME-server:8080/api/apps"
+          }
+          # Tries again only while there is no answer at all.
+          for ((try = 1; ; try++)); do
+            if status=$(request < /dev/null); then break; fi
+            test "$(docker inspect --format '{{.State.Running}}' "$NAME-server")" = true || fail 'The server has stopped'
+            ((try < 30)) || fail 'The server does not answer'
+            sleep 1
+          done
+          echo "without the token: $status"
+          test "$status" = 401 || fail 'The status without the token is not 401'
+          status=$(printf 'Authorization: Bearer %s\n' "$NEOCLOUD_API_TOKEN" | request --header @-) ||
+            fail 'The server does not answer with the token'
+          echo "with the token: $status"
+          test "$status" = 200 || fail 'The status with the token is not 200'
+      - name: Clean up
+        if: always()
+        run: |
+          failed=0
+          docker rm --force --volumes "$NAME-curl" "$NAME-server" "$NAME-postgres" || failed=1
+          docker network rm --force "$NAME" || failed=1
+          exit "$failed"

@@ -95,9 +95,9 @@ The last command must show `linux/amd64` and `linux/arm64` with the same two dig
 
 ### 3. Test the candidate by its digest
 
-Do this on a native `linux/amd64` machine and on a native `linux/arm64` one, without emulation. CI tests only `dev`, so this is the only test of `serve` in the image.
+On GitHub, run [the workflow “NeoCloud candidate”](../.github/workflows/neocloud-candidate.yml) from the default branch, never from another one, with `sha256:INDEX_DIGEST` as its `digest`.
 
-Follow [Serve](#serve) with `image=flyingdice/neocloud@sha256:INDEX_DIGEST`. Each machine needs a new container and a new, empty PostgreSQL of its own: not the other machine's, and none that a server has used before. On both, the token check must print 401 and then 200. **Otherwise, do not release it.**
+It checks that the index has both platforms. Then it runs `serve` by that digest on a native machine for each, with a new, empty PostgreSQL, and checks that the API answers 401 without the token and 200 with it. Both jobs, `serve amd64` and `serve arm64`, must succeed for this digest. **Otherwise, do not release it.**
 
 ### 4. Release the digest
 
