@@ -234,8 +234,9 @@ The bindings are a file of Rust source with one `luau_vm::Module` for the crate,
   If the result has the same type in Luau for each choice, as in `fn is_there<T>(value: Option<T>) -> bool`, the function is offered, and `nil` stands
   for the first choice.
 - A program can change the module. It passes a second `Module` with the same name behind it, whose functions take the place of the generated ones, and
-  which can refuse some. Of std, `neoc` refuses [these](features/005-use-rusts-standard-library.feature), such as `thread.park`, and its
-  `process.exit` writes the output first. The types do not know of that.
+  which can refuse some. The types do not know of that.
+- The provider of a native package decides which functions it offers. Functions that the package [leaves out](#leave-out-functions) are absent from the
+  generated types too. For example, neoc-std leaves out `thread.park`.
 
 ## Values that scripts hold
 
