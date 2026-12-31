@@ -79,16 +79,11 @@ The last command must show `linux/amd64` and `linux/arm64` with the same two dig
 
 ### 3. Test the candidate by its digest
 
-On a native machine for each architecture, with the folder `scripts` from above:
+On GitHub, run [the workflow “neoc candidate”](../.github/workflows/neoc-candidate.yml) from the default branch, never from another one, with `sha256:INDEX_DIGEST` as its `digest`.
 
-```sh
-image=flyingdice/neoc@sha256:INDEX_DIGEST
-docker run --rm --pull always "$image" --version
-docker image inspect --format '{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$image"
-docker run --rm --mount "type=bind,source=$PWD/scripts,target=/work,readonly" "$image" main.luau pears
-```
+It checks that the index has both platforms. Then, on a native machine for each, it checks the version of that digest and runs a script from a read-only folder. Both jobs, `run amd64` and `run arm64`, must succeed for this digest.
 
-They must show the version, the architecture of the machine with the reviewed commit, and `main.luau` with `pears`. **Otherwise, do not release it.**
+Each job prints the `revision` of its image, but does not know which commit you reviewed. Compare it yourself: both must be the full SHA of the reviewed commit. **Otherwise, do not release it.**
 
 ### 4. Release the digest
 

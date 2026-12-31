@@ -1,0 +1,69 @@
+# Tests a published candidate of neoc's image, by its digest, on each architecture. It releases nothing.
+name: neoc candidate
+on:
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: Digest of the candidate's index, as sha256:…
+        required: true
+        type: string
+permissions: {}
+
+jobs:
+  run:
+    name: run ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            machine: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            machine: aarch64
+            runner: ubuntu-24.04-arm
+    defaults:
+      run:
+        shell: bash
+    env:
+      ARCH: ${{ matrix.arch }}
+      MACHINE: ${{ matrix.machine }}
+    steps:
+      - name: Validate the digest
+        env:
+          DIGEST: ${{ inputs.digest }}
+        run: |
+          LC_ALL=C
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo '::error::The digest is not sha256: and 64 lowercase hex digits'; exit 1; }
+          echo "IMAGE=flyingdice/neoc@$DIGEST" >> "$GITHUB_ENV"
+      - name: Verify the platforms
+        run: |
+          test "$(uname -m)" = "$MACHINE"
+          docker buildx imagetools inspect --raw "$IMAGE" |
+            jq --exit-status '(["linux/amd64", "linux/arm64"] - [.manifests[].platform | "\(.os)/\(.architecture)"]) == []'
+          docker pull --quiet --platform "linux/$ARCH" "$IMAGE"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE")" = "linux/$ARCH"
+      - name: Verify the revision and the version
+        run: |
+          LC_ALL=C
+          label() { docker image inspect --format "{{index .Config.Labels \"org.opencontainers.image.$1\"}}" "$IMAGE"; }
+          revision=$(label revision)
+          echo "revision: $revision"
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::The revision is not a full SHA'; exit 1; }
+          version=$(label version)
+          echo "version: $version"
+          test -n "$version"
+          test "$(docker run --rm --pull never --network none "$IMAGE" --version)" = "neoc $version"
+      - name: Run a script from a read-only folder
+        run: |
+          scripts="$RUNNER_TEMP/scripts"
+          mkdir "$scripts"
+          echo 'print(...)' > "$scripts/main.luau"
+          # The user of the image is another one than the runner's.
+          chmod -R a+rX "$scripts"
+          printed=$(docker run --rm --pull never --network none \
+            --mount "type=bind,source=$scripts,target=/work,readonly" "$IMAGE" main.luau pears)
+          echo "$printed"
+          test "$printed" = $'main.luau\tpears'
