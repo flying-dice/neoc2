@@ -4,6 +4,7 @@ Runs Luau scripts that call Rust functions, with Luau built in and as little as 
 
 - [What it does now, next and later](requirements/NEOC-CLI.md), and the [spec](requirements/features/) that its tests run
 - [What the command line promises](docs/command-line.md): streams, statuses and arguments
+- [An image for Docker](docs/neoc-image.md) with only `neoc`
 - [What we decided, and why](decisions/), and [what we learned](.journal/)
 
 Needs [rustup](https://rustup.rs) and a C++17 compiler. Luau is a submodule:

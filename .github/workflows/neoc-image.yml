@@ -1,0 +1,139 @@
+# Evidence that neoc's image builds and runs scripts on each architecture. It releases nothing: the images are only artifacts.
+name: neoc image
+on:
+  push:
+    branches: ['evidence/neoc-image**']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: image ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    defaults:
+      run:
+        shell: bash
+    env:
+      ARCH: ${{ matrix.arch }}
+      IMAGE: flyingdice/neoc:sha-${{ github.sha }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with: { submodules: recursive, persist-credentials: false }
+      - name: Read the version of the workspace
+        run: |
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          test -n "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      # Without attestations, which would make it an index of several manifests.
+      - name: Build
+        run: |
+          docker build --file docker/neoc.Dockerfile --platform "linux/$ARCH" --provenance=false --sbom=false \
+            --build-arg "REVISION=$GITHUB_SHA" --build-arg "VERSION=$VERSION" --tag "$IMAGE" .
+      - name: Verify the image
+        run: |
+          expect() {
+            echo "$1: $3"
+            test "$2" = "$3" || { echo "::error::$1 is not $2"; exit 1; }
+          }
+          inspect() { docker image inspect --format "$1" "$IMAGE"; }
+          label() { inspect "{{index .Config.Labels \"org.opencontainers.image.$1\"}}"; }
+          expect platform "linux/$ARCH" "$(inspect '{{.Os}}/{{.Architecture}}')"
+          expect source https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2 "$(label source)"
+          expect revision "$GITHUB_SHA" "$(label revision)"
+          expect version "$VERSION" "$(label version)"
+          expect command '["/usr/bin/tini","--","/usr/local/bin/neoc"]' "$(inspect '{{json .Config.Entrypoint}}')"
+          expect 'number of default arguments' 0 "$(inspect '{{len .Config.Cmd}}')"
+          expect program "neoc $VERSION" "$(docker run --rm "$IMAGE" --version)"
+          expect user 65532:65532 "$(docker run --rm --entrypoint sh "$IMAGE" -c 'echo "$(id -u):$(id -g)"')"
+          expect 'writable folders' '/home/neoc /work' \
+            "$(docker run --rm --entrypoint sh "$IMAGE" -ec 'touch "$HOME/file" ./file; echo "$HOME $PWD"')"
+      - name: Run scripts from a read-only folder
+        run: |
+          scripts="$RUNNER_TEMP/scripts"
+          mkdir "$scripts"
+          echo 'print(...)' > "$scripts/main.luau"
+          echo 'require((select(2, ...)))' > "$scripts/load.luau"
+          echo 'while true do end' > "$scripts/forever.luau"
+          # The user of the image is another one than the runner's.
+          chmod -R a+rX "$scripts"
+          mount="type=bind,source=$scripts,target=/work,readonly"
+
+          printed=$(docker run --rm --mount "$mount" "$IMAGE" main.luau 'two pears' --version)
+          echo "$printed"
+          test "$printed" = $'main.luau\ttwo pears\t--version'
+
+          # The image has no library, also if everything is allowed.
+          for module in @std/json @lute/fs @rust/std; do
+            status=0
+            printed=$(docker run --rm --mount "$mount" "$IMAGE" -A load.luau "$module" 2>&1) || status=$?
+            echo "$printed"
+            test "$status" = 1
+            grep --quiet --fixed-strings "${module%%/*} is not a valid alias" <<< "$printed"
+          done
+
+          trap 'docker rm --force neoc-forever || true' EXIT
+          docker run --detach --name neoc-forever --mount "$mount" "$IMAGE" forever.luau
+          # 143 is the end by SIGTERM. It would be 137 if Docker had to kill it.
+          docker stop --timeout 5 neoc-forever
+          status=$(docker inspect --format '{{.State.ExitCode}}' neoc-forever)
+          echo "exit status: $status"
+          test "$status" = 143
+      # From a server on this machine in the place of GitHub. Its certificate counts only because its authority is added to those of the image.
+      - name: Install a package over HTTPS
+        run: |
+          fixture="$RUNNER_TEMP/fixture"
+          tags="$fixture/www/example/pears/archive/refs/tags"
+          mkdir -p "$tags" "$fixture/pears-1.0.0"
+          cd "$fixture"
+          echo 'return "pears"' > pears-1.0.0/init.luau
+          tar --create --gzip --file "$tags/v1.0.0.tar.gz" pears-1.0.0
+
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Fixture authority' -keyout ca.key -out ca.pem
+          openssl req -newkey rsa:2048 -nodes -subj '/CN=Fixture server' -keyout server.key -out server.csr
+          echo 'subjectAltName=IP:127.0.0.1' > server.ext
+          openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 1 -extfile server.ext -out server.pem
+          roots=/etc/ssl/certs/ca-certificates.crt
+          docker run --rm --entrypoint cat "$IMAGE" "$roots" > roots.pem
+          grep --quiet 'BEGIN CERTIFICATE' roots.pem
+          cat ca.pem >> roots.pem
+
+          cat > server.py <<'END'
+          import functools, http.server, ssl
+          handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory="www")
+          server = http.server.ThreadingHTTPServer(("127.0.0.1", 8443), handler)
+          context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+          context.load_cert_chain("server.pem", "server.key")
+          server.socket = context.wrap_socket(server.socket, server_side=True)
+          server.serve_forever()
+          END
+          python3 server.py &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          url=https://127.0.0.1:8443
+          curl --fail --silent --show-error --output /dev/null --cacert ca.pem --retry 10 --retry-delay 1 --retry-connrefused "$url"
+
+          printed=$(docker run --rm --network host --env "NEOC_GITHUB_URL=$url" \
+            --mount "type=bind,source=$fixture/roots.pem,target=$roots,readonly" --entrypoint sh "$IMAGE" -ec '
+              neoc install example/pears@v1.0.0
+              echo "print(require(\"@pears\"))" > main.luau
+              neoc main.luau')
+          echo "$printed"
+          test "$printed" = $'installed example/pears@v1.0.0\npears'
+      - name: Save the image
+        run: docker save --output "neoc-linux-$ARCH.tar" "$IMAGE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          overwrite: true
+          name: neoc-linux-${{ matrix.arch }}
+          path: neoc-linux-${{ matrix.arch }}.tar
+          if-no-files-found: error
