@@ -7,7 +7,7 @@ use jsonc_parser::{
 
 use neoc_packages::luau_data::{self, Field, Table};
 
-use crate::{Error, manifest, names::ReservedAliases, rust_types};
+use crate::{Error, manifest};
 
 /// Where Luau looks for aliases. It takes no folder that has both.
 #[derive(Clone, Copy, PartialEq)]
@@ -36,9 +36,8 @@ impl ConfigurationFile {
         text: &str,
         folder: &str,
         aliases: &Aliases,
-        reserved: &ReservedAliases,
     ) -> Result<String, Error> {
-        let wanted = Wanted::new(folder, aliases, reserved);
+        let wanted = Wanted::new(folder, aliases);
         let changed = match self {
             Self::Json => replace_in_json(text, wanted),
             Self::Luau => replace_in_luau(text, wanted),
@@ -156,7 +155,6 @@ fn table_in<'a>(table: &'a Table, name: &str) -> Result<Option<&'a Table>, Error
 struct Wanted<'a> {
     folder: &'a str,
     aliases: &'a Aliases,
-    reserved: &'a ReservedAliases,
     /// The names as they are in `aliases`, by what Luau takes for the same.
     names: BTreeMap<String, &'a str>,
     /// Those that the file has.
@@ -171,12 +169,11 @@ enum Change<'a> {
 }
 
 impl<'a> Wanted<'a> {
-    fn new(folder: &'a str, aliases: &'a Aliases, reserved: &'a ReservedAliases) -> Self {
+    fn new(folder: &'a str, aliases: &'a Aliases) -> Self {
         let names = aliases.keys();
         Self {
             folder,
             aliases,
-            reserved,
             names: names
                 .map(|name| (name.to_ascii_lowercase(), name.as_str()))
                 .collect(),
@@ -191,16 +188,9 @@ impl<'a> Wanted<'a> {
         let wanted = self.names.get(&name.to_ascii_lowercase()).copied();
         Ok(match wanted {
             Some(wanted) if !is_ours => {
-                let advice = if rust_types::is_named(wanted, self.reserved) {
-                    "Remove it to use these types".to_owned()
-                } else {
-                    format!(
-                        "Give the package another name than `{wanted}` in {}",
-                        manifest::FILE
-                    )
-                };
                 return Err(format!(
-                    "it already has an alias `{name}` for something else. {advice}"
+                    "it already has an alias `{name}` for something else. Give the package another name than `{wanted}` in {}",
+                    manifest::FILE
                 ));
             }
             Some(wanted) if wanted == name => {
@@ -275,12 +265,8 @@ fn without_detours(path: &str) -> Vec<&str> {
 mod tests {
     use super::*;
 
-    fn of_neoc() -> ReservedAliases {
-        ReservedAliases::parse(neoc_packages::installer::NEOC_ALIASES).unwrap()
-    }
-
     fn replace(file: ConfigurationFile, text: &str, aliases: &Aliases) -> Result<String, Error> {
-        file.replace_aliases(text, "./p/", aliases, &of_neoc())
+        file.replace_aliases(text, "./p/", aliases)
     }
 
     /// Or else the next run would refuse what this one has written.
@@ -294,12 +280,11 @@ mod tests {
             let text = |length| format!("{start}{}", "x".repeat(length));
             let fits = text((1 << 20) - 200);
             assert!(
-                file.replace_aliases(&fits, "./neoc_packages/", &aliases, &of_neoc())
+                file.replace_aliases(&fits, "./neoc_packages/", &aliases)
                     .is_ok()
             );
             let nearly_too_large = text((1 << 20) - start.len());
-            let error =
-                file.replace_aliases(&nearly_too_large, "./neoc_packages/", &aliases, &of_neoc());
+            let error = file.replace_aliases(&nearly_too_large, "./neoc_packages/", &aliases);
             assert!(error.unwrap_err().contains("larger than"));
         }
     }
@@ -323,7 +308,7 @@ mod tests {
                 r#"return { luau = { aliases = { a = "./a" }, aliases = { b = "./b" } } }"#,
             ),
         ] {
-            let error = file.replace_aliases(text, "./neoc_packages/", &Aliases::new(), &of_neoc());
+            let error = file.replace_aliases(text, "./neoc_packages/", &Aliases::new());
             assert!(error.unwrap_err().contains("twice"));
             assert!(file.alias_names(text).unwrap_err().contains("twice"));
         }

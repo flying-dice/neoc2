@@ -13,7 +13,6 @@ use crate::{
     checksum,
     lock::{Lock, Package, Packages},
     names::{Dependencies, ReservedAliases},
-    rust_types,
     source::Source,
     system,
 };
@@ -81,21 +80,18 @@ pub fn record_of(package: &Package) -> String {
     record
 }
 
-/// The aliases for what the project names, without reserved names. It can name the [types of `@rust/std`](rust_types).
+/// The aliases for what the project names, without reserved names.
 pub fn aliases_for_project(lock: &Lock, reserved: &ReservedAliases) -> Aliases {
-    let is_free = |name: &str| !reserved.has(name) || rust_types::is_named(name, reserved);
-    aliases_for(&lock.dependencies, &lock.packages, FROM_PROJECT, is_free)
+    aliases_for(&lock.dependencies, &lock.packages, FROM_PROJECT, reserved)
 }
 
-/// The same for what a package names. The types are not for it: they fit the `neoc` of whoever works on the project.
+/// The same for what a package names.
 pub fn aliases_for_package(
     package: &Package,
     packages: &Packages,
     reserved: &ReservedAliases,
 ) -> Aliases {
-    aliases_for(&package.dependencies, packages, FROM_PACKAGE, |name| {
-        !reserved.has(name)
-    })
+    aliases_for(&package.dependencies, packages, FROM_PACKAGE, reserved)
 }
 
 /// `to_packages` leads to the folder of all packages.
@@ -103,7 +99,7 @@ fn aliases_for(
     dependencies: &Dependencies,
     packages: &Packages,
     to_packages: &str,
-    is_free: impl Fn(&str) -> bool,
+    reserved: &ReservedAliases,
 ) -> Aliases {
     let alias = |(name, wanted): (&String, &Source)| {
         // The lock file has a package for everything that anyone names.
@@ -116,7 +112,7 @@ fn aliases_for(
         );
         (name.clone(), path)
     };
-    let free = dependencies.iter().filter(|(name, _)| is_free(name));
+    let free = dependencies.iter().filter(|(name, _)| !reserved.has(name));
     free.map(alias).collect()
 }
 
@@ -150,7 +146,7 @@ mod tests {
     }
 
     #[test]
-    fn packages_can_be_lute_and_std() {
+    fn packages_can_be_lute_rust_and_std() {
         let reserved = ReservedAliases::parse(neoc_packages::installer::NEOC_ALIASES).unwrap();
         let source: Source = "example/runtime@v1.0.0".parse().unwrap();
         let names = ["lute", "neoc", "rust", "std"];
@@ -169,10 +165,9 @@ mod tests {
             packages: [(source.line(), package.clone())].into(),
         };
         let of_project = aliases_for_project(&lock, &reserved);
-        // The types of `@rust/std` have that name.
         let expected = ["lute", "rust", "std"];
         assert!(of_project.keys().eq(expected), "{of_project:?}");
         let of_package = aliases_for_package(&package, &lock.packages, &reserved);
-        assert!(of_package.keys().eq(["lute", "std"]), "{of_package:?}");
+        assert!(of_package.keys().eq(expected), "{of_package:?}");
     }
 }

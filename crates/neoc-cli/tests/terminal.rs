@@ -74,10 +74,13 @@ fn run_without_terminal(dir: &Path, arguments: &[&str]) -> String {
     String::from_utf8(text).unwrap()
 }
 
-/// A folder with the project `shop`.
+/// A folder with the project `shop`. Its native modules `pears` and `plums` need a permission each.
 fn shop(script: &str) -> TempDir {
     let dir = TempDir::new().unwrap();
     write(dir.path(), "shop/main.luau", script);
+    for fruit in ["pears", "plums"] {
+        example_library::write_native_module(&dir.path().join("shop").join(fruit), "pears");
+    }
     dir
 }
 
@@ -95,11 +98,11 @@ fn answers_folder(dir: &Path) -> std::path::PathBuf {
     folders[0].clone()
 }
 
-const PROCESS: &str = "local _ = require('@rust/std').process print('loaded')";
+const PEARS: &str = "local _ = require('./pears/native') print('loaded')";
 
 #[test]
 fn always_is_not_asked_about_again() {
-    let dir = shop(PROCESS);
+    let dir = shop(PEARS);
     let dir = dir.path();
     let shown = run(dir, &["a\n"]);
     let script = dir.canonicalize().unwrap().join("shop/main.luau");
@@ -118,51 +121,57 @@ fn always_is_not_asked_about_again() {
     assert_eq!(shown, "loaded\r\n");
 }
 
-const LIST: &str = r#"{ "allow": ["@rust/std/process", "@rust/std/env"] }"#;
-const BOTH: &str = "local std = require('@rust/std')
-    print(pcall(function() return std.process end)) print(pcall(function() return std.env end))";
+const LIST: &str = r#"{ "allow": ["pears", "plums"] }"#;
+const BOTH: &str = "print(pcall(function() return require('./pears/native') end))
+    print(pcall(function() return require('./plums/native') end))";
+
+/// What neoc reads itself has a name with an `@`, and needs a permission as a module does. `nursery` is allowed.
+const INPUT: &str = "print(require('./nursery').type_of_module('-').head[1].tag)";
+/// For the question, and then all of the input.
+const ONCE_AND_THREE: &str = "o\nreturn 3\n\x04";
 
 #[test]
-fn a_question_about_a_list_shows_all_of_it_and_the_folder() {
-    let dir = shop(BOTH);
-    write(dir.path(), "shop/neoc.json", LIST);
-    let shown = run(dir.path(), &["o\n"]);
+fn a_question_for_the_input_that_a_project_lists_shows_the_folder() {
+    let (dir, command) = shop_with(&["nursery"], INPUT);
+    let list = r#"{ "allow": ["@neoc/stdio"] }"#;
+    write(dir.path(), "shop/neoc.json", list);
+    let shown = answer_on(SCREEN, command, dir.path(), &[ONCE_AND_THREE]);
     let folder = dir.path().canonicalize().unwrap().join("shop");
     let folder = folder.display();
     for line in [
-        "A script wants to load @rust/std/process\r\n".to_owned(),
-        format!("  {folder}/neoc.json asks for: @rust/std/env, @rust/std/process\r\n"),
+        "A script wants to load @neoc/stdio\r\n".to_owned(),
         format!("  always is for whatever is in {folder}, now or later, until neoc --forget\r\n"),
-        "Allow these 2? [n]o / allow [o]nce / allow [a]lways > ".to_owned(),
+        "Allow @neoc/stdio? [n]o / allow [o]nce / allow [a]lways > ".to_owned(),
     ] {
         assert!(shown.contains(&line), "{line}: {shown}");
     }
     assert!(!shown.contains("permission denied"), "{shown}");
+    assert!(shown.ends_with("number\r\n"), "{shown}");
 }
 
 #[test]
-fn a_no_refuses_all_of_a_list_and_once_lasts_one_run() {
+fn a_no_refuses_what_a_project_lists_and_once_lasts_one_run() {
     let dir = shop(BOTH);
     write(dir.path(), "shop/neoc.json", LIST);
-    let shown = run(dir.path(), &["n\n"]);
+    let shown = run(dir.path(), &["n\n", "n\n"]);
     assert_eq!(shown.matches("permission denied").count(), 2, "{shown}");
     let note = "neoc.json asks for it, but that only counts once you have accepted it";
     assert_eq!(shown.matches(note).count(), 2, "{shown}");
     for _ in 0..2 {
-        let shown = run(dir.path(), &["o\n"]);
+        let shown = run(dir.path(), &["o\n", "o\n"]);
         assert!(!shown.contains("permission denied"), "{shown}");
     }
 }
 
 #[test]
 fn a_native_module_in_a_list_is_asked_for_by_itself() {
-    let dir = shop("local _ = require('@rust/std').process require('./pears/native')");
-    native_module(&dir.path().join("shop/pears"));
-    let list = r#"{ "allow": ["pears", "@rust/std/process", "@rust/std/cmp"] }"#;
+    let script = format!("{INPUT} require('./pears/native')");
+    let (dir, command) = shop_with(&["nursery"], &script);
+    let list = r#"{ "allow": ["pears", "@neoc/stdio", "plums"] }"#;
     write(dir.path(), "shop/neoc.json", list);
-    let shown = run(dir.path(), &["o\n", "n\n"]);
-    // The one question for names with an `@` leaves it out, and it has none for `@rust/std/cmp`, which needs no permission.
-    assert!(shown.contains("Allow @rust/std/process? [n]o"), "{shown}");
+    let shown = answer_on(SCREEN, command, dir.path(), &[ONCE_AND_THREE, "n\n"]);
+    // The question for a name with an `@` leaves the others out.
+    assert!(shown.contains("Allow @neoc/stdio? [n]o"), "{shown}");
     assert!(!shown.contains("asks for:"), "{shown}");
     assert!(shown.contains("  from pears/native.luau\r\n"), "{shown}");
     assert!(shown.contains("Allow pears? [n]o"), "{shown}");
@@ -327,7 +336,7 @@ fn another_vm_gets_only_the_accepted_source() {
 /// What a pipe in a project gives can be anything, so an answer for the project is not for it.
 #[test]
 fn a_pipe_in_a_project_gets_no_answer_of_the_project() {
-    let dir = shop(PROCESS);
+    let dir = shop(PEARS);
     write(dir.path(), "shop/neoc.json", "{}");
     run(dir.path(), &["a\n"]);
     let mut shell = Command::new("sh");
@@ -335,7 +344,7 @@ fn a_pipe_in_a_project_gets_no_answer_of_the_project() {
     shell.args(["-c", command, env!("CARGO_BIN_EXE_neoc")]);
     let shown = answer_on(SCREEN, shell, dir.path(), &["o\n"]);
     assert!(
-        shown.contains("Allow @rust/std/process? [n]o / allow [o]nce > "),
+        shown.contains("Allow pears? [n]o / allow [o]nce > "),
         "{shown}"
     );
     assert!(!shown.contains("always"), "{shown}");
@@ -345,7 +354,7 @@ fn a_pipe_in_a_project_gets_no_answer_of_the_project() {
 /// Its project would be the one further out.
 #[test]
 fn a_folder_has_no_answers_to_forget() {
-    let dir = shop(PROCESS);
+    let dir = shop(PEARS);
     write(dir.path(), "shop/neoc.json", "{}");
     write(dir.path(), "shop/inner/neoc.json", "{}");
     run(dir.path(), &["a\n"]);
@@ -365,15 +374,13 @@ fn nothing_is_left_of_an_answer_that_cannot_be_written() {
     // Files can be made, but nothing can be written into them.
     let command = "trap '' XFSZ; ulimit -f 0; exec \"$0\" main.luau";
     shell.args(["-c", command, env!("CARGO_BIN_EXE_neoc")]);
-    let shown = answer_on(SCREEN, shell, dir.path(), &["a\n"]);
-    assert!(
-        shown.contains("warning: neoc could not keep this answer, so it counts for this run only"),
-        "{shown}"
-    );
+    let shown = answer_on(SCREEN, shell, dir.path(), &["a\n", "a\n"]);
+    let warning = "warning: neoc could not keep this answer, so it counts for this run only";
+    assert_eq!(shown.matches(warning).count(), 2, "{shown}");
     assert!(!shown.contains("permission denied"), "{shown}");
     let folder = answers_folder(dir.path());
     assert_eq!(fs::read_dir(folder).unwrap().count(), 0);
-    run(dir.path(), &["n\n"]);
+    run(dir.path(), &["n\n", "n\n"]);
 }
 
 #[test]
@@ -382,7 +389,8 @@ fn a_project_behind_another_link_is_asked_about_again() {
     let dir = dir.path();
     for project in ["one", "two"] {
         write(dir, &format!("{project}/neoc.json"), "{}");
-        write(dir, &format!("{project}/main.luau"), PROCESS);
+        write(dir, &format!("{project}/main.luau"), PEARS);
+        example_library::write_native_module(&dir.join(project).join("pears"), "pears");
     }
     let [link, other_link] = ["link", "other_link"].map(|name| dir.join("shop").join(name));
     for link in [&link, &other_link] {
@@ -410,7 +418,7 @@ fn without_a_terminal_nothing_listed_is_allowed() {
 
 #[test]
 fn answers_that_others_can_change_do_not_count() {
-    let dir = shop(PROCESS);
+    let dir = shop(PEARS);
     run(dir.path(), &["a\n"]);
     let folder = answers_folder(dir.path());
     for (path, expected) in [(&folder, 0o700), (&file_in(&folder), 0o600)] {
@@ -422,7 +430,7 @@ fn answers_that_others_can_change_do_not_count() {
     assert!(shown.contains("warning: "), "{shown}");
     assert!(shown.contains("No earlier answer counts"), "{shown}");
     assert!(
-        shown.contains("Allow @rust/std/process? [n]o / allow [o]nce > "),
+        shown.contains("Allow pears? [n]o / allow [o]nce > "),
         "{shown}"
     );
     // To forget them still works.
@@ -445,7 +453,7 @@ fn file_in(folder: &Path) -> std::path::PathBuf {
 
 #[test]
 fn an_answer_that_cannot_be_kept_counts_for_the_run() {
-    let dir = shop(PROCESS);
+    let dir = shop(PEARS);
     write(dir.path(), "configuration", "");
     for _ in 0..2 {
         let shown = run(dir.path(), &["a\n"]);
@@ -461,10 +469,10 @@ fn an_answer_that_cannot_be_kept_counts_for_the_run() {
 
 #[test]
 fn a_kept_answer_counts_in_another_vm() {
-    let dir = shop(PROCESS);
+    let dir = shop(PEARS);
     run(dir.path(), &["a\n"]);
     let child =
-        "local _ = require('@rust/std').process return { found = function() return 'there' end }";
+        "local _ = require('./pears/native') return { found = function() return 'there' end }";
     write(dir.path(), "shop/child.luau", child);
     let script = "print(require('./nursery').create_vm('./child').found())";
     write(dir.path(), "shop/main.luau", script);
@@ -475,14 +483,19 @@ fn a_kept_answer_counts_in_another_vm() {
 /// What a pipe gives is another script each time.
 #[test]
 fn always_is_not_offered_for_a_pipe() {
-    let dir = shop(PROCESS);
+    let dir = shop("");
+    // From the folder `/dev/fd`, where the script is.
+    let shop = dir.path().canonicalize().unwrap().join("shop");
+    let pears = format!("../..{}/pears/native", shop.display());
+    let script = format!("local _ = require('{pears}') print('loaded')");
+    write(dir.path(), "shop/main.luau", &script);
     let mut shell = Command::new("sh");
     // The terminal stays stdin, and the script comes through a pipe at 3.
     let command = "exec 4<&0; cat main.luau | \"$0\" /dev/fd/3 3<&0 0<&4";
     shell.args(["-c", command, env!("CARGO_BIN_EXE_neoc")]);
     let shown = answer_on(SCREEN, shell, dir.path(), &["a\n", "o\n"]);
     assert!(
-        shown.contains("Allow @rust/std/process? [n]o / allow [o]nce > "),
+        shown.contains("Allow pears? [n]o / allow [o]nce > "),
         "{shown}"
     );
     assert!(!shown.contains("always"), "{shown}");
@@ -491,37 +504,34 @@ fn always_is_not_offered_for_a_pipe() {
 
 #[test]
 fn each_module_is_asked_for_once_per_run() {
-    let script = "local std = require('@rust/std') local _, _ = std.process, std.env
-        print(#{ std.process, std.env })";
-    let dir = shop(script);
+    let line = "local _, _ = require('./pears/native'), require('./plums/native')";
+    let script = "print(#{ require('./pears/native'), require('./plums/native') })";
+    let dir = shop(&format!("{line}\n{script}"));
     let shown = run(dir.path(), &["o\n", "o\n"]);
-    let line =
-        "at ./main.luau:1   local std = require('@rust/std') local _, _ = std.process, std.env\r\n";
-    assert_eq!(shown.matches(line).count(), 2, "{shown}");
+    let line = format!("at ./main.luau:1   {line}\r\n");
+    assert_eq!(shown.matches(&line).count(), 2, "{shown}");
     assert!(shown.ends_with("2\r\n"), "{shown}");
     // The next run knows nothing of that.
     let shown = run(dir.path(), &["n\n"]);
     assert!(
-        shown.contains("permission denied for module `@rust/std/process`"),
+        shown.contains("permission denied for module `pears`"),
         "{shown}"
     );
 }
 
 #[test]
 fn a_no_is_not_asked_about_again() {
-    let dir = shop(
-        "for _ = 1, 2 do print(pcall(function() return require('@rust/std').process end)) end",
-    );
+    let dir = shop("for _ = 1, 2 do print(pcall(require, './pears/native')) end");
     let shown = run(dir.path(), &["n\n"]);
     assert_eq!(shown.matches("permission denied").count(), 2, "{shown}");
 }
 
 #[test]
 fn an_answer_typed_before_the_question_does_not_count() {
-    let script = "local _ = require('@rust/std').env
+    let script = "local _ = require('./plums/native')
         local start = os.clock()
         while os.clock() - start < 0.3 do end
-        local _ = require('@rust/std').process print('loaded')";
+        local _ = require('./pears/native') print('loaded')";
     let dir = shop(script);
     // Another answer, a line without its end, and more than the terminal holds, so that the rest only gets in once neoc
     // has dropped the first part.
@@ -530,7 +540,7 @@ fn an_answer_typed_before_the_question_does_not_count() {
         // Nothing of it is shown behind the question, which could push that off the screen.
         assert!(
             shown.contains(
-                "allow [a]lways > n\r\n./main.luau:4: permission denied for module `@rust/std/process`"
+                "allow [a]lways > n\r\n./main.luau:4: permission denied for module `pears`"
             ),
             "{shown}"
         );
@@ -539,16 +549,13 @@ fn an_answer_typed_before_the_question_does_not_count() {
 
 #[test]
 fn the_question_shows_the_line_of_a_module_behind_a_link() {
-    let dir = shop("require('./pears')");
-    fs::write(
-        dir.path().join("pears.luau"),
-        "local std = require('@rust/std')\nreturn std.fs",
-    )
-    .unwrap();
-    symlink("../pears.luau", dir.path().join("shop/pears.luau")).unwrap();
+    let dir = shop("require('./stall')");
+    let stall = "local place = './pears/native'\nreturn require(place)";
+    write(dir.path(), "stall.luau", stall);
+    symlink("../stall.luau", dir.path().join("shop/stall.luau")).unwrap();
     let shown = run(dir.path(), &["n\n"]);
     assert!(
-        shown.contains("at ./pears.luau:2   return std.fs"),
+        shown.contains("at ./stall.luau:2   return require(place)"),
         "{shown}"
     );
 }
@@ -559,7 +566,7 @@ fn a_loaded_source_does_not_pass_for_a_line_of_the_script() {
     let (dir, command) = shop_with(
         &["nursery"],
         "local neoc = require('./nursery/native').neoc
-        local source = '\\n\\nlocal _ = require(\"@rust/std\").process'
+        local source = '\\n\\nlocal _ = require(\"./pears/native\")'
         print('a line of the script') neoc.load(neoc.compile(source), '@./main.luau')()",
     );
     let shown = answer_on(SCREEN, command, dir.path(), &["n\n"]);
@@ -575,7 +582,7 @@ fn after_very_many_loaded_sources_any_place_can_be_one() {
         &["nursery"],
         "local neoc = require('./nursery/native').neoc
         for name = 1, 2000 do neoc.load(neoc.compile(''), `@{name}`) end
-        local _ = require('@rust/std').process",
+        local _ = require('./pears/native')",
     );
     let shown = answer_on(SCREEN, command, dir.path(), &["n\n"]);
     let place = "at ./main.luau:3, or source that a script has loaded under this name";
@@ -584,14 +591,18 @@ fn after_very_many_loaded_sources_any_place_can_be_one() {
 
 #[test]
 fn a_question_that_does_not_fit_is_a_no() {
-    let dir = shop("local _ = require('@rust/std').fs");
+    let (dir, _) = shop_with(&["nursery"], INPUT);
+    let run_on = |size, answers: &[&str]| {
+        let command = neoc(dir.path(), &["--allow", "nursery", "main.luau"]);
+        answer_on(size, command, dir.path(), answers)
+    };
     // All but the first line: where the script asks, what `always` is for, and the last one.
-    let shown = run_on((2, 1000), dir.path(), &[]);
+    let shown = run_on((2, 1000), &[]);
     assert!(shown.contains("the terminal is too small"), "{shown}");
-    assert!(!shown.contains("Allow @rust/std/fs?"), "{shown}");
+    assert!(!shown.contains("Allow @neoc/stdio?"), "{shown}");
     assert!(shown.contains("permission denied"), "{shown}");
-    let shown = run_on((3, 1000), dir.path(), &["o\n"]);
-    assert!(shown.contains("Allow @rust/std/fs?"), "{shown}");
+    let shown = run_on((3, 1000), &[ONCE_AND_THREE]);
+    assert!(shown.contains("Allow @neoc/stdio?"), "{shown}");
     assert!(!shown.contains("permission denied"), "{shown}");
 }
 
@@ -608,7 +619,7 @@ fn the_question_for_a_native_module_shows_where_it_is_from() {
     assert!(shown.contains("the terminal is too small"), "{shown}");
 }
 
-/// Not in the home folder, and not in the library.
+/// Not the home folder, and no alias.
 #[test]
 fn the_question_for_a_native_module_shows_that_a_strange_folder_is_a_folder() {
     for folder in ["~", "@rust"] {
@@ -655,7 +666,7 @@ fn a_question_closes_nothing_that_a_package_has_open() {
     let (dir, command) = shop_with(
         &["sluice"],
         "local gate = require('./sluice').open()
-        local _ = require('@rust/std').process
+        local _ = require('./pears/native')
         gate:write('water')
         print('written')",
     );
@@ -671,7 +682,7 @@ fn nobody_is_asked_while_a_package_reads() {
         "local ledger = require('./ledger')
         -- It counts at once, before a thread reads.
         require('./nursery').spawn(function() print(`got {ledger.read_input()}`) end)
-        local _ = require('@rust/std').process",
+        local _ = require('./pears/native')",
     );
     let mut has_typed = false;
     let shown = talk(command, dir.path(), SCREEN, |shown, controller| {
@@ -697,7 +708,7 @@ fn a_question_is_asked_once_a_package_has_read() {
         print('type')
         ledger.flush_output()
         print(`got {ledger.read_input()}`)
-        local _ = require('@rust/std').process
+        local _ = require('./pears/native')
         print('loaded')",
     );
     let mut typed = 0;
@@ -723,7 +734,7 @@ fn what_a_library_has_on_the_way_comes_before_a_question() {
         "local ledger = require('./ledger')
         ledger.hold(60000)
         ledger.queue('queued by the library')
-        local _ = require('@rust/std').process",
+        local _ = require('./pears/native')",
     );
     let shown = answer_on(SCREEN, command, dir.path(), &["n\n"]);
     let queued = shown.find("queued by the library").expect(&shown);
@@ -742,7 +753,7 @@ fn nobody_is_asked_once_a_package_has_started_a_program() {
         "local ledger = require('./ledger')
         -- Without the descriptor 3, a shell gives what runs behind it no input. It ends by itself, or the test would not.
         ledger.start('exec 3<&0; sleep 5 <&3 >/dev/null 2>&1 &')
-        local _ = require('@rust/std').process",
+        local _ = require('./pears/native')",
     );
     let shown = answer_on(SCREEN, command, dir.path(), &[]);
     assert!(!shown.contains("A script wants"), "{shown}");
@@ -759,7 +770,7 @@ fn a_package_that_has_shared_the_input_still_reads_it_and_nobody_is_asked() {
         print('type')
         ledger.flush_output()
         print(`got {ledger.read_input()}`)
-        local _ = require('@rust/std').process",
+        local _ = require('./pears/native')",
     );
     let mut has_typed = false;
     let shown = talk(command, dir.path(), SCREEN, |shown, controller| {
@@ -783,7 +794,7 @@ fn nobody_is_asked_while_a_library_does_not_write_out() {
     let (dir, command) = shop_with(
         &["ledger"],
         "require('./ledger').hang()
-        local _ = require('@rust/std').process",
+        local _ = require('./pears/native')",
     );
     let shown = answer_on(SCREEN, command, dir.path(), &[]);
     assert!(!shown.contains("A script wants"), "{shown}");
@@ -794,7 +805,7 @@ fn nobody_is_asked_while_a_library_does_not_write_out() {
 
 #[test]
 fn nobody_is_asked_if_the_output_could_come_later() {
-    let dir = shop("print('loaded') local _ = require('@rust/std').process");
+    let dir = shop("print('loaded') local _ = require('./pears/native')");
     let neoc = env!("CARGO_BIN_EXE_neoc");
     for (redirection, asks) in [("| cat", false), ("> log", true), ("> /dev/null", true)] {
         let mut shell = Command::new("sh");
@@ -811,7 +822,7 @@ fn nobody_is_asked_if_the_output_could_come_later() {
 
 #[test]
 fn an_invalid_answer_repeats_the_whole_question() {
-    let dir = shop(PROCESS);
+    let dir = shop(PEARS);
     let shown = run(dir.path(), &["yes\n", "o\n"]);
     assert_eq!(
         shown.matches("A script wants to load").count(),
@@ -823,7 +834,7 @@ fn an_invalid_answer_repeats_the_whole_question() {
 
 #[test]
 fn nobody_is_asked_at_another_terminal() {
-    let dir = shop("local _ = require('@rust/std').process");
+    let dir = shop("local _ = require('./pears/native')");
     let (mut other, path) = open_terminal();
     let mut shell = Command::new("sh");
     shell.args([
@@ -848,7 +859,7 @@ fn nobody_is_asked_at_another_terminal() {
 
 #[test]
 fn nobody_is_asked_at_a_terminal_with_unusual_settings() {
-    let dir = shop("local _ = require('@rust/std').fs");
+    let dir = shop("local _ = require('./pears/native')");
     for setting in [
         "-icanon",
         "-echo",
@@ -875,7 +886,7 @@ fn nobody_is_asked_at_a_terminal_with_unusual_settings() {
 
 #[test]
 fn what_was_typed_for_another_program_stays() {
-    let dir = shop("local _ = require('@rust/std').fs");
+    let dir = shop("local _ = require('./pears/native')");
     let mut shell = Command::new("sh");
     // Each `dd` reads one key. After the first, the second one is there too.
     let command = "stty -icanon && echo ready && dd bs=1 count=1
@@ -897,7 +908,7 @@ fn what_was_typed_for_another_program_stays() {
 #[cfg(target_os = "linux")]
 #[test]
 fn nobody_is_asked_in_capital_letters() {
-    let dir = shop("local _ = require('@rust/std').fs");
+    let dir = shop("local _ = require('./pears/native')");
     let mut shell = Command::new("sh");
     shell.args([
         "-c",
@@ -914,19 +925,19 @@ fn nobody_is_asked_in_capital_letters() {
 fn nobody_is_asked_once_there_is_another_vm() {
     let (dir, command) = shop_with(
         &["nursery"],
-        "local std = require('@rust/std') local _ = std.env
-        require('./nursery').create_vm('./pears')
-        print(pcall(function() return std.env end))
-        local _ = std.process",
+        "local _ = require('./plums/native')
+        require('./nursery').create_vm('./child')
+        print((pcall(require, './plums/native')))
+        local _ = require('./pears/native')",
     );
     // This one is not asked about either.
-    let pears = "local std = require('@rust/std')
-        return { refused = pcall(function() return std.fs end), found = std.env }";
-    fs::write(dir.path().join("shop/pears.luau"), pears).unwrap();
+    let child =
+        "return { refused = pcall(require, './pears/native'), found = require('./plums/native') }";
+    write(dir.path(), "shop/child.luau", child);
     let shown = answer_on(SCREEN, command, dir.path(), &["o\n"]);
     assert!(shown.contains("true"), "{shown}");
     assert!(
-        shown.contains("main.luau:4: permission denied for module `@rust/std/process`"),
+        shown.contains("main.luau:4: permission denied for module `pears`"),
         "{shown}"
     );
 }
@@ -936,9 +947,9 @@ fn nobody_is_asked_once_there_is_another_vm() {
 fn a_program_gets_what_is_typed_once_a_package_has_started_it() {
     let (dir, command) = shop_with(
         &["ledger"],
-        "local std = require('@rust/std') local _ = std.env
+        "local _ = require('./plums/native')
         require('./ledger').start('exec 3<&0; (read answer; echo got $answer) <&3 &')
-        print(pcall(function() return std.fs end))",
+        print(pcall(require, './pears/native'))",
     );
     let mut typed = 0;
     let shown = talk(command, dir.path(), SCREEN, |shown, controller| {
@@ -950,6 +961,6 @@ fn a_program_gets_what_is_typed_once_a_package_has_started_it() {
         }
     });
     assert_eq!(shown.matches("A script wants").count(), 1, "{shown}");
-    assert!(shown.contains("wants to load @rust/std/env"), "{shown}");
+    assert!(shown.contains("wants to load plums"), "{shown}");
     assert!(shown.contains("got o"), "{shown}");
 }

@@ -1,4 +1,4 @@
-//! A host with nothing of Lute's or Rust's: only what loads a script, its files, and the native modules that it is allowed. The tests look
+//! A host with no library for scripts: only what loads a script, its files, and the native modules that it is allowed. The tests look
 //! at what its programs link.
 //!
 //! Each program runs the script that its first argument names, or the installer beside it if that is `install`. As with `neoc`, the script

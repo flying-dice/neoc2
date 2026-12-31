@@ -22,7 +22,6 @@ use crate::{
     manifest::{self, Manifest},
     names::{Dependencies, ReservedAliases},
     project::Project,
-    rust_types,
     select::select,
     source::{Line, Source},
     user_files::{Settings, UserFiles},
@@ -41,21 +40,13 @@ pub enum Request {
     Package(String),
 }
 
-/// What `neoc install` has done.
-pub struct Report {
-    /// What was installed and removed, or that nothing was.
-    pub lines: Vec<String>,
-    /// If the project has types of `@rust/std` for another `neoc`.
-    pub warning_for_types: Option<String>,
-}
-
 /// Installs into the project around the current directory, completely or not at all. Old packages
-/// that cannot be removed are only a warning.
+/// that cannot be removed are only a warning. Returns lines that say what was installed and removed, or that nothing was.
 pub fn install(
     request: &Request,
     reserved: &ReservedAliases,
     offered: &[&str],
-) -> Result<Report, Error> {
+) -> Result<Vec<String>, Error> {
     let project = Project::find()?;
     let before = UserFiles::read(&project)?;
     let mut manifest = before.manifest(&project)?;
@@ -94,10 +85,7 @@ pub fn install(
         && updated_settings(&project, &before.settings, &old_lock, reserved)?
             == before.settings.text
     {
-        return Ok(Report {
-            lines: vec!["nothing to install".to_owned()],
-            warning_for_types: None,
-        });
+        return Ok(vec!["nothing to install".to_owned()]);
     }
     if !lock_fits && matches!(request, Request::Locked) {
         return Err(format!(
@@ -143,10 +131,7 @@ pub fn install(
     if lines.is_empty() {
         lines.push("everything is installed".to_owned());
     }
-    Ok(Report {
-        lines,
-        warning_for_types: rust_types::warning_for_version(&lock, reserved),
-    })
+    Ok(lines)
 }
 
 /// Puts everything into its place, unless the project is not as it was `before`. Returns a line for each package that was
@@ -417,7 +402,7 @@ fn updated_settings(
     }
     settings
         .file
-        .replace_aliases(text.unwrap_or_default(), FROM_PROJECT, &wanted, reserved)
+        .replace_aliases(text.unwrap_or_default(), FROM_PROJECT, &wanted)
         .map(Some)
         .map_err(|error| in_file(&project.path(settings.file.name()), &error))
 }
@@ -431,7 +416,6 @@ fn package_aliases(
         "{}",
         FROM_PACKAGE,
         &aliases_for_package(package, packages, reserved),
-        reserved,
     )
 }
 

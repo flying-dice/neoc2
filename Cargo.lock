@@ -1564,9 +1564,9 @@ dependencies = [
  "futures",
  "luau-vm",
  "neoc-disk",
+ "neoc-install",
  "neoc-module",
  "neoc-packages",
- "rust-std",
  "rustix",
  "serde_json",
  "sha2",
@@ -2019,13 +2019,6 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
-]
-
-[[package]]
-name = "rust-std"
-version = "0.0.1"
-dependencies = [
- "luau-vm",
 ]
 
 [[package]]

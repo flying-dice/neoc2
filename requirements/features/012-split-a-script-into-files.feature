@@ -3,11 +3,11 @@ Feature: Split a script into files
   I want to load my other Luau files with `require`
   So that I can split a script up, and use a part of it in more than one place
 
-  The rules are Luau's own: what a script gives to `require` starts with `./`, `../` or `@`, and has no extension. An alias, which starts with
+  The rules are Luau's own, but for one: what a script gives to `require` starts with `./`, `../` or `@`, and has no extension. An alias, which starts with
   `@`, is in a `.luaurc` or a `.config.luau`. The path that it stands for can also be `shared/libs`, `~/shared`, or a whole one with an extension.
-  Some aliases need no such file: `@self` is the folder of an `init.luau`, and neoc has its own, `@rust`.
-  A program that embeds the VM can let scripts leave the `@` out, as in `require("pears")`. neoc itself does not.
-  `typeofModule` then takes such a name too.
+  Only `@self` needs no such file: it is the folder of an `init.luau`. neoc has no alias of its own, so all others are the project's.
+  Unlike in Luau, scripts can leave out the `@` of an alias: `require("pears")` is `require("@pears")`. A name with a `/` still needs it.
+  `typeofModule` takes such a name too. A program that embeds the VM chooses whether its scripts can do this.
 
   Scenario: Another file
     Given a file `main.luau` containing:
@@ -63,22 +63,21 @@ Feature: Split a script into files
       | .luaurc      | { "aliases": { "shared": "shared" } }                   |
       | .config.luau | return { luau = { aliases = { shared = "./shared" } } } |
 
-  Scenario: neoc does not take a name without `@` for an alias
+  Scenario: A name without `@` is the alias of that name
     Given a file `.luaurc` containing:
       """
       { "aliases": { "pears": "./pears" } }
       """
     And a file `pears.luau` containing:
       """
-      return 3
+      return {}
       """
     And a file `main.luau` containing:
       """
-      require("pears")
+      print(require("pears") == require("@pears"))
       """
     When I run `neoc main.luau`
-    Then it exits with status 1
-    And stderr contains "require path must start with a valid prefix"
+    Then stdout is "true"
 
   Scenario: A file that has loaded does not run again
     Given a file `main.luau` containing:
@@ -137,7 +136,8 @@ Feature: Split a script into files
     Examples:
       | path     | pears             | error                                       |
       | ./apples | return 3          | could not resolve child component "apples"  |
-      | pears    | return 3          | require path must start with a valid prefix |
+      | pears    | return 3          | @pears is not a valid alias                 |
+      | a/pears  | return 3          | require path must start with a valid prefix |
       | ./pears  | error("no data")  | pears.luau:1: no data                       |
       | ./pears  | local = 1         | pears.luau:1: Expected identifier           |
       | ./pears  | local count = 3   | module ./pears must return a single value    |
@@ -189,7 +189,7 @@ Feature: Split a script into files
     Then it exits with status 1
     And stderr contains "stack overflow"
 
-  Scenario Outline: A folder can have the name of one of neoc's own aliases
+  Scenario Outline: A folder can have a name like an alias
     Given a file `@rust/main.luau` containing:
       """
       print(require("./std"))

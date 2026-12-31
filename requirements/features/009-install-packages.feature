@@ -413,7 +413,7 @@ Feature: Install packages
 
   Rule: A host reserves the aliases that it has itself
 
-    A host starts the installer and says which aliases it has, as `neoc` does with `neoc` and `rust`. It
+    A host starts the installer and says which aliases it has, as `neoc` does with `neoc`. It
     can have others, or none. Luau's `self` is always reserved. A package gets no alias by a reserved name, in upper or
     lower case.
 
@@ -519,29 +519,6 @@ Feature: Install packages
         |          |
         | --locked |
 
-    Scenario: `rust` is an ordinary name for a host that does not reserve it
-      Given `example/rust` has released `v1.0.0` with the files:
-        | init.luau | return "rust" |
-      And `example/figs` has released `v1.0.0`, which uses `example/rust@v1.0.0`
-      And my project uses `example/rust@v1.0.0` as `rust`
-      And my project uses `example/figs@v1.0.0` as `figs`
-      When a host that reserves "std" runs `neoc install`
-      Then stderr is empty
-      And `@rust` has the entry "return "rust""
-      And in `example/figs@v1.0.0`, `@rust` has the entry "return "rust""
-
-    Scenario: My own `@rust` is in the way like any alias
-      Given `example/rust` has released `v1.0.0` with the files:
-        | init.luau | return "rust" |
-      And a file `.luaurc` containing:
-        """
-        { "aliases": { "rust": "./mine" } }
-        """
-      When a host that reserves "" runs `neoc install example/rust`
-      Then it exits with status 1
-      And stderr contains "Give the package another name than `rust`"
-      And my project is as it was
-
     Scenario Outline: A host cannot reserve what is no name
       Given my project uses `example/std@v1.0.0` as `std`
       When a host that reserves "<names>" runs `neoc install`
@@ -582,24 +559,27 @@ Feature: Install packages
 
     Scenario: A package asks for modules
       Given `example/pears` has released `v1.2.0` with the files:
-        | init.luau | return require("@rust/std").fs           |
-        | neoc.json | { "allow": ["@rust/std/fs", "my-shop"] } |
+        | init.luau        | return require("@self/native")                                                                       |
+        | native.luau      | return (nil :: any) :: { count: () -> number }                                                       |
+        | loom.config.luau | return { package = { name = "pears" }, native = { systems = { "<my system>", "z80-sharp-mz700" } } } |
+        | neoc.json        | { "allow": ["@neoc/stdio", "pears"] }                                                                |
+      And the release `v1.2.0` of `example/pears` has native modules for all its systems
       And a file `main.luau` containing:
         """
         require("@pears")
         """
       When I run `neoc install example/pears`
-      Then it prints a line containing "example/pears@v1.2.0 asks you to allow @rust/std/fs, my-shop. Installing it has allowed nothing"
+      Then it prints a line containing "example/pears@v1.2.0 asks you to allow @neoc/stdio, pears. Installing it has allowed nothing"
       When I run `neoc main.luau`
-      Then stderr contains "--allow @rust/std/fs"
+      Then stderr contains "--allow pears"
 
     Scenario: So does a package that came with another one
       Given `example/plums` has released `v1.0.0` with the files:
-        | init.luau | return {}                      |
-        | neoc.json | { "allow": ["@rust/std/net"] } |
+        | init.luau | return {}                |
+        | neoc.json | { "allow": ["my-shop"] } |
       And `example/pears` has released `v1.2.0`, which uses `example/plums@v1.0.0`
       When I run `neoc install example/pears`
-      Then it prints a line containing "example/plums@v1.0.0 asks you to allow @rust/std/net"
+      Then it prints a line containing "example/plums@v1.0.0 asks you to allow my-shop"
 
     Scenario Outline: A package that asks for nothing gets no such line
       Given `example/pears` has released `v1.2.0` with the files:
@@ -950,71 +930,66 @@ Feature: Install packages
       And `loom.config.luau` contains "example/pears"
       And `loom.config.luau` contains "example/plums"
 
-  Rule: The types of `@rust/std` fit neoc
+  Rule: `@rust/std` comes from a package like any other
 
-    `neoc` has the module itself. The package has only its types, for editors and Luau's checker, and calls itself `rust`.
+    `neoc` has no module of Rust's standard library, and reserves neither `rust` nor `std`. A package that calls itself `rust` and has a
+    file `std.luau` gives scripts `@rust/std`.
 
-    Scenario: I get the types with one command
-      Given `example/rust-types` has released the Luau types of `@rust/std` for my `neoc`
-      And a file `main.luau` containing:
+    Background:
+      Given `example/neoc-std` has released `v1.0.0` with the files:
+        | std.luau         | return { largest = function(a: number, b: number): number return math.max(a, b) end } |
+        | loom.config.luau | return { package = { name = "rust" } }                                                |
+
+    Scenario: It works at once
+      Given a file `main.luau` containing:
         """
-        print(require("@rust/std").cmp.max(3, 7))
+        print(require("@rust/std").largest(3, 7))
         """
-      When I run `neoc install example/rust-types`
-      Then `@rust` has the types of `@rust/std`
+      When I run `neoc install example/neoc-std`
+      Then stdout is "installed example/neoc-std@v1.0.0"
       And stderr is empty
-      When I run `neoc -A main.luau`
+      And `loom.config.luau` contains "rust = { rev = "v1.0.0", source = "https://github.com/example/neoc-std", sourceKind = "github" }"
+      When I run `neoc main.luau`
       Then stdout is "7"
 
     Scenario: A mistake is found before the script runs
-      Given the Luau types of `@rust/std` are installed in my project
+      Given I ran `neoc install example/neoc-std`
       And a file `main.luau` containing:
         """
         --!strict
         local std = require("@rust/std")
-        print(std.fs.read_to_string("pears.txt"))
-        print(std.fs.read_to_strin("pears.txt"))
+        print(std.largest(3, 7))
+        print(std.larges(3, 7))
         """
       When I check `main.luau` with Luau's type checker
-      Then it reports only line 4, with "read_to_strin"
+      Then it reports only line 4, with "larges"
+
+    Scenario: The name of the repository is enough
+      Given `example/rust` has released `v1.0.0` with the files:
+        | init.luau | return "rust" |
+      When I run `neoc install example/rust`
+      Then `@rust` has the entry "return "rust""
+      And stderr is empty
+
+    Scenario: My project and a package can have different versions
+      Given `example/rust` has released `v1.0.0` with the files:
+        | init.luau | return "one" |
+      And `example/rust` has released `v2.0.0` with the files:
+        | init.luau | return "two" |
+      And `example/figs` has released `v1.0.0`, which uses `example/rust@v1.0.0`
+      And my project uses `example/rust@v2.0.0` as `rust`
+      And my project uses `example/figs@v1.0.0` as `figs`
+      When I run `neoc install`
+      Then stderr is empty
+      And `@rust` has the entry "return "two""
+      And in `example/figs@v1.0.0`, `@rust` has the entry "return "one""
 
     Scenario: An alias `rust` of my own stays
-      Given `example/rust-types` has released the Luau types of `@rust/std` for my `neoc`
-      And a file `.luaurc` containing:
+      Given a file `.luaurc` containing:
         """
-        { "aliases": { "rust": "./rust" } }
+        { "aliases": { "rust": "./mine" } }
         """
-      When I run `neoc install example/rust-types`
+      When I run `neoc install example/neoc-std`
       Then it exits with status 1
-      And stderr contains "already has an alias `rust` for something else. Remove it to use these types"
+      And stderr contains "already has an alias `rust` for something else. Give the package another name than `rust`"
       And my project is as it was
-
-    Scenario: Types that do not fit my neoc are pointed out
-      Given my project has the Luau types of `@rust/std` for another version of `neoc`
-      When I run `neoc install`
-      Then it exits with status 0
-      And stderr names both versions
-
-    Scenario: The command that is pointed out gets the types that fit
-      Given my project has the Luau types of `@rust/std` for another version of `neoc`
-      And `example/rust-types` has released the Luau types of `@rust/std` for my `neoc`
-      When I run the command that `neoc install` points out
-      Then `@rust` has the types of `@rust/std`
-      And stderr is empty
-
-    Scenario: A package is not the types only because its repository is called `rust`
-      Given `example/rust` has released `v1.0.0` with the files:
-        | init.luau | return {} |
-      When I run `neoc install example/rust`
-      Then it exits with status 1
-      And stderr contains "`rust` cannot be the name of a package"
-      And my project is as it was
-
-    Scenario: Only my project chooses the types
-      Given `example/rust` has released `v1.0.0` with the files:
-        | std.luau | return {} |
-      And `example/pears` has released `v2.0.0`, which uses `example/rust@v1.0.0`
-      When I run `neoc install example/pears`
-      Then in `example/pears@v2.0.0` there is no `@rust`
-      And `.luaurc` does not contain "rust"
-      And stderr is empty

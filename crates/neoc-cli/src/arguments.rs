@@ -126,12 +126,12 @@ mod tests {
 
     #[test]
     fn flags_in_front_of_the_script_are_for_neoc() {
-        let flags = "--allow @rust/std/fs,pears --no-native --allow=plums, --no-prompt";
+        let flags = "--allow @neoc/stdio,pears --no-native --allow=plums, --no-prompt";
         let arguments = parse(&format!("{flags} main.luau -A"));
         let expected = Arguments {
             about: None,
             wants_native_code: false,
-            allowed: vec!["@rust/std/fs".into(), "pears".into(), "plums".into()],
+            allowed: vec!["@neoc/stdio".into(), "pears".into(), "plums".into()],
             allows_everything: false,
             can_ask: false,
             forgets: false,

@@ -16,7 +16,7 @@ A compiled crate goes in. The bindgen makes one plan from it, and everything tha
 "Offered" means that a function has a binding, and that a module or a type can be a table around some. The program that runs the scripts decides
 whether they get them, as with a function that ends the process.
 
-Rust's standard library is the first crate. What is offered may not depend on that, on the name of a crate, or on who wrote it: a developer who wants
+Rust's standard library was the first crate. What is offered may not depend on that, on the name of a crate, or on who wrote it: a developer who wants
 to offer functions of their own puts them into a crate, and it goes the same way.
 
 Everything that can be offered is offered, so that scripts can work with all of a crate from the start. A module with a small, chosen surface is a
@@ -261,7 +261,7 @@ Without it, the release build of such a library can fail, because rustc finds tw
 
 - What the type has inside are its methods: `basket:count()` is `shop.Basket.count(basket)`. The bindings of a crate bring them for its own
   types and for those that it passes on with `pub use`. If `shop` has functions with `Duration` but does not pass it on, a `Duration` from it has
-  no methods until a script has `require("@rust/std")`.
+  no methods until a script loads bindings in the same program that bring them, such as those of std.
 - A type parameter without a default is always [one type](../decisions/2026-12-23-compile-containers-for-one-type-of-value.md), `luau-vm`'s `Item`: a
   number, a text, a boolean, a `u64` or an `i64`, each time what the script passes. A type parameter with a default always has its default, such as
   the hasher of a `HashMap`. So one `BTreeMap` can have all kinds of `Item`, and `BTreeMap<u32, u32>` is another type, which no script can hold.
@@ -289,7 +289,7 @@ Without it, the release build of such a library can fail, because rustc finds tw
   - The script gets copies. The first or only result of a step must not be an `Option`, since Luau ends a loop at `nil`.
   - During a loop, the script can use the value where a function takes a reference to it. A function that changes or takes it ends all loops over
     it, and the next step is an error that names the function. What else a loop does, such as `break`, ends nothing.
-  - `neoc` has no loop over a `Receiver`, which could wait for ever.
+  - A package can [leave out a loop](#leave-out-functions), such as one over a `Receiver`, which could wait for ever.
 - A function that takes a value leaves the script nothing of it: to use it again is an error that names this function. If the type is `Copy`, the
   function gets a copy, as in Rust.
 - The file of Luau types exports a type for each Rust type whose values scripts can hold, for a script to name, as in `basket: shop.Basket`.
@@ -314,29 +314,27 @@ available yet, such as a `&Fruit` that Rust cannot copy, or the iterator of `map
 
 ## Rust's standard library
 
-[`crates/rust-std`](../crates/rust-std) has the bindings, the types and the report of std. All are
-[committed](../decisions/2026-12-23-commit-the-generated-std-module.md). Beside them,
-[`native-gaps.md`](../crates/rust-std/generated/native-gaps.md) lists what a native module of std would not have. A test makes them again
-and fails if anything but the line endings differs. After a change that is meant, this writes the new ones, in seconds:
+[neoc-std](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-std) makes the packages of std with this tool, and has the generated files. For the
+tool, std is a crate like any other: `std`, `core` and `alloc` are always there, and need no line in a `Cargo.toml`.
+
+Here, `crates/orchard-native` is the generated package that the tests use, for Linux, Windows and macOS. Its files are
+[committed](../decisions/2026-12-23-commit-the-generated-std-module.md). A test makes them again and fails if anything but the line endings differs. After a
+change that is meant, this writes the new ones:
 
     ACCEPT=1 cargo test --package module-bindgen --test committed
 
-They are for Linux, Windows and macOS, on x86-64 and ARM, and it does not matter on which of them you run this. rustc only needs its std for each
-system, which `rust-toolchain.toml` names, and nothing is linked, so no C++ compiler for them. The plans of all systems become one. What only some
-have is behind a `#[cfg(..)]` in the bindings, and the types and the report say so in words, also of a
-single signature. On the others, the name is an error such as "unix is not available: scripts only get it on linux and macos".
+The same test makes a native module of std for all systems, builds its source, and keeps none of it. What a change of the bindgen does to the files of
+neoc-std shows only there, once it uses the new version.
 
 ## The Luau types
 
-The Luau types are a file for Luau's checker and for editors, which find it through `require`: [set one up](../docs/use-an-editor.md). Those of `@rust/std` come
-[as a package](features/009-install-packages.feature), which `neoc install` puts into a project, once it is published. For a crate of your own, do it
-by hand: save the file as `rust/shop.luau`, and have this in `.luaurc`:
+The Luau types are a file for Luau's checker and for editors, which find it through `require`: [set one up](../docs/use-an-editor.md). A native
+package brings its own, as `native.luau`. For bindings that your own program offers, do it by hand: save the file as `rust/shop.luau`, and have this in `.luaurc`:
 
     { "aliases": { "rust": "./rust" } }
 
 The checker and the editor then know what `local shop = require("@rust/shop")` gives. The file is only for them: a script that runs gets its
-functions from the program that offers them, and nothing from here. A project has one alias `rust`. So for both, save the package's `std.luau` from
-`neoc_packages` next to your file, take the package out of `loom.config.luau`, run `neoc install`, and then add this alias.
+functions from the program that offers them, and nothing from here.
 
 - They have every function that the report offers, under the same path, and nothing else. The table of a module or a type is
   only in there if it has one inside, or if scripts can loop over the type. The file still exports every type whose values scripts can hold.

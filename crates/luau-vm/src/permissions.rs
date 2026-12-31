@@ -3,8 +3,8 @@
 /// Says which modules the scripts of one VM get. A grant covers all that the module can do. This is consent, and no
 /// sandbox: a script that gets a module for files or programs can use it to reach the rest.
 ///
-/// A module is named as scripts load it, such as `@lute/fs`. Each module that is directly inside a [`Module`] is asked
-/// about by itself, as `@rust/std/fs`, and brings all that is inside it. The [`Module`] around it is only asked about
+/// A module is named as scripts load it, such as `@shop/stock`. Each module that is directly inside a [`Module`] is asked
+/// about by itself, as `@shop/stock/fruit`, and brings all that is inside it. The [`Module`] around it is only asked about
 /// if it has functions of its own.
 ///
 /// A native module comes by the name in [`NativeLibrary::module_to_allow`](crate::NativeLibrary::module_to_allow), such as `pears`. That is

@@ -77,12 +77,12 @@ neoc_functions! {
     Load = "load",
     /// `luau.resolveModule` of `@lute/luau`: finds the file of a module without loading it.
     ///
-    /// It does not find all that `require` does: modules that are no files, such as `@rust/std`, are missing.
+    /// It does not find all that `require` does: modules that a host has linked, and that are no files, are missing.
     ResolveModule = "resolve_module",
     /// `luau.typeofModule` of `@lute/luau`: finds out the types of what a module returns, without running it.
     ///
     /// For the path `-`, the module is what comes in on stdin until its end, and nothing else runs meanwhile. A script needs a permission of its own
-    /// for that, which is `@rust/std/io` in `neoc`.
+    /// for that, which is `@neoc/stdio` in `neoc`.
     TypeOfModule = "type_of_module",
     /// `neoc`'s own. Takes nothing, and returns the arguments that the host gave the script, in a new list of texts on each call. The first is
     /// the script's name as the host gave it. They are bytes, which need not be UTF-8. The list is empty if the host gave none, as with

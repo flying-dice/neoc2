@@ -1,10 +1,10 @@
 Feature: Run scripts without Lute
   As a script author
-  I want neoc to bring only Luau and Rust's standard library
+  I want neoc to bring only Luau
   So that every other library in my project is one that I have chosen
 
-  `@rust/std` is the only library in `neoc`. Lute's is a package as any other. neoc neither has it nor installs it, and says so if a script
-  asks for it. The names `@lute`, `@std` and `@batteries` belong to the project: they mean what its `.luaurc` or `.config.luau` says.
+  There is no library in `neoc`. Lute's is a package as any other, and so is Rust's standard library. neoc has neither, and says so if a script
+  asks for one. The names `@lute`, `@std`, `@batteries`, `@rust` and `@neoc` belong to the project: they mean what its `.luaurc` or `.config.luau` says.
 
   Scenario: A plain script needs nothing else
     Given a file `main.luau` containing:
@@ -18,7 +18,7 @@ Feature: Run scripts without Lute
     And stderr is empty
     And stdout is "pears plums	main.luau	3"
 
-  Scenario Outline: Lute's library is not there, also if everything is allowed
+  Scenario Outline: No library is there, also if everything is allowed
     Given a file `main.luau` containing:
       """
       print("open")
@@ -37,8 +37,10 @@ Feature: Run scripts without Lute
       | @lute/task      | -A          | @lute      |
       | @std/json       | -A          | @std       |
       | @batteries/toml | -A          | @batteries |
+      | @rust/std       | --no-prompt | @rust      |
+      | @rust/std       | -A          | @rust      |
 
-  Scenario Outline: Nothing that Lute's library was made of is left
+  Scenario Outline: Nothing that these libraries were made of is left
     Given a file `main.luau` containing:
       """
       print(pcall(require, "<module>") == false)
@@ -49,6 +51,7 @@ Feature: Run scripts without Lute
     Examples:
       | module        |
       | @rust/lute    |
+      | @rust/std/fs  |
       | @neoc/program |
       | @neoc/stdio   |
       | @neoc/luau    |
@@ -66,14 +69,16 @@ Feature: Run scripts without Lute
     And stderr contains "there is no module `<module>` to allow"
 
     Examples:
-      | module   |
-      | @lute    |
-      | @lute/fs |
+      | module       |
+      | @lute        |
+      | @lute/fs     |
+      | @rust/std    |
+      | @rust/std/fs |
 
-  Scenario: What a project still lists of Lute is a warning, and allows nothing
+  Scenario: What a project still lists of them is a warning, and allows nothing
     Given a file `neoc.json` containing:
       """
-      { "allow": ["@lute/fs"] }
+      { "allow": ["@lute/fs", "@rust/std/fs"] }
       """
     And a file `main.luau` containing:
       """
@@ -84,6 +89,7 @@ Feature: Run scripts without Lute
     And stdout is "open"
     And stderr contains "warning: "
     And stderr contains "there is no module `@lute/fs` to allow"
+    And stderr contains "there is no module `@rust/std/fs` to allow"
 
   Scenario Outline: A project can have its own `@lute`
     Given a file `<file>` containing:
@@ -108,7 +114,7 @@ Feature: Run scripts without Lute
       | .luaurc      | { "aliases": { "lute": "./mine" } }                 |
       | .config.luau | return { luau = { aliases = { lute = "./mine" } } } |
 
-  Scenario Outline: The other names of Lute are free too
+  Scenario Outline: The other names are free too
     Given a file `.luaurc` containing:
       """
       { "aliases": { "<name>": "./mine" } }
@@ -128,6 +134,8 @@ Feature: Run scripts without Lute
       | name      |
       | std       |
       | batteries |
+      | rust      |
+      | neoc      |
 
   Scenario: What a project calls `@lute` gets no permission by that name
     Given a file `.luaurc` containing:
@@ -148,20 +156,3 @@ Feature: Run scripts without Lute
     And stderr contains "permission denied for module `pears` from mine/pears/native.luau"
     When I run `neoc --allow pears main.luau`
     Then stdout is "3"
-
-  Scenario: Rust's standard library is there without installing anything
-    Given a file `prices.txt` containing:
-      """
-      pears 3
-      """
-    And a file `main.luau` containing:
-      """
-      local std = require("@rust/std")
-      local text = std.fs.read_to_string("prices.txt")
-      local pause = std.time.Duration.from_millis(1500)
-      print(string.match(text, "%a+ %d"), pause:as_secs_f64(), std.primitive.f64.sqrt(16))
-      """
-    When I run `neoc --allow @rust/std/fs,@rust/std/time main.luau`
-    Then it exits with status 0
-    And stderr is empty
-    And stdout is "pears 3	1.5	4"

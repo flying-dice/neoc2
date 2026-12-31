@@ -311,16 +311,25 @@ Feature: Install packages from anywhere
       And stderr contains "has native modules, and neoc gets those only from a release on GitHub"
       And my project is as it was
 
-  Rule: The types of `@rust/std` can come from anywhere too
+  Rule: `@rust/std` can come from anywhere too
 
-    Scenario Outline: neoc knows their version by their manifest
-      Given the server has an archive `types.tgz` with the files:
-        | std.luau         | return {}                                                 |
+    `neoc` has no `@rust` itself. A package with that name is one like any other, and its version need not be the one of `neoc`.
+
+    Scenario Outline: An archive of any version gives scripts `@rust/std`
+      Given the server has an archive `rust.tgz` with the files:
+        | std.luau         | return "from the archive"                                     |
         | loom.config.luau | return { package = { name = "rust", version = "<version>" } } |
-      When I run `neoc install {server}/types.tgz`
-      Then stderr <says>
+      And a file `main.luau` containing:
+        """
+        print(require("@rust/std"))
+        """
+      When I run `neoc install {server}/rust.tgz`
+      Then stdout is "installed {server}/rust.tgz"
+      And stderr is empty
+      When I run `neoc main.luau`
+      Then stdout is "from the archive"
 
       Examples:
-        | version   | says                                                                |
-        | 0.0.0     | contains "the types of `@rust/std` are for neoc 0.0.0, and this is" |
-        | {my neoc} | is empty                                                            |
+        | version   |
+        | 0.0.0     |
+        | {my neoc} |

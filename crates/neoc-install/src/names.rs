@@ -83,8 +83,7 @@ fn is_device(name: &str) -> bool {
 /// Checks names that somebody has chosen for packages, and puts those together. `Err` if a name is not valid, or is there twice in upper or lower
 /// case.
 ///
-/// A [reserved](ReservedAliases) name is no error, because another host may not reserve it. The package only gets no alias by it, except for the
-/// [types of `@rust/std`](crate::rust_types).
+/// A [reserved](ReservedAliases) name is no error, because another host may not reserve it. The package only gets no alias by it.
 pub fn checked_dependencies<'a>(
     named: impl Iterator<Item = Result<(&'a str, Source), Error>>,
 ) -> Result<Dependencies, Error> {
@@ -124,20 +123,20 @@ mod tests {
             checked_dependencies(named).map(|dependencies| dependencies.len())
         };
         // A reserved name is no mistake here.
-        assert_eq!(collect(&["Rust", "pears"]), Ok(2));
-        assert!(collect(&["Rust", "rust"]).unwrap_err().contains("twice"));
+        assert_eq!(collect(&["Neoc", "pears"]), Ok(2));
+        assert!(collect(&["Neoc", "neoc"]).unwrap_err().contains("twice"));
         let error = collect(&["my pears"]).unwrap_err();
         assert!(error.contains("cannot be the name"));
     }
 
     #[test]
-    fn neoc_reserves_neoc_and_rust_but_not_lute_or_std() {
+    fn neoc_reserves_neoc_but_not_lute_rust_or_std() {
         let reserved = ReservedAliases::parse(NEOC_ALIASES).unwrap();
-        for name in ["neoc", "rust", "Rust"] {
+        for name in ["neoc", "Neoc"] {
             let error = reserved.check_free(name).unwrap_err();
             assert!(error.contains(&format!("`@{name}` is reserved")), "{error}");
         }
-        for name in ["lute", "std"] {
+        for name in ["lute", "rust", "std"] {
             assert_eq!(reserved.check_free(name), Ok(()));
         }
     }

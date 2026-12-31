@@ -2,7 +2,7 @@
 //! the terminal. neoc keeps the answer `always` for the project of the script.
 
 use std::{
-    cell::{LazyCell, RefCell},
+    cell::RefCell,
     collections::BTreeSet,
     env, io,
     path::{Path, PathBuf},
@@ -13,14 +13,14 @@ use std::{
     },
 };
 
-use luau_vm::{Module, Permissions};
+use luau_vm::Permissions;
 use neoc_disk::{NativeOrigins, StartDirectory};
 use neoc_packages::allow_list;
 
 use crate::{
     answers::{Answers, ToKeep},
     arguments::{Arguments, flag_to_allow, names_in},
-    packages,
+    files::PERMISSION_FOR_INPUT,
     project::{self, Scope},
     question::{Answer, Question, visible},
     sources::Sources,
@@ -30,19 +30,8 @@ use crate::{
 /// The same names as for `--allow`. A program that a script starts gets it too, unlike the flag.
 const VARIABLE: &str = "NEOC_ALLOW";
 
-/// The modules that reach nothing outside of the script, and so need no permission. To add one, look at what each of its
-/// functions calls, and at the methods of the values that it returns: a script can call those without this module. A test
-/// shows the functions that a new Rust adds.
-const REACH_NOTHING: [&str; 8] = [
-    "@rust/std/any",
-    "@rust/std/cmp",
-    "@rust/std/convert",
-    "@rust/std/hint",
-    "@rust/std/mem",
-    "@rust/std/primitive",
-    "@rust/std/str",
-    "@rust/std/string",
-];
+/// All that has a name with an `@`: what neoc itself does for scripts. All modules are packages, so no module is in here.
+const OF_NEOC: [&str; 1] = [PERMISSION_FOR_INPUT];
 
 /// What the scripts of one VM may load.
 pub struct Grants {
@@ -106,9 +95,7 @@ impl SharedGrants {
     fn is_answered(&self, module: &str, origin: Option<&str>) -> bool {
         let answers = self.0.answers.as_ref().map(|(_, answers)| answers);
         let Some(origin) = origin else {
-            return answers.is_some_and(|answers| {
-                names_that_cover(module).any(|name| answers.has(name, None))
-            });
+            return answers.is_some_and(|answers| answers.has(module, None));
         };
         let Some(source) = self.0.native_origins.source_of(module, origin) else {
             return false;
@@ -174,7 +161,7 @@ pub fn allowed_in_environment() -> Vec<String> {
 }
 
 impl Grants {
-    /// `in_environment` is from [`allowed_in_environment`]. Fails for a name with an `@` that no linked module has, and for one that no native module can have. `script` is the absolute
+    /// `in_environment` is from [`allowed_in_environment`]. Fails for a name with an `@` that is not in [`OF_NEOC`], and for one that no native module can have. `script` is the absolute
     /// path of the script, if the system says it.
     pub fn new(
         arguments: &Arguments,
@@ -182,11 +169,12 @@ impl Grants {
         directory: &StartDirectory,
         script: Option<&Path>,
     ) -> Result<Self, String> {
-        let known = LazyCell::new(builtin_names);
-        // The names of the modules are only made for a name with an `@`.
-        let check = |name: &String| match name.strip_prefix('@') {
-            Some(_) => check_builtin_name(name, &known),
-            None => check_native_name(name),
+        let check = |name: &String| {
+            if name.starts_with('@') {
+                check_name_of_neoc(name)
+            } else {
+                check_native_name(name)
+            }
         };
         for (place, names) in [("--allow", &arguments.allowed), (VARIABLE, &in_environment)] {
             let result = names.iter().try_for_each(check);
@@ -241,7 +229,6 @@ impl Grants {
 
 /// What the project asks for. What neoc cannot use of it is a warning, and allows nothing.
 fn read_list(directory: &StartDirectory, file: &Path) -> BTreeSet<String> {
-    let known = LazyCell::new(builtin_names);
     let shown = visible(&file.to_string_lossy());
     let text = directory.read(file).map_err(|error| error.to_string());
     let names = text.and_then(|text| {
@@ -253,14 +240,12 @@ fn read_list(directory: &StartDirectory, file: &Path) -> BTreeSet<String> {
         Vec::new()
     });
     let names = names.into_iter();
-    let names = names.filter(|name| !REACH_NOTHING.contains(&name.as_str()));
     names
         .filter(|name| {
-            let checked = match name.strip_prefix('@') {
-                Some(_) => check_builtin_name(name, &known),
-                None => Ok(()),
-            };
-            checked
+            if !name.starts_with('@') {
+                return true;
+            }
+            check_name_of_neoc(name)
                 .map_err(|problem| warn(format_args!("{shown}: {problem}")))
                 .is_ok()
         })
@@ -287,25 +272,6 @@ fn refusal_for(module: &str, origin: Option<&str>) -> String {
     format!("permission denied for module `{module}`{from}. {how_to_allow}")
 }
 
-/// All the names with an `@` that people can allow, in order.
-fn builtin_names() -> Vec<String> {
-    let modules = packages::MODULES.iter();
-    let mut names: Vec<_> = modules.flat_map(Module::names_to_allow).collect();
-    names.sort();
-    names.dedup();
-    names
-}
-
-fn is_covered(module: &str, names: &BTreeSet<String>) -> bool {
-    names_that_cover(module).any(|name| names.contains(name))
-}
-
-/// The module itself, and those that it is inside of: `@rust/std` brings `@rust/std/fs`, but not the other way around.
-fn names_that_cover(module: &str) -> impl Iterator<Item = &str> {
-    let around = module.match_indices('/').map(|(end, _)| &module[..end]);
-    around.chain([module])
-}
-
 /// Native modules are not looked for, but have names like those of repositories. Any other name is a mistake.
 fn check_native_name(name: &str) -> Result<(), String> {
     let is_allowed = |letter: char| letter.is_ascii_alphanumeric() || "-_.".contains(letter);
@@ -315,14 +281,14 @@ fn check_native_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn check_builtin_name(name: &str, known: &[String]) -> Result<(), String> {
-    if known.iter().any(|known| known == name) {
+fn check_name_of_neoc(name: &str) -> Result<(), String> {
+    if OF_NEOC.contains(&name) {
         return Ok(());
     }
-    let known = known.join(", ");
     Err(format!(
-        "there is no module `{}` to allow, only: {known}",
-        name.escape_debug()
+        "there is no module `{}` to allow, only: {}. A package is allowed by its name without an `@`",
+        name.escape_debug(),
+        OF_NEOC.join(", ")
     ))
 }
 
@@ -331,11 +297,11 @@ impl Grants {
     /// them. A native module is asked for by itself, because the question shows where it is from.
     fn names_to_ask<'a>(&'a self, module: &'a str, origin: Option<&str>) -> Vec<&'a str> {
         let listed = &self.of_all_vms.0.listed;
-        if origin.is_some() || !is_covered(module, listed) {
+        if origin.is_some() || !listed.contains(module) {
             return vec![module];
         }
         let refused = self.refused.borrow();
-        let is_open = |name: &&str| !self.is_allowed(name, None) && !is_covered(name, &refused);
+        let is_open = |name: &&str| !self.is_allowed(name, None) && !refused.contains(*name);
         let names = listed.iter().map(String::as_str);
         let names = names.filter(|name| name.starts_with('@'));
         names.filter(is_open).collect()
@@ -346,7 +312,7 @@ impl Grants {
         let shared = &self.of_all_vms.0;
         let refusal = refusal_for(module, origin);
         match &shared.list_file {
-            Some(file) if is_covered(module, &shared.listed) => {
+            Some(file) if shared.listed.contains(module) => {
                 let file = visible(&file.to_string_lossy());
                 format!(
                     "{refusal}. {file} asks for it, but that only counts once you have accepted it at a terminal"
@@ -360,13 +326,12 @@ impl Grants {
 impl Permissions for Grants {
     fn is_allowed(&self, module: &str, origin: Option<&str>) -> bool {
         self.of_all_vms.0.everything
-            || REACH_NOTHING.contains(&module)
-            || is_covered(module, &self.of_all_vms.allowed().names)
+            || self.of_all_vms.allowed().names.contains(module)
             || self.of_all_vms.is_answered(module, origin)
     }
 
     fn ask(&self, module: &str, origin: Option<&str>, place: &str) -> Result<(), String> {
-        if is_covered(module, &self.refused.borrow()) {
+        if self.refused.borrow().contains(module) {
             return Err(self.refusal(module, origin));
         }
         if let Some(sources) = &self.sources_to_show
@@ -406,17 +371,39 @@ impl Permissions for Grants {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
-    fn a_name_covers_only_what_is_inside_it() {
-        let names = BTreeSet::from(["@rust/std".to_owned()]);
-        for module in ["@rust/std", "@rust/std/fs", "@rust/std/os/unix"] {
-            assert!(is_covered(module, &names), "{module}");
+    fn only_what_neoc_does_itself_has_a_name_with_an_at_sign() {
+        assert_eq!(check_name_of_neoc("@neoc/stdio"), Ok(()));
+        for name in [
+            "@",
+            "@neoc",
+            "@neoc/stdio/x",
+            "@neoc/fs",
+            "@rust/std",
+            "@rust/std/fs",
+        ] {
+            let problem = check_name_of_neoc(name).unwrap_err();
+            let expected = format!("there is no module `{name}` to allow, only: @neoc/stdio");
+            assert!(problem.starts_with(&expected), "{problem}");
         }
-        for module in ["@rust", "@rust/stdio", "pears"] {
-            assert!(!is_covered(module, &names), "{module}");
-        }
+    }
+
+    /// Such as a list from when neoc had the standard library of Rust itself.
+    #[test]
+    fn what_neoc_does_not_have_is_left_out_of_a_list() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join(allow_list::FILE);
+        let list = r#"{ "allow": ["@rust/std/fs", "@neoc/stdio", "pears"] }"#;
+        fs::write(&file, list).unwrap();
+        let names = read_list(&StartDirectory::of_process(), &file);
+        assert_eq!(
+            names,
+            BTreeSet::from(["@neoc/stdio", "pears"].map(str::to_owned))
+        );
     }
 
     #[test]

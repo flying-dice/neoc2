@@ -1,5 +1,5 @@
 //! Scripts with other VMs, for what `requirements/features/020-run-a-module-in-another-vm.feature` leaves out. The example `nursery` of `neoc-module`
-//! gives them those and tasks.
+//! gives them those and tasks, `ledger` ends the program, and `cellar` has files.
 
 mod example_library;
 
@@ -7,11 +7,15 @@ use std::{fs, path::Path, process::Command};
 
 use tempfile::TempDir;
 
-/// A folder with these packages.
+/// A folder with these packages. All but `cellar` are examples of `neoc-module`.
 fn folder_with(packages: &[&str]) -> TempDir {
     let dir = TempDir::new().unwrap();
     for package in packages {
-        example_library::write_package(&dir.path().join(package), package);
+        let folder = dir.path().join(package);
+        match *package {
+            "cellar" => example_library::write_cellar(&folder),
+            example => example_library::write_package(&folder, example),
+        }
     }
     dir
 }
@@ -39,13 +43,13 @@ fn neoc_with_deadline(folder: &Path) -> Command {
 /// What C++ does at a usual end of the process would take away what these still use, mostly when they raise errors.
 #[test]
 fn a_script_can_exit_while_other_vms_are_busy() {
-    let dir = folder_with(&["nursery"]);
+    let dir = folder_with(&["ledger", "nursery"]);
     let busy = "return { work = function() while true do pcall(error) end end }";
     fs::write(dir.path().join("busy.luau"), busy).unwrap();
     let main = "local nursery = require('./nursery')
         for _ = 1, 4 do nursery.spawn(nursery.create_vm('./busy').work) end
         print('closed')
-        require('@rust/std').process.exit(3)";
+        require('./ledger').exit(3)";
     fs::write(dir.path().join("main.luau"), main).unwrap();
     for _ in 0..20 {
         assert_eq!(run(dir.path()), (Some(3), "closed\n".to_owned()));
@@ -53,39 +57,39 @@ fn a_script_can_exit_while_other_vms_are_busy() {
 }
 
 /// Each reads from a pipe until nobody holds its other end, which is for another VM: a sibling, one of its own, or the one that has created it, with a file
-/// of Rust or what a package has open.
+/// or a gate that a package has open.
 #[cfg(target_os = "linux")]
 #[test]
 fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
     use std::io::{BufRead, BufReader, Read};
 
-    let dir = folder_with(&["nursery", "sluice"]);
+    let dir = folder_with(&["cellar", "nursery", "sluice"]);
     let path = dir.path();
     let made = Command::new("mkfifo").arg(path.join("pipe")).status();
     assert!(made.unwrap().success());
-    let pipe = "local std, nursery = require('@rust/std'), require('./nursery')
+    let pipe = "local cellar, nursery = require('./cellar/native'), require('./nursery')
         return {
-            read_later = function() nursery.defer(function() std.fs.read('pipe') end) end,
+            read_later = function() nursery.defer(cellar.read, 'pipe') end,
             drain_later = function(gate)
                 nursery.defer(require('./sluice').drain, gate)
                 -- Its turn comes once `drain` has claimed the reader.
-                nursery.defer(function() std.fs.write('held', 'yes') end)
+                nursery.defer(cellar.write, 'held', 'yes')
             end,
             hold = function()
-                local pipe = std.fs.File.create('pipe')
-                std.fs.write('held', 'yes')
-                while not std.fs.exists('told') do nursery.wait(0.01) end
-                std.mem.drop(pipe)
+                local pipe = cellar.open('pipe')
+                cellar.write('held', 'yes')
+                while not cellar.has('told') do nursery.wait(0.01) end
+                pipe:close()
             end,
-            read_from_own = function() nursery.spawn(nursery.create_vm('./pipe').hold) std.fs.read('pipe') end,
+            read_from_own = function() nursery.spawn(nursery.create_vm('./pipes').hold) cellar.read('pipe') end,
         }";
-    fs::write(path.join("pipe.luau"), pipe).unwrap();
-    let sibling_writer = "create('./pipe').read_later() nursery.spawn(create('./pipe').hold)";
-    let own_child_writer = "nursery.spawn(create('./pipe').read_from_own)";
-    let creator_with_file = "create('./pipe').read_later()
-        KEPT = std.fs.File.create('pipe') std.fs.write('held', 'yes')";
+    fs::write(path.join("pipes.luau"), pipe).unwrap();
+    let sibling_writer = "create('./pipes').read_later() nursery.spawn(create('./pipes').hold)";
+    let own_child_writer = "nursery.spawn(create('./pipes').read_from_own)";
+    let creator_with_file = "create('./pipes').read_later()
+        KEPT = cellar.open('pipe') cellar.write('held', 'yes')";
     let creator_with_package = "KEPT = require('./sluice').open()
-        create('./pipe').drain_later(KEPT:number())";
+        create('./pipes').drain_later(KEPT:number())";
     // An error is only for the status if nothing else is left to do.
     for (start, status) in [
         (sibling_writer, 0),
@@ -94,12 +98,12 @@ fn vms_that_wait_for_each_other_do_not_hold_up_the_end() {
         (creator_with_package, 1),
     ] {
         let main = format!(
-            "local std, nursery = require('@rust/std'), require('./nursery')
+            "local cellar, nursery = require('./cellar/native'), require('./nursery')
             local create = nursery.create_vm
             {start}
-            while not std.fs.exists('held') do nursery.wait(0.01) end
+            while not cellar.has('held') do nursery.wait(0.01) end
             nursery.wait(0.1)
-            std.fs.remove_file('held')
+            cellar.remove('held')
             -- An error in the turn right after a timer is not for the status.
             nursery.yield()
             error('own', 0)"
@@ -150,7 +154,7 @@ fn a_busy_vm_can_get_more_calls_than_there_is_memory_for() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_vm_can_fail_with_more_errors_than_there_is_memory_for() {
-    let other = "local write = require('@rust/std').fs.write
+    let other = "local write = require('./cellar/native').write
         local count = 0
         return {
             fail = function()
@@ -159,9 +163,9 @@ fn a_vm_can_fail_with_more_errors_than_there_is_memory_for() {
                 error(string.rep('x', 8 * 1024 * 1024), 0)
             end,
         }";
-    let main = "local exists = require('@rust/std').fs.exists
+    let main = "local has = require('./cellar/native').has
         for _ = 1, 80 do task.spawn(pcall, other.fail) end
-        while not exists('done') do end";
+        while not has('done') do end";
     let errors = errors_without_memory(other, main);
     assert_eq!(errors, "");
 }
@@ -188,11 +192,11 @@ fn errors_without_memory(other: &str, main: &str) -> String {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
-    let dir = folder_with(&["nursery"]);
+    let dir = folder_with(&["cellar", "ledger", "nursery"]);
     fs::write(dir.path().join("other.luau"), other).unwrap();
     let main = format!(
         // How little is left at the end depends on the size of the program. It can be too little for a module.
-        "local task, exit = require('./nursery'), require('@rust/std').process.exit
+        "local task, exit = require('./nursery'), require('./ledger').exit
         local other = task.create_vm('./other')
         {main}
         exit(3)"
@@ -214,33 +218,33 @@ fn errors_without_memory(other: &str, main: &str) -> String {
 /// `require` starts where the script has started, also in a VM that comes later.
 #[test]
 fn a_script_that_changes_its_directory_still_finds_its_modules() {
-    let dir = folder_with(&["nursery"]);
+    let dir = folder_with(&["cellar", "nursery"]);
     fs::write(
         dir.path().join("pears.luau"),
         "return { count = function() return 3 end }",
     )
     .unwrap();
     let main = "local nursery = require('./nursery')
-        require('@rust/std').env.set_current_dir('/')
+        require('./cellar/native').enter('/')
         print(nursery.create_vm('./pears').count())";
     fs::write(dir.path().join("main.luau"), main).unwrap();
     assert_eq!(run(dir.path()), (Some(0), "3\n".to_owned()));
 }
 
-/// A file belongs to the VM that opened it, and cannot be copied to another one.
+/// An object belongs to the VM that has made it, and cannot be copied to another one.
 #[test]
 fn a_file_from_another_vm_is_no_other_file() {
-    let dir = folder_with(&["nursery"]);
-    let writer = "local File = require('@rust/std').fs.File
+    let dir = folder_with(&["cellar", "nursery"]);
+    let writer = "local open = require('./cellar/native').open
         local log
         return {
-            open = function() log = File.create('log') end,
-            grow = function(file) file:set_len(5) end,
+            open = function() log = open('log') end,
+            fill = function(file) file:write('pears') end,
         }";
     fs::write(dir.path().join("writer.luau"), writer).unwrap();
     let main = "local writer = require('./nursery').create_vm('./writer')
         writer.open()
-        print(pcall(writer.grow, require('@rust/std').fs.File.create('report')))";
+        print(pcall(writer.fill, require('./cellar/native').open('report')))";
     fs::write(dir.path().join("main.luau"), main).unwrap();
     let (status, shown) = run(dir.path());
     assert_eq!(status, Some(0), "{shown}");
@@ -254,17 +258,17 @@ fn a_file_from_another_vm_is_no_other_file() {
 #[cfg(target_os = "linux")]
 #[test]
 fn an_error_does_not_hold_up_what_its_reader_waits_for() {
-    let dir = folder_with(&["nursery"]);
+    let dir = folder_with(&["cellar", "ledger", "nursery"]);
     let pipe = dir.path().join("pipe");
     let made = Command::new("mkfifo").arg(&pipe).status();
     assert!(made.unwrap().success());
-    let open = "KEPT = require('@rust/std').fs.File.create('pipe')";
+    let open = "KEPT = require('./cellar/native').open('pipe')";
     let fail = "error(string.rep('x', 200000), 0)";
     let child = format!(
         "require('./nursery').delay(0.01, function() {open} {fail} end) return {{ ok = type }}"
     );
     fs::write(dir.path().join("child.luau"), child).unwrap();
-    let exits = "return { exit = function() require('./nursery').wait(0.3) require('@rust/std').process.exit(4) end }";
+    let exits = "return { exit = function() require('./nursery').wait(0.3) require('./ledger').exit(4) end }";
     fs::write(dir.path().join("exits.luau"), exits).unwrap();
     for (main, status, is_complete) in [
         (format!("{open} {fail}"), 1, true),
@@ -276,15 +280,13 @@ fn an_error_does_not_hold_up_what_its_reader_waits_for() {
         // What runs for its end closes the file.
         (
             format!(
-                "{open} coroutine.finally(coroutine.running(), function() require('@rust/std').mem.drop(KEPT) end) {fail}"
+                "{open} coroutine.finally(coroutine.running(), function() KEPT:close() end) {fail}"
             ),
             0,
             true,
         ),
         (
-            format!(
-                "{open} require('./nursery').defer(require('@rust/std').mem.drop, KEPT) {fail}"
-            ),
+            format!("{open} require('./nursery').defer(KEPT.close, KEPT) {fail}"),
             0,
             true,
         ),
@@ -295,9 +297,7 @@ fn an_error_does_not_hold_up_what_its_reader_waits_for() {
         ),
         // These files only end with the process, so the error is cut.
         (
-            format!(
-                "{open} require('./nursery').defer(function() require('@rust/std').process.exit(4) end) {fail}"
-            ),
+            format!("{open} require('./nursery').defer(require('./ledger').exit, 4) {fail}"),
             4,
             false,
         ),
@@ -329,8 +329,9 @@ fn an_error_does_not_hold_up_what_its_reader_waits_for() {
 fn exit_waits_for_a_slow_reader_of_an_error() {
     use std::io::Read;
 
-    let dir = folder_with(&["nursery"]);
-    let main = "require('./nursery').defer(function() require('@rust/std').process.exit(3) end) error(string.rep('x', 200000), 0)";
+    let dir = folder_with(&["ledger", "nursery"]);
+    let main =
+        "require('./nursery').defer(require('./ledger').exit, 3) error(string.rep('x', 200000), 0)";
     fs::write(dir.path().join("main.luau"), main).unwrap();
     let mut neoc = neoc_with_deadline(dir.path());
     let mut neoc = neoc.stderr(std::process::Stdio::piped()).spawn().unwrap();
@@ -345,42 +346,35 @@ fn exit_waits_for_a_slow_reader_of_an_error() {
     assert!(rest.len() > 200_000 - 12 * 256, "{}", rest.len());
 }
 
-/// Who reads the errors can be waiting for the end of something that a package has open. So it is closed first, whether Rust's `exit` or that of
-/// a package ends the program.
+/// Who reads the errors can be waiting for the end of something that a package has open. So it is closed first, also if another package ends the
+/// program.
 #[cfg(target_os = "linux")]
 #[test]
 fn exit_releases_what_a_package_has_open_before_it_waits_for_errors_to_be_read() {
     use std::io::{BufRead, BufReader, Read};
 
     let dir = folder_with(&["ledger", "nursery", "sluice"]);
-    for exit in [
-        "require('@rust/std').process.exit",
-        "require('./ledger').exit",
-    ] {
-        let main = format!(
-            "local sluice = require('./sluice')
-            -- A global, or it could be collected once the script has failed.
-            KEPT = sluice.open()
-            KEPT:write('water')
-            sluice.report(KEPT:number())
-            require('./nursery').defer(function() {exit}(3) end)
-            error(string.rep('x', 200000), 0)"
-        );
-        fs::write(dir.path().join("main.luau"), main).unwrap();
-        let mut neoc = neoc_with_deadline(dir.path());
-        neoc.stdout(std::process::Stdio::piped());
-        let mut neoc = neoc.stderr(std::process::Stdio::piped()).spawn().unwrap();
+    let main = "local sluice = require('./sluice')
+        -- A global, or it could be collected once the script has failed.
+        KEPT = sluice.open()
+        KEPT:write('water')
+        sluice.report(KEPT:number())
+        require('./nursery').defer(require('./ledger').exit, 3)
+        error(string.rep('x', 200000), 0)";
+    fs::write(dir.path().join("main.luau"), main).unwrap();
+    let mut neoc = neoc_with_deadline(dir.path());
+    neoc.stdout(std::process::Stdio::piped());
+    let mut neoc = neoc.stderr(std::process::Stdio::piped()).spawn().unwrap();
 
-        // Nothing reads the errors, which do not fit into their pipe, until the end of the gate has been seen.
-        let mut printed = String::new();
-        let mut stdout = BufReader::new(neoc.stdout.take().unwrap());
-        stdout.read_line(&mut printed).unwrap();
-        assert_eq!(printed, "drained: water\n", "{exit}");
-        let mut errors = Vec::new();
-        let mut stderr = neoc.stderr.take().unwrap();
-        stderr.read_to_end(&mut errors).unwrap();
-        assert_eq!(neoc.wait().unwrap().code(), Some(3), "{exit}");
-        // All of it, so `neoc` had not given up on the reader when it closed the gate.
-        assert!(errors.len() > 200_000, "{exit}: {}", errors.len());
-    }
+    // Nothing reads the errors, which do not fit into their pipe, until the end of the gate has been seen.
+    let mut printed = String::new();
+    let mut stdout = BufReader::new(neoc.stdout.take().unwrap());
+    stdout.read_line(&mut printed).unwrap();
+    assert_eq!(printed, "drained: water\n");
+    let mut errors = Vec::new();
+    let mut stderr = neoc.stderr.take().unwrap();
+    stderr.read_to_end(&mut errors).unwrap();
+    assert_eq!(neoc.wait().unwrap().code(), Some(3));
+    // All of it, so `neoc` had not given up on the reader when it closed the gate.
+    assert!(errors.len() > 200_000, "{}", errors.len());
 }

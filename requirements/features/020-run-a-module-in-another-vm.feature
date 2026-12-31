@@ -51,27 +51,36 @@ Feature: Run a module in another VM
       2	1	nil
       """
 
-  Scenario: Values of Rust stay in their VM
-    Given a file `kitchen.luau` containing:
+  Scenario: Objects of a native module stay in their VM
+    Given the folder `shelf` has the example `shelf`, with this type and these functions:
       """
-      local Duration = require("@rust/std").time.Duration
+      struct Shelf    // with the methods `put(fruit)` and `count()`, among others
+      fn open() -> Shelf
+      """
+    And a file `kitchen.luau` containing:
+      """
+      local open = require("./shelf/native").open
       return {
-        bake = function(minutes) return Duration.from_secs(minutes * 60):as_secs_f64() end,
-        time_left = function() return Duration.from_secs(300) end,
+        store = function(fruit)
+          local shelf = open()
+          shelf:put(fruit)
+          return shelf:count()
+        end,
+        hand_over = function() return open() end,
         take = function() end,
       }
       """
     And a file `main.luau` containing:
       """
       local kitchen = require("./nursery").create_vm("./kitchen")
-      print(kitchen.bake(2))
-      print(pcall(kitchen.time_left))
-      print(pcall(kitchen.take, require("@rust/std").time.Duration.from_secs(1)))
+      print(kitchen.store("pears"))
+      print(pcall(kitchen.hand_over))
+      print(pcall(kitchen.take, require("./shelf/native").open()))
       """
-    When I run `neoc --allow nursery,@rust/std/time main.luau`
+    When I run `neoc --allow nursery,shelf main.luau`
     Then stdout is:
       """
-      120
+      1
       false	Failed to copy arguments between VMs
       false	Failed to copy arguments between VMs
       """
@@ -145,10 +154,11 @@ Feature: Run a module in another VM
   Rule: The other VM may do what the script may
 
     Background:
-      Given a file `helper.luau` containing:
+      Given the folder `ledger` has the example `ledger` as a package
+      And a file `helper.luau` containing:
         """
-        local process = require("@rust/std").process
-        return { exit = function(status) process.exit(status) end }
+        local ledger = require("./ledger")
+        return { exit = function(status) ledger.exit(status) end }
         """
       And a file `main.luau` containing:
         """
@@ -158,11 +168,11 @@ Feature: Run a module in another VM
         """
 
     Scenario: What I allow the script, I allow there too
-      When I run `neoc --allow nursery,@rust/std/process main.luau`
+      When I run `neoc --allow nursery,ledger main.luau`
       Then it exits with status 3
       And stdout is "open"
 
     Scenario: It gets nothing else
       When I run `neoc --allow nursery main.luau`
       Then it exits with status 1
-      And stderr contains "helper.luau:1: permission denied for module `@rust/std/process`"
+      And stderr contains "permission denied for module `ledger`"
