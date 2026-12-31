@@ -1,5 +1,5 @@
 // Lute's `resolveModule`, from `lute/luau/src/resolvemodule.cpp` at version 1.0.0, under the MIT license, see
-// `LICENSE-LUTE` in this crate. And Luau's `require` for a host that has bare packages.
+// `LICENSE-LUTE` in this crate. And Luau's `require` for a host that has bare packages or schemes.
 
 #include "resolve.h"
 
@@ -35,32 +35,19 @@ static int requireWithBarePackages(lua_State* L)
     return Luau::Require::lua_require(L);
 }
 
-// Whether this can follow the colon of a scheme: a bare name, or `//` and two of them with a `/` between. Takes that `//` away.
-static bool takeSchemePath(std::string_view& path)
-{
-    if (path.substr(0, 2) != "//")
-        return isBareName(path);
-    path.remove_prefix(2);
-    size_t slash = path.find('/');
-    return slash != std::string_view::npos && isBareName(path.substr(0, slash)) && isBareName(path.substr(slash + 1));
-}
-
-// The same for a name with a scheme: `shop:pears` is `@shop/pears`, and `shop://fruit/pears` is `@shop/fruit/pears`.
+// The same for a name with a scheme, which `splitScheme` takes apart.
 static int requireWithSchemes(lua_State* L)
 {
     if (lua_type(L, 1) == LUA_TSTRING)
     {
         size_t length = 0;
         const char* text = lua_tolstring(L, 1, &length);
-        std::string_view name(text, length);
-        size_t colon = name.find(':');
-        std::string_view path = colon == std::string_view::npos ? std::string_view() : name.substr(colon + 1);
-        if (isBareName(name.substr(0, colon)) && takeSchemePath(path))
+        if (std::optional<SchemeName> name = splitScheme(std::string_view(text, length)))
         {
             lua_pushliteral(L, "@");
-            lua_pushlstring(L, text, colon);
+            lua_pushlstring(L, name->alias.data(), name->alias.size());
             lua_pushliteral(L, "/");
-            lua_pushlstring(L, path.data(), path.size());
+            lua_pushlstring(L, name->path.data(), name->path.size());
             lua_concat(L, 4);
             lua_replace(L, 1);
         }
@@ -96,12 +83,12 @@ int lute_push_require_with_schemes(lua_State* L, luarequire_Configuration_init i
     return pushRequireAs(L, requireWithSchemes, init, ctx);
 }
 
-int lute_resolve_module(lua_State* L, luarequire_Configuration_init init, void* ctx, bool hasBarePackages)
+int lute_resolve_module(lua_State* L, luarequire_Configuration_init init, void* ctx, bool hasBarePackages, bool hasSchemes)
 {
-    // As for `require`, only a text can be a bare name, and only all of it: Lute also takes a number, and reads up to a zero byte.
+    // As for `require`, only a text can be a bare name or have a scheme, and only all of it: Lute also takes a number, and reads up to a zero byte.
     bool isText = lua_type(L, 1) == LUA_TSTRING;
     std::string requirePath = luaL_checkstring(L, 1);
-    bool canBeBare = hasBarePackages && isText && requirePath.size() == size_t(lua_objlen(L, 1));
+    bool isWhole = isText && requirePath.size() == size_t(lua_objlen(L, 1));
     std::string requirerChunkname = luaL_checkstring(L, 2);
     if (requirerChunkname.empty() || requirerChunkname[0] != '@')
         luaL_error(L, "requirer chunkname must start with '@'");
@@ -114,7 +101,9 @@ int lute_resolve_module(lua_State* L, luarequire_Configuration_init init, void* 
     std::replace(requirerChunkname.begin(), requirerChunkname.end(), '\\', '/');
 
     std::string error;
-    std::optional<std::string> path = findModule(L, init, ctx, std::move(requirePath), std::move(requirerChunkname), canBeBare, error);
+    std::optional<std::string> path = findModule(
+        L, init, ctx, std::move(requirePath), std::move(requirerChunkname), hasBarePackages && isWhole, hasSchemes && isWhole, error
+    );
     if (!path)
         luaL_error(L, "%s", error.c_str());
     lua_pushlstring(L, path->c_str(), path->size());

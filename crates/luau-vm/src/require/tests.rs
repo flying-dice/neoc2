@@ -20,8 +20,10 @@ use crate::{
     Error, Everything, Files, Limits, Module, Object, ObjectType, Offer, Permissions, Refused,
     StopHandle, Vm,
     limits::Limiter,
+    luau_functions,
     tests::{ALLOCATIONS_LEFT, memory_limit, time_limit},
     vm::load_source,
+    vm_functions,
 };
 
 /// Files that are only in memory, of which each has its path and content. And whether it has bare packages.
@@ -2076,6 +2078,179 @@ fn a_host_can_keep_rust_modules_for_its_own_files() {
         ("/home/shop/mine/shop.luau", "return 'mine'"),
     ];
     run_with_schemes(&files, "assert(require('@rust/shop') == 'mine')");
+}
+
+const TOOLS: Module = Module {
+    name: c"@test/luau",
+    functions: luau_functions,
+    methods_of: None,
+    modules: Vec::new,
+    refused: Vec::new,
+};
+
+const VMS: Module = Module {
+    name: c"@test/vm",
+    functions: vm_functions,
+    methods_of: None,
+    modules: Vec::new,
+    refused: Vec::new,
+};
+
+/// Runs the source as `main.luau`, which has Luau's own tools as `luau`.
+#[track_caller]
+fn run_with_tools(files: impl Files + 'static, source: &str) {
+    let mut vm = Vm::new().unwrap();
+    vm.add_require(files, &[SHOP, TOOLS], Everything).unwrap();
+    let source = format!("local luau = require('@test/luau')\n{source}");
+    vm.run(c"@main.luau", source.as_bytes()).unwrap();
+}
+
+/// The files of [`WithSchemes`] itself, which are the only ones that get `@rust`.
+const OF_HOST: [(&str, &str); 3] = [
+    (
+        "/stand/numbers.luau",
+        "return require('@rust/shop').numbers.double(2)",
+    ),
+    (
+        "/stand/maker.luau",
+        "return require('@test/vm').create('@rust/shop')",
+    ),
+    (
+        "/stand/.luaurc",
+        r#"{ "aliases": { "mine": "@rust/shop" } }"#,
+    ),
+];
+
+#[test]
+fn a_loaded_source_gets_no_rust_modules_of_the_host_by_its_name() {
+    let source = "assert(require('@stand/numbers') == 4)
+        for _, name in { '@/stand/numbers.luau', '@/stand/other.luau' } do
+            for _, module in { '@rust/shop', '@RUST/shop', 'rust:shop', '@mine' } do
+                for _, text in {
+                    `return require('{module}')`,
+                    `local is_there, answer = pcall(require, '{module}') assert(is_there, answer)`,
+                    `return (function() return (require('{module}')) end)()`,
+                } do
+                    local loaded, problem = pcall(luau.load(luau.compile(text), name))
+                    assert(not loaded and string.find(problem, '@rust is not a valid alias', 1, true), problem)
+                end
+            end
+        end";
+    run_with_tools(WithSchemes(Memory::new(&OF_HOST)), source);
+}
+
+/// Also if such a source is the first to ask for the file.
+#[test]
+fn a_file_of_the_host_gets_its_rust_modules_beside_loaded_sources() {
+    let source = "local code = luau.compile('return require(\"@stand/numbers\")')
+        assert(luau.load(code, '@/stand/other.luau')() == 4)";
+    run_with_tools(WithSchemes(Memory::new(&OF_HOST)), source);
+}
+
+#[test]
+fn a_loaded_source_gets_no_rust_modules_of_the_host_after_many_names() {
+    let source = "local code = luau.compile('return require(\"@rust/shop\")')
+        for count = 1, 1100 do luau.load(code, `=text{count}`) end
+        local loaded, problem = pcall(luau.load(code, '@/stand/other.luau'))
+        assert(not loaded and string.find(problem, '@rust is not a valid alias', 1, true), problem)";
+    run_with_tools(WithSchemes(Memory::new(&OF_HOST)), source);
+}
+
+#[test]
+fn a_loaded_source_gets_the_rust_modules_of_a_host_that_offers_them_to_all() {
+    let source = "local code = luau.compile('return require(\"@rust/shop\").numbers.double(4)')
+        for _, name in { '@main.luau', '@/stand/other.luau' } do
+            assert(luau.load(code, name)() == 8)
+        end";
+    run_with_tools(Memory::new(&OF_HOST), source);
+}
+
+/// The other VM starts with the name of the source that creates it.
+#[test]
+fn a_loaded_source_gets_no_rust_modules_of_the_host_in_another_vm() {
+    fn open() -> Vm {
+        let mut vm = Vm::new().unwrap();
+        let files = WithSchemes(Memory::new(&OF_HOST));
+        vm.add_require(files, &[SHOP, TOOLS, VMS], Everything)
+            .unwrap();
+        vm
+    }
+    let mut vm = open();
+    vm.add_child_vms(|| Ok(open()));
+    let source = b"local luau = require('@test/luau')
+        assert(type(require('@stand/maker')) == 'table')
+        local code = luau.compile('local made = require(\"@test/vm\").create(\"@rust/shop\") return made')
+        for _, name in { '@/stand/maker.luau', '@/stand/other.luau' } do
+            local created, problem = pcall(luau.load(code, name))
+            assert(not created and string.find(problem, '@rust is not a valid alias', 1, true), problem)
+        end";
+    vm.run(c"@main.luau", source).unwrap();
+}
+
+/// Modules that return a number, and others that require them by the alias of a configuration.
+const WITH_ALIAS: [(&str, &str); 8] = [
+    (
+        "/home/shop/.luaurc",
+        r#"{ "aliases": { "fruit": "./fruit" } }"#,
+    ),
+    ("/home/shop/main.luau", ""),
+    ("/home/shop/fruit/pears.luau", "--!strict\nreturn 3"),
+    ("/home/shop/fruit/red/pears.luau", "--!strict\nreturn 5"),
+    (
+        "/home/shop/short.luau",
+        "--!strict\nreturn require('fruit:pears')",
+    ),
+    (
+        "/home/shop/upper.luau",
+        "--!strict\nreturn require('Fruit:pears')",
+    ),
+    (
+        "/home/shop/long.luau",
+        "--!strict\nreturn require('fruit://red/pears')",
+    ),
+    (
+        "/home/shop/malformed.luau",
+        "--!strict\nreturn require('fruit:red/pears')",
+    ),
+];
+
+#[test]
+fn require_and_the_tools_take_the_same_names_with_a_scheme() {
+    let source = format!(
+        r#"local from = '@/home/shop/main.luau'
+        for name, alias in {{
+            ['fruit:pears'] = '@fruit/pears', ['Fruit:pears'] = '@fruit/pears', ['fruit://red/pears'] = '@fruit/red/pears',
+        }} do
+            assert(require(name) == require(alias), name)
+            assert(luau.resolveModule(name, from) == luau.resolveModule(alias, from), name)
+        end
+        for _, name in {{ 'fruit:red/pears', 'fruit://pears', 'fruit:', ':pears', 'fruit:pears\0' }} do
+            assert(not pcall(require, name), name)
+            local is_found, answer = pcall(luau.resolveModule, name, from)
+            assert(not is_found and answer == '{NO_PREFIX}', answer)
+        end
+        for name, tag in {{ short = 'number', upper = 'number', long = 'number', malformed = 'any' }} do
+            assert(luau.typeofModule(`/home/shop/{{name}}.luau`).head[1].tag == tag, name)
+        end"#
+    );
+    run_with_tools(WithSchemes(Memory::new(&WITH_ALIAS)), &source);
+}
+
+#[test]
+fn the_tools_take_no_name_with_a_scheme_without_schemes() {
+    let source = format!(
+        "for _, name in {{ 'fruit:pears', 'fruit://red/pears' }} do
+            local is_found, answer = pcall(luau.resolveModule, name, '@/home/shop/main.luau')
+            assert(not is_found and answer == '{NO_PREFIX}', answer)
+        end
+        for _, name in {{ 'short', 'long' }} do
+            assert(luau.typeofModule(`/home/shop/{{name}}.luau`).head[1].tag == 'any', name)
+        end"
+    );
+    for has_bare_packages in [false, true] {
+        let files = Memory::new(&WITH_ALIAS).with_bare_packages(has_bare_packages);
+        run_with_tools(files, &source);
+    }
 }
 
 /// The name is so long that Luau has to ask for memory to put the `@` before it.
