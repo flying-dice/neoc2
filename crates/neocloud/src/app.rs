@@ -27,6 +27,7 @@ const LARGEST_ARCHIVE: u64 = 64 << 20;
 /// In bytes.
 const LARGEST_MANIFEST: u64 = 64 << 10;
 
+#[derive(Clone)]
 pub struct App {
     pub name: Name,
     pub files: AppFiles,
@@ -102,7 +103,7 @@ impl fmt::Display for Version {
 }
 
 /// The contents of the files by their paths from the folder of the app, with `/` on every system.
-#[derive(Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct AppFiles {
     contents: BTreeMap<String, Vec<u8>>,
     size: usize,
@@ -424,6 +425,12 @@ impl App {
         self.manifest
             .as_ref()
             .map_or(MAIN, |manifest| &manifest.entry)
+    }
+
+    /// Whether nobody may see what the app says, because it knows values of an operator.
+    pub fn hides_messages(&self) -> bool {
+        let manifest = self.manifest.as_ref();
+        manifest.is_some_and(|manifest| manifest.hides_messages)
     }
 }
 

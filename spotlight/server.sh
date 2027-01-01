@@ -2,8 +2,8 @@
 # Run inside server.Dockerfile with a private network namespace and a new database.
 set -euo pipefail
 case "${1:-}" in
-  35) ;;
-  *) echo 'Choose ticket 35' >&2; exit 1 ;;
+  35|36) ;;
+  *) echo 'Choose ticket 35 or 36' >&2; exit 1 ;;
 esac
 export TICKET=$1
 umask 077
@@ -22,6 +22,7 @@ token=$(cat /proc/sys/kernel/random/uuid)
 printf 'Authorization: Bearer %s\n' "$token" > request.header
 export NEOCLOUD_URL=http://127.0.0.1:8080
 NEOCLOUD_DATABASE_URL="postgres://operator:$password@127.0.0.1/neocloud" \
+NEOCLOUD_SECRET_KEY="$(openssl rand -hex 32)" \
 NEOCLOUD_API_TOKEN="$token" \
   neocloud serve --listen 127.0.0.1:8080 >server.log 2>&1 &
 server=$!
@@ -41,11 +42,31 @@ for attempt in {1..100}; do
 done
 api apps --fail | jq -e '.apps == []' >/dev/null
 
-neocloud init shop
-tar czf good.tgz -C shop .
-sed 's/Hello from NeoCloud/Shop ready/' shop/main.luau > fixed.luau
-echo 'error("startup failed")' > shop/main.luau
-tar czf broken.tgz -C shop .
-mv fixed.luau shop/main.luau
-tar czf fixed.tgz -C shop .
+if [[ $TICKET == 36 ]]; then
+  mkdir settings
+  echo '{"apis":["@neocloud/http","@neocloud/env"],"vars":{"MODE":"standard"}}' > settings/neocloud.json
+  cat > settings/main.luau <<'LUA'
+  local env = require("@neocloud/env")
+  require("@neocloud/http").on_request(function()
+      local state = env.get("KEY") and "configured" or "unset"
+      return env.get("MODE") .. " / key " .. state
+  end)
+LUA
+  tar czf settings.tgz -C settings .
+  for app in shop kiosk; do
+    api "apps/$app/deployments" --fail --data-binary @settings.tgz >/dev/null
+  done
+  for change in setup rotate; do
+    jq -Rn '{secrets:{KEY:input}}' < /proc/sys/kernel/random/uuid > "$change.json"
+  done
+  jq '.settings.MODE = "express"' setup.json > open.json
+else
+  neocloud init shop
+  tar czf good.tgz -C shop .
+  sed 's/Hello from NeoCloud/Shop ready/' shop/main.luau > fixed.luau
+  echo 'error("startup failed")' > shop/main.luau
+  tar czf broken.tgz -C shop .
+  mv fixed.luau shop/main.luau
+  tar czf fixed.tgz -C shop .
+fi
 spotlight /src/spotlight/admin.ts "/out/neoc2-$TICKET.webm"

@@ -1,6 +1,7 @@
 //! What operators do with apps. It keeps them in a [`Store`], so that they are there again after a restart.
 
 use std::{
+    collections::BTreeMap,
     future::Future,
     io::{self, Write},
     sync::Arc,
@@ -12,11 +13,13 @@ use tokio::{
 };
 
 use crate::{
+    access::AccessChange,
     app::{App, Name, Version},
     apps::{AnyError, Apps, Live, NotStarted, State},
     body::Body,
     logs::{Event, Failure, Reason},
-    running::RunningApp,
+    policy::{Change, Policy, PolicyError, Report, SecretKey},
+    running::{NotServing, RunningApp},
 };
 
 /// What went wrong with a change of a [`Store`].
@@ -36,16 +39,24 @@ pub struct KeptVersion {
 }
 
 /// Where deployed apps are kept, with their versions. Each change is made as a whole or not at all, and none takes for ever.
+///
+/// A change that gets a policy was decided with it. It fails and changes nothing if the app's policy is another one by now: see [`Policy::stamp`].
 pub trait Store: Send + Sync + 'static {
     /// Fails if it does not answer now.
     fn check(&self) -> impl Future<Output = Result<(), AnyError>> + Send;
-    /// As a new version of the app, which is the live one from now on. Of those before, only the ones that were live last stay.
-    fn save(&self, app: &App) -> impl Future<Output = Result<Version, NotStored>> + Send;
+    /// As a new version of the app, which is the live one from now on. Of those before, only the ones that were live last stay. `policy` takes the place of
+    /// the app's earlier one.
+    fn save(
+        &self,
+        app: &App,
+        policy: &Policy,
+    ) -> impl Future<Output = Result<Version, NotStored>> + Send;
     /// Makes a version that is kept the live one. Fails if it is not there.
     fn make_live(
         &self,
         name: &Name,
         version: Version,
+        policy: &Policy,
     ) -> impl Future<Output = Result<(), NotStored>> + Send;
     /// The live version of each app.
     fn live(&self) -> impl Future<Output = Result<Vec<(Name, Version)>, AnyError>> + Send;
@@ -60,15 +71,29 @@ pub trait Store: Send + Sync + 'static {
         &self,
         name: &Name,
     ) -> impl Future<Output = Result<Vec<KeptVersion>, AnyError>> + Send;
-    /// All its versions. Nothing happens if there is none.
+    /// `None` if the app has none, as one that was deployed before there were any. Waits for a change before that is still going on, even if that was
+    /// [`NotStored::Unsure`].
+    fn policy(&self, name: &Name) -> impl Future<Output = Result<Option<Policy>, AnyError>> + Send;
+    /// Of an app that is kept. `policy` is the current one afterwards, so that the next change can go on from it.
+    fn put_policy(
+        &self,
+        name: &Name,
+        policy: &mut Policy,
+    ) -> impl Future<Output = Result<(), NotStored>> + Send;
+    /// All its versions and its policy. Nothing happens if there is none.
     fn remove(&self, name: &Name) -> impl Future<Output = Result<(), NotStored>> + Send;
 }
+
+/// For each app that runs, the revision of the policy that it has started with.
+type Revisions = BTreeMap<Name, u64>;
 
 pub struct Deployments<S> {
     pub apps: Arc<Apps>,
     store: S,
+    /// For the secrets of apps.
+    key: Option<SecretKey>,
     /// Held by each change, so that the store and the running apps get changes in the same order.
-    changing: Mutex<()>,
+    changing: Mutex<Revisions>,
     /// For versions that run only for a test. Each takes as much memory as an app in one VM.
     tests: Arc<Semaphore>,
 }
@@ -91,6 +116,8 @@ pub enum NotTested {
     Busy,
     /// It is the live one, which has not had its turn since the server has started.
     Starting,
+    /// The operator has not granted all that this version requests, or the live one cannot get its settings.
+    NotAllowed(PolicyError),
     DoesNotRun {
         version: Version,
         is_live: bool,
@@ -114,7 +141,49 @@ impl From<NotThere> for NotTested {
 
 pub enum NotDeployed {
     /// With what is wrong with the app.
-    DoesNotRun(String),
+    DoesNotRun(NotServing),
+    /// The operator has not granted all that it requests, or its secrets cannot be read.
+    NotAllowed(PolicyError),
+    NotStored(NotStored),
+}
+
+impl NotDeployed {
+    /// For the log of the server. What is wrong with an app already has its name.
+    fn describe(&self, name: &Name) -> String {
+        match self {
+            Self::DoesNotRun(not_serving) => not_serving.to_string(),
+            Self::NotAllowed(problem) => format!("{name}: {problem}"),
+            Self::NotStored(NotStored::Failed(error) | NotStored::Unsure(error)) => {
+                format!("{name}: {error}")
+            }
+        }
+    }
+
+    /// What operators may read of it in the logs of the app.
+    fn failure(&self) -> Failure {
+        match self {
+            Self::DoesNotRun(not_serving) => not_serving.failure.clone(),
+            // `GET /api/apps/{app}/access` says what is missing.
+            Self::NotAllowed(_) => Reason::NotAllowed.into(),
+            Self::NotStored(NotStored::Failed(_)) => Reason::Database.into(),
+            Self::NotStored(NotStored::Unsure(_)) => Reason::Unconfirmed.into(),
+        }
+    }
+}
+
+/// What the live version of an app requests and gets.
+pub struct Review {
+    pub version: Version,
+    pub state: State,
+    pub report: Report,
+    /// Why the app does not run, or would not start again.
+    pub problem: Option<NotDeployed>,
+}
+
+pub enum NotReviewed {
+    NoApp,
+    /// Nothing has changed.
+    Refused(PolicyError),
     NotStored(NotStored),
 }
 
@@ -126,10 +195,12 @@ pub enum NotRolledBack {
 }
 
 impl<S: Store> Deployments<S> {
-    pub fn new(apps: Arc<Apps>, store: S) -> Self {
+    /// Without `key`, no app can have secrets.
+    pub fn new(apps: Arc<Apps>, store: S, key: Option<SecretKey>) -> Self {
         Self {
             apps,
             store,
+            key,
             changing: Mutex::default(),
             tests: Arc::new(Semaphore::new(MOST_TESTS)),
         }
@@ -158,7 +229,7 @@ impl<S: Store> Deployments<S> {
 
     /// Loads the app only now, so that no more than one is in memory beside those that run.
     async fn start_again(&self, name: Name) {
-        let _changing = self.changing.lock().await;
+        let mut revisions = self.changing.lock().await;
         let Some(Live {
             version,
             state: State::Starting,
@@ -167,44 +238,129 @@ impl<S: Store> Deployments<S> {
             // An operator was faster.
             return;
         };
-        // So that it also has what the app says while it starts.
-        self.apps.logs.open(&name);
         let started = match self.store.load(&name, version).await {
-            Ok(Some(app)) => {
-                let started = self.apps.start(Arc::new(app)).await;
-                started.map_err(|problem| (problem.to_string(), problem.failure()))
-            }
+            Ok(Some(app)) => match self.policy_with(&app).await {
+                Ok(policy) => self.start(&app, &policy).await,
+                Err(problem) => Err(NotDeployed::NotStored(problem)),
+            },
             Ok(None) => {
                 self.apps.remove(&name).await;
                 self.apps.logs.remove(&name);
                 return;
             }
-            Err(error) => Err((format!("{name}: {error}"), Reason::Database.into())),
+            Err(error) => Err(NotDeployed::NotStored(NotStored::Failed(error))),
         };
-        let (state, event, failure) = match started {
-            Ok(state) => (state, Event::Started, None),
-            Err((problem, failure)) => {
+        self.restarted(&mut revisions, &name, version, started)
+            .await;
+    }
+
+    /// Starts `app` with what `policy` gives it. That is only in a copy, so that no value of an operator gets into the files that are kept.
+    async fn start(&self, app: &App, policy: &Policy) -> Result<(State, u64), NotDeployed> {
+        let mut prepared = app.clone();
+        policy
+            .prepare(&mut prepared, self.key.as_ref())
+            .map_err(NotDeployed::NotAllowed)?;
+        // So that it also has what the app says while it starts.
+        self.apps.logs.open(&app.name);
+        let started = self.apps.start(Arc::new(prepared)).await;
+        let state = started.map_err(|problem| match problem {
+            // Without the text of the app, if that has values of an operator.
+            NotStarted::App(not_serving) => NotDeployed::DoesNotRun(not_serving),
+            NotStarted::Database(_, error) => NotDeployed::NotStored(NotStored::Failed(error)),
+        })?;
+        Ok((state, policy.revision()))
+    }
+
+    /// Takes over what [`Self::start`] gave for the live version. After a failure, the app answers no more, also if it did before.
+    async fn restarted(
+        &self,
+        revisions: &mut Revisions,
+        name: &Name,
+        version: Version,
+        started: Result<(State, u64), NotDeployed>,
+    ) -> Option<NotDeployed> {
+        let (state, event, problem) = match started {
+            Ok((state, revision)) => {
+                revisions.insert(name.clone(), revision);
+                (state, Event::Started, None)
+            }
+            Err(problem) => {
+                revisions.remove(name);
                 // Goes on if nobody can read it.
-                let _ = writeln!(io::stderr(), "{problem}");
-                (State::Failed, Event::StartFailed, Some(failure))
+                let _ = writeln!(io::stderr(), "{}", problem.describe(name));
+                (State::Failed, Event::StartFailed, Some(problem))
             }
         };
         self.apps.activate(name.clone(), version, state).await;
-        self.apps.logs.change(&name, Some(version), event, failure);
+        let failure = problem.as_ref().map(NotDeployed::failure);
+        self.apps.logs.change(name, Some(version), event, failure);
+        problem
     }
 
-    /// Returns once the app gets the requests for its URL. `archive` is the one of [`App::from_archive`].
+    /// The policy of an app whose live version is `live`. One from before there were policies keeps what it has, and gets no more with a later version.
+    async fn policy_with(&self, live: &App) -> Result<Policy, NotStored> {
+        let kept = self.store.policy(&live.name).await;
+        if let Some(policy) = kept.map_err(NotStored::Failed)? {
+            return Ok(policy);
+        }
+        let mut policy = Policy::new(live.name.clone());
+        let admitted = policy.admit(live, Change::FirstManual);
+        admitted.map_err(|problem| NotStored::Failed(problem.into()))?;
+        self.store.put_policy(&live.name, &mut policy).await?;
+        Ok(policy)
+    }
+
+    /// For a change of version, which must not decide what the app had before. `None` if there is no such app.
+    async fn policy_before(&self, name: &Name) -> Result<Option<Policy>, NotStored> {
+        let kept = self.store.policy(name).await;
+        if let Some(policy) = kept.map_err(NotStored::Failed)? {
+            return Ok(Some(policy));
+        }
+        let Some(Live { version, .. }) = self.apps.get(name) else {
+            return Ok(None);
+        };
+        let live = self.store.load(name, version).await;
+        match live.map_err(NotStored::Failed)? {
+            Some(live) => self.policy_with(&live).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Returns once the app gets the requests for its URL. `archive` is the one of [`App::from_archive`]. Only an app that is new gets all that it requests.
     pub async fn deploy(&self, name: Name, archive: Body) -> Result<Version, NotDeployed> {
         // While others wait here, they hold no more than their archives, which have a limit.
-        let _changing = self.changing.lock().await;
-        let deployed = name.clone();
-        let unpacked = spawn_blocking(move || App::from_archive(deployed, archive.as_ref())).await;
+        let mut revisions = self.changing.lock().await;
+        let deployed = self.unpack_and_deploy(&mut revisions, name.clone(), archive);
+        let deployed = deployed.await;
+        if let Err(problem) = &deployed {
+            self.note_failure(&name, None, problem.failure());
+        }
+        deployed
+    }
+
+    async fn unpack_and_deploy(
+        &self,
+        revisions: &mut Revisions,
+        name: Name,
+        archive: Body,
+    ) -> Result<Version, NotDeployed> {
+        let unpacked = spawn_blocking(move || App::from_archive(name, archive.as_ref())).await;
         let app = unpacked.unwrap_or_else(|error| Err(error.to_string()));
         let app = app.map_err(|problem| {
-            self.note_failure(&name, None, Reason::InvalidApp.into());
-            NotDeployed::DoesNotRun(problem)
+            let failure = Reason::InvalidApp.into();
+            NotDeployed::DoesNotRun(NotServing { problem, failure })
         })?;
-        self.take_over(app, None).await
+        let policy = self.policy_before(&app.name).await;
+        let policy = match policy.map_err(NotDeployed::NotStored)? {
+            Some(policy) => policy,
+            None => {
+                let mut policy = Policy::new(app.name.clone());
+                let admitted = policy.admit(&app, Change::FirstManual);
+                admitted.map_err(NotDeployed::NotAllowed)?;
+                policy
+            }
+        };
+        self.take_over(revisions, app, &policy, None).await
     }
 
     /// `kept` is as for [`Self::take_over`].
@@ -218,53 +374,56 @@ impl<S: Store> Deployments<S> {
 
     /// Like [`Self::deploy`], with a version that is kept.
     pub async fn roll_back(&self, name: &Name, version: Version) -> Result<(), NotRolledBack> {
-        let _changing = self.changing.lock().await;
+        let mut revisions = self.changing.lock().await;
+        let rolled_back = self.load_and_roll_back(&mut revisions, name, version).await;
+        if let Err(NotRolledBack::NotDeployed(problem)) = &rolled_back {
+            self.note_failure(name, Some(version), problem.failure());
+        }
+        rolled_back
+    }
+
+    async fn load_and_roll_back(
+        &self,
+        revisions: &mut Revisions,
+        name: &Name,
+        version: Version,
+    ) -> Result<(), NotRolledBack> {
         if self.apps.get(name).is_none() {
             return Err(NotRolledBack::NoApp);
         }
+        let not_stored = |problem| NotRolledBack::NotDeployed(NotDeployed::NotStored(problem));
         let app = self.store.load(name, version).await;
-        let app = app.map_err(|error| {
-            self.note_failure(name, Some(version), Reason::Database.into());
-            let problem = NotStored::Failed(error);
-            NotRolledBack::NotDeployed(NotDeployed::NotStored(problem))
-        })?;
+        let app = app.map_err(|error| not_stored(NotStored::Failed(error)))?;
         let app = app.ok_or(NotRolledBack::NoVersion)?;
-        let taken_over = self.take_over(app, Some(version)).await;
+        let policy = self.policy_before(name).await.map_err(not_stored)?;
+        // Without one, it gets nothing.
+        let policy = policy.unwrap_or_else(|| Policy::new(name.clone()));
+        let taken_over = self.take_over(revisions, app, &policy, Some(version)).await;
         taken_over.map_err(NotRolledBack::NotDeployed)?;
         Ok(())
     }
 
     /// Starts `app`, keeps it as the live version, and only then gives it the requests, so that a failure leaves the one before. `kept` is its version if
-    /// the store has it already. The caller holds `changing`.
-    async fn take_over(&self, app: App, kept: Option<Version>) -> Result<Version, NotDeployed> {
-        let app = Arc::new(app);
-        // So that it also has what the app says while it starts.
-        self.apps.logs.open(&app.name);
-        let started = self.apps.start(app.clone()).await;
-        let started = started.map_err(|problem| {
-            self.note_failure(&app.name, kept, problem.failure());
-            match problem {
-                NotStarted::App(not_serving) => NotDeployed::DoesNotRun(not_serving.problem),
-                NotStarted::Database(_, error) => NotDeployed::NotStored(NotStored::Failed(error)),
-            }
-        })?;
+    /// the store has it already. The caller holds `changing`, which has `revisions`, and notes a failure.
+    async fn take_over(
+        &self,
+        revisions: &mut Revisions,
+        app: App,
+        policy: &Policy,
+        kept: Option<Version>,
+    ) -> Result<Version, NotDeployed> {
+        let (started, revision) = self.start(&app, policy).await?;
         let version = match kept {
             Some(version) => {
-                let made = self.store.make_live(&app.name, version).await;
+                let made = self.store.make_live(&app.name, version, policy).await;
                 made.map(|()| version)
             }
-            None => self.store.save(&app).await,
+            None => self.store.save(&app, policy).await,
         };
-        let version = version.map_err(|problem| {
-            let reason = match problem {
-                NotStored::Failed(_) => Reason::Database,
-                NotStored::Unsure(_) => Reason::Unconfirmed,
-            };
-            self.note_failure(&app.name, kept, reason.into());
-            NotDeployed::NotStored(problem)
-        })?;
+        let version = version.map_err(NotDeployed::NotStored)?;
         // Every return before this drops what the new version has published.
         let name = app.name.clone();
+        revisions.insert(name.clone(), revision);
         self.apps.activate(name, version, started).await;
         let event = match kept {
             Some(_) => Event::RolledBack,
@@ -296,7 +455,7 @@ impl<S: Store> Deployments<S> {
 
     /// The version that is asked for, or else the live one. If that does not run, it starts beside the live one and gets no requests but those of the
     /// caller. Nothing becomes live, and it gets none of the app's data: see [`Apps::start_to_test`]. So this refuses a live one that is still to start,
-    /// which will have that data.
+    /// which will have that data. What starts for a test needs the same grants as if it were live, but never gets a value of an operator.
     pub async fn to_test(
         &self,
         name: &Name,
@@ -316,8 +475,15 @@ impl<S: Store> Deployments<S> {
         let live = self.apps.get(name).ok_or(NotThere::NoApp)?.version;
         let version = version.unwrap_or(live);
         let is_live = version == live;
+        let policy = self.policy_before(name).await.map_err(|problem| {
+            let (NotStored::Failed(error) | NotStored::Unsure(error)) = problem;
+            NotThere::Unknown(error)
+        })?;
+        let policy = policy.ok_or(NotThere::NoApp)?;
         let app = self.store.load(name, version).await;
         let app = app.map_err(NotThere::Unknown)?.ok_or(NotThere::NoVersion)?;
+        self.check_to_test(&app, &policy, is_live)
+            .map_err(NotTested::NotAllowed)?;
         let app = self.apps.start_to_test(Arc::new(app), version).await;
         let app = app.map_err(|problem| match problem {
             NotStarted::Database(_, error) => NotThere::Unknown(error).into(),
@@ -339,6 +505,19 @@ impl<S: Store> Deployments<S> {
         })
     }
 
+    /// Changes nothing in `app`, so that it has no value of an operator.
+    fn check_to_test(&self, app: &App, policy: &Policy, is_live: bool) -> Result<(), PolicyError> {
+        let unmet = policy.report(app, None)?.unmet;
+        if !unmet.is_empty() {
+            return Err(PolicyError::NotGranted(unmet));
+        }
+        if is_live {
+            // If this keeps it from running, a test is no way around that.
+            policy.prepare(&mut app.clone(), self.key.as_ref())?;
+        }
+        Ok(())
+    }
+
     /// The live version, if it is the one that is asked for and runs. Fails if it is that one and has not started yet.
     fn running(&self, name: &Name, version: Option<Version>) -> Result<Option<Tested>, NotTested> {
         let live = self.apps.get(name).ok_or(NotThere::NoApp)?;
@@ -355,6 +534,71 @@ impl<S: Store> Deployments<S> {
             State::Starting => Err(NotTested::Starting),
             State::Failed => Ok(None),
         }
+    }
+
+    /// What the live version requests and gets, and whether it could start with that.
+    pub async fn review_access(&self, name: &Name) -> Result<Review, NotReviewed> {
+        let revisions = self.changing.lock().await;
+        let (mut app, policy) = self.load_live(name).await?;
+        let mut review = self.review(&revisions, &app, &policy)?;
+        let prepared = policy.prepare(&mut app, self.key.as_ref());
+        review.problem = prepared.err().map(NotDeployed::NotAllowed);
+        Ok(review)
+    }
+
+    /// Keeps the change, and then starts the live version again with it. If that fails, the app stops: it must not go on with what was withdrawn. The
+    /// caller does not drop this before its end.
+    pub async fn change_access(
+        &self,
+        name: &Name,
+        change: &AccessChange,
+    ) -> Result<Review, NotReviewed> {
+        let mut revisions = self.changing.lock().await;
+        let (app, before) = self.load_live(name).await?;
+        let mut policy = before.clone();
+        change
+            .apply(&mut policy, self.key.as_ref())
+            .map_err(NotReviewed::Refused)?;
+        if policy.revision() != before.revision() {
+            let put = self.store.put_policy(name, &mut policy).await;
+            put.map_err(NotReviewed::NotStored)?;
+        }
+        let mut problem = None;
+        // Only an app that runs has a revision. If it has this one already, there is nothing new for it.
+        if revisions.get(name) != Some(&policy.revision()) {
+            let version = self.apps.get(name).ok_or(NotReviewed::NoApp)?.version;
+            let started = self.start(&app, &policy).await;
+            problem = self.restarted(&mut revisions, name, version, started).await;
+        }
+        let mut review = self.review(&revisions, &app, &policy)?;
+        review.problem = problem;
+        Ok(review)
+    }
+
+    /// The live version as it was deployed, with the policy of the app.
+    async fn load_live(&self, name: &Name) -> Result<(App, Policy), NotReviewed> {
+        let version = self.apps.get(name).ok_or(NotReviewed::NoApp)?.version;
+        let app = self.store.load(name, version).await;
+        let app = app.map_err(|error| NotReviewed::NotStored(NotStored::Failed(error)))?;
+        let app = app.ok_or(NotReviewed::NoApp)?;
+        let policy = self.policy_with(&app).await;
+        Ok((app, policy.map_err(NotReviewed::NotStored)?))
+    }
+
+    fn review(
+        &self,
+        revisions: &Revisions,
+        app: &App,
+        policy: &Policy,
+    ) -> Result<Review, NotReviewed> {
+        let Live { version, state } = self.apps.get(&app.name).ok_or(NotReviewed::NoApp)?;
+        let report = policy.report(app, revisions.get(&app.name).copied());
+        Ok(Review {
+            version,
+            state,
+            report: report.map_err(NotReviewed::Refused)?,
+            problem: None,
+        })
     }
 
     /// The version that this server has as the live one, which the store need not agree with after [`NotStored::Unsure`], and those that are kept.
@@ -375,8 +619,9 @@ impl<S: Store> Deployments<S> {
 
     /// `false` if there is none.
     pub async fn remove(&self, name: &Name) -> Result<bool, NotStored> {
-        let _changing = self.changing.lock().await;
+        let mut revisions = self.changing.lock().await;
         self.store.remove(name).await?;
+        revisions.remove(name);
         let was_there = self.apps.remove(name).await;
         if was_there {
             self.apps.logs.remove(name);
@@ -388,9 +633,11 @@ impl<S: Store> Deployments<S> {
 #[cfg(test)]
 mod tests {
     use std::{
-        collections::BTreeMap,
         pin::pin,
-        sync::PoisonError,
+        sync::{
+            MutexGuard, PoisonError,
+            atomic::{AtomicI64, Ordering},
+        },
         task::{Context, Waker},
         time::Duration,
     };
@@ -410,6 +657,7 @@ mod tests {
         api,
         app::{AppFiles, MAIN},
         kv_store::KvStore,
+        manifest,
         services::Services,
         serving::Head,
     };
@@ -427,7 +675,7 @@ mod tests {
         Body::new(Arc::new(Semaphore::new(1 << 20)))
     }
 
-    /// A catalogue in memory. Its changes change nothing, so that only [`Deployments`] keeps a late load from undoing them.
+    /// A catalogue in memory. Its changes change only policies, so that only [`Deployments`] keeps a late load from undoing them.
     #[derive(Default)]
     struct Kept {
         /// `None` if they cannot be read.
@@ -443,6 +691,13 @@ mod tests {
         apps: Option<Arc<Apps>>,
         /// For each version that was kept, with the one that was live in the server then.
         keeping: std::sync::Mutex<Vec<(u32, Option<u32>)>>,
+        policies: std::sync::Mutex<BTreeMap<Name, Policy>>,
+        /// The last [`Policy::stamp`].
+        written: AtomicI64,
+        /// Takes the place of the policy that is read next, right after that.
+        late: std::sync::Mutex<Option<Policy>>,
+        /// Whether versions have a manifest. That of version 3 also requests keys and values.
+        has_manifests: bool,
     }
 
     impl Kept {
@@ -458,6 +713,24 @@ mod tests {
                 None => Ok(()),
             }
         }
+
+        fn policies(&self) -> MutexGuard<'_, BTreeMap<Name, Policy>> {
+            self.policies.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+
+        fn check_policy(&self, name: &Name, policy: &Policy) -> Result<(), NotStored> {
+            let current = self.policies().get(name).and_then(Policy::stamp);
+            if current == policy.stamp() {
+                Ok(())
+            } else {
+                Err(NotStored::Failed("the policy has changed".into()))
+            }
+        }
+
+        fn write_policy(&self, name: &Name, policy: &mut Policy) {
+            policy.set_stamp(self.written.fetch_add(1, Ordering::Relaxed) + 1);
+            self.policies().insert(name.clone(), policy.clone());
+        }
     }
 
     impl Store for Kept {
@@ -465,12 +738,19 @@ mod tests {
             Ok(())
         }
 
-        async fn save(&self, app: &App) -> Result<Version, NotStored> {
+        async fn save(&self, app: &App, policy: &Policy) -> Result<Version, NotStored> {
             self.keep(&app.name, 2)?;
+            self.put_policy(&app.name, &mut policy.clone()).await?;
             Ok(version(2))
         }
 
-        async fn make_live(&self, name: &Name, kept: Version) -> Result<(), NotStored> {
+        async fn make_live(
+            &self,
+            name: &Name,
+            kept: Version,
+            policy: &Policy,
+        ) -> Result<(), NotStored> {
+            self.check_policy(name, policy)?;
             self.keep(name, kept.number())
         }
 
@@ -495,15 +775,27 @@ mod tests {
             let script = match kept.number() {
                 MISSING => return Ok(None),
                 BROKEN => br#"error("no")"#.to_vec(),
+                _ if self.has_manifests => br#"
+                    local mode = require("@neocloud/env").get("MODE")
+                    if mode == "broken" then error(mode) end
+                    require("@neocloud/http").on_request(function() return mode or "none" end)
+                "#
+                .to_vec(),
                 number => script(&format!("kept {number}")),
             };
+            let mut files = BTreeMap::from([(MAIN.to_owned(), script)]);
+            if self.has_manifests {
+                let manifest = if kept.number() == 3 {
+                    r#"{ "apis": ["neocloud:env", "neocloud:http", "neocloud:kv"] }"#
+                } else {
+                    r#"{ "apis": ["neocloud:env", "neocloud:http"] }"#
+                };
+                files.insert(manifest::FILE.to_owned(), manifest.into());
+            }
             match name.as_str() {
                 "broken" => Err("the connection is lost".into()),
                 "gone" => Ok(None),
-                _ => Ok(Some(App::new(
-                    Name::new(&name)?,
-                    AppFiles::from(BTreeMap::from([(MAIN.to_owned(), script)])),
-                )?)),
+                _ => Ok(Some(App::new(Name::new(&name)?, AppFiles::from(files))?)),
             }
         }
 
@@ -515,7 +807,23 @@ mod tests {
             }])
         }
 
-        async fn remove(&self, _: &Name) -> Result<(), NotStored> {
+        async fn policy(&self, name: &Name) -> Result<Option<Policy>, AnyError> {
+            let policy = self.policies().get(name).cloned();
+            let late = self.late.lock().unwrap().take();
+            if let Some(mut late) = late {
+                self.write_policy(name, &mut late);
+            }
+            Ok(policy)
+        }
+
+        async fn put_policy(&self, name: &Name, policy: &mut Policy) -> Result<(), NotStored> {
+            self.check_policy(name, policy)?;
+            self.write_policy(name, policy);
+            Ok(())
+        }
+
+        async fn remove(&self, name: &Name) -> Result<(), NotStored> {
+            self.policies().remove(name);
             Ok(())
         }
     }
@@ -529,7 +837,8 @@ mod tests {
     fn with_store(mut store: Kept) -> Arc<Deployments<Kept>> {
         let apps = Arc::new(Apps::new(1, 0, None, KvStore::in_memory()));
         store.apps = Some(apps.clone());
-        Arc::new(Deployments::new(apps, store))
+        let key = SecretKey::parse(&"a".repeat(64), "token").unwrap();
+        Arc::new(Deployments::new(apps, store, Some(key)))
     }
 
     /// Returns once the load of `held` waits.
@@ -568,6 +877,15 @@ mod tests {
     }
 
     async fn deploy(deployments: &Deployments<Kept>, name: &str) {
+        let deployed = try_to_deploy(deployments, name).await;
+        assert!(deployed.is_ok_and(|deployed| deployed == version(2)));
+    }
+
+    /// An app without a manifest.
+    async fn try_to_deploy(
+        deployments: &Deployments<Kept>,
+        name: &str,
+    ) -> Result<Version, NotDeployed> {
         let mut archive = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
         let script = script("deployed");
         let mut header = tar::Header::new_gnu();
@@ -578,8 +896,7 @@ mod tests {
         let mut body = body();
         body.add(&archive.into_inner().unwrap().finish().unwrap())
             .unwrap();
-        let deployed = deployments.deploy(Name::new(name).unwrap(), body).await;
-        assert!(deployed.is_ok_and(|deployed| deployed == version(2)));
+        deployments.deploy(Name::new(name).unwrap(), body).await
     }
 
     async fn remove(deployments: &Deployments<Kept>, name: &str) {
@@ -647,7 +964,8 @@ mod tests {
         // The turn of `shop` is over then.
         state_of(&deployments, "last").await;
         assert_eq!(answer_of(&deployments, "shop").await, b"deployed");
-        assert_eq!(loaded(&deployments), ["first", "last"]);
+        // The deployment has loaded `shop` once, for what it had before there were policies.
+        assert_eq!(loaded(&deployments), ["first", "shop", "last"]);
     }
 
     #[tokio::test]
@@ -740,6 +1058,45 @@ mod tests {
             let versions = deployments.versions(&Name::new("shop").unwrap()).await;
             assert!(matches!(versions, Ok(Some((Version::FIRST, _)))));
         }
+    }
+
+    #[tokio::test]
+    async fn a_decision_with_an_outdated_policy_changes_nothing() {
+        let deployments = restoring(&["shop"], "").await;
+        answer_of(&deployments, "shop").await;
+        let shop = Name::new("shop").unwrap();
+        for attempt in ["deploy", "roll back", "change"] {
+            let mut late = deployments.store.policies()[&shop].clone();
+            late.set_plain("LATE", attempt).unwrap();
+            let record = late.to_record();
+            *deployments.store.late.lock().unwrap() = Some(late);
+            let problem = match attempt {
+                "deploy" => match try_to_deploy(&deployments, "shop").await {
+                    Err(NotDeployed::NotStored(problem)) => Some(problem),
+                    _ => None,
+                },
+                "roll back" => match roll_back(&deployments, 3).await {
+                    Err(NotRolledBack::NotDeployed(NotDeployed::NotStored(problem))) => {
+                        Some(problem)
+                    }
+                    _ => None,
+                },
+                _ => {
+                    let change = br#"{ "settings": { "MODE": "fast" } }"#;
+                    let change = AccessChange::parse(change).unwrap();
+                    match deployments.change_access(&shop, &change).await {
+                        Err(NotReviewed::NotStored(problem)) => Some(problem),
+                        _ => None,
+                    }
+                }
+            };
+            assert!(matches!(problem, Some(NotStored::Failed(_))), "{attempt}");
+            let kept = deployments.store.policies()[&shop].to_record();
+            assert_eq!(kept, record, "{attempt}");
+            assert_eq!(answer_of(&deployments, "shop").await, b"kept 1");
+        }
+        // The next one reads the current policy.
+        deploy(&deployments, "shop").await;
     }
 
     /// Of the version of `shop` that is live, once it has started.
@@ -844,7 +1201,8 @@ mod tests {
             assert!(matches!(tested, Err(NotTested::Starting)), "{wanted:?}");
         }
         drop(other);
-        assert_eq!(loaded(&deployments), ["shop"]);
+        // Only for version 3: the live one for what it had before there were policies, and then that version.
+        assert_eq!(loaded(&deployments), ["shop", "shop"]);
 
         set(State::Failed);
         for wanted in [None, Some(Version::FIRST)] {
@@ -912,6 +1270,144 @@ mod tests {
 
         remove(&deployments, "shop").await;
         assert!(deployments.apps.logs.read(&shop, 1).is_none());
+    }
+
+    /// `shop` and `notes`, with manifests, as after a start of the server with these policies.
+    async fn with_manifests(policies: BTreeMap<Name, Policy>) -> Arc<Deployments<Kept>> {
+        let deployments = with_store(Kept {
+            names: Some(&["notes", "shop"]),
+            policies: policies.into(),
+            has_manifests: true,
+            ..Kept::default()
+        });
+        assert!(deployments.restore().await.is_ok());
+        state_of(&deployments, "shop").await;
+        deployments
+    }
+
+    async fn change(deployments: &Deployments<Kept>, name: &str, change: &str) -> Review {
+        let change = AccessChange::parse(change.as_bytes()).unwrap();
+        let name = Name::new(name).unwrap();
+        let review = deployments.change_access(&name, &change).await;
+        review.ok().expect("the change is refused")
+    }
+
+    #[tokio::test]
+    async fn a_later_version_gets_no_more_until_an_operator_grants_it() {
+        let deployments = with_manifests(BTreeMap::new()).await;
+        let refused = roll_back(&deployments, 3).await;
+        assert!(matches!(
+            refused,
+            Err(NotRolledBack::NotDeployed(NotDeployed::NotAllowed(
+                PolicyError::NotGranted(_)
+            )))
+        ));
+        let problem = problem_of(&deployments).unwrap();
+        assert_eq!(problem["event"], "rollback_failed");
+        assert_eq!(problem["reason"], "not_allowed");
+        // To leave out the manifest asks for more, too.
+        let refused = try_to_deploy(&deployments, "shop").await;
+        assert!(matches!(
+            refused,
+            Err(NotDeployed::NotAllowed(PolicyError::NotGranted(_)))
+        ));
+        assert_eq!(keeping(&deployments), []);
+        assert_eq!(live_version(&deployments), Some(1));
+        assert_eq!(answer_of(&deployments, "shop").await, b"none");
+
+        // Before the version that needs it is there.
+        let review = change(&deployments, "shop", r#"{ "grant": ["@neocloud/kv"] }"#).await;
+        assert!(review.problem.is_none() && review.report.unused.len() == 1);
+        assert!(roll_back(&deployments, 3).await.is_ok());
+        assert_eq!(live_version(&deployments), Some(3));
+    }
+
+    #[tokio::test]
+    async fn apps_keep_their_own_settings_after_a_restart_and_a_rollback() {
+        let deployments = with_manifests(BTreeMap::new()).await;
+        for name in ["shop", "notes"] {
+            let secret = format!(r#"{{ "secrets": {{ "MODE": "of {name}" }} }}"#);
+            let review = change(&deployments, name, &secret).await;
+            assert!(review.problem.is_none() && !review.report.is_pending);
+        }
+        let policies = deployments.store.policies().clone();
+        let restarted = with_manifests(policies).await;
+        for deployments in [&deployments, &restarted] {
+            assert!(roll_back(deployments, 4).await.is_ok());
+            assert_eq!(answer_of(deployments, "shop").await, b"of shop");
+            assert_eq!(answer_of(deployments, "notes").await, b"of notes");
+        }
+        let removal = r#"{ "secrets": { "MODE": null } }"#;
+        change(&restarted, "shop", removal).await;
+        assert_eq!(answer_of(&restarted, "shop").await, b"none");
+        assert_eq!(answer_of(&restarted, "notes").await, b"of notes");
+    }
+
+    #[tokio::test]
+    async fn an_app_stops_if_it_cannot_run_with_a_change() {
+        let deployments = with_manifests(BTreeMap::new()).await;
+        let earlier = services(&deployments).await;
+        let review = change(&deployments, "shop", r#"{ "withdraw": ["@neocloud/env"] }"#).await;
+        assert!(matches!(
+            review.problem,
+            Some(NotDeployed::NotAllowed(PolicyError::NotGranted(_)))
+        ));
+        assert!(matches!(review.state, State::Failed) && earlier.is_replaced());
+        assert_eq!(problem_of(&deployments).unwrap()["reason"], "not_allowed");
+
+        let granted = r#"{ "grant": ["@neocloud/env"], "settings": { "MODE": "broken" } }"#;
+        let review = change(&deployments, "shop", granted).await;
+        let Some(NotDeployed::DoesNotRun(not_serving)) = review.problem else {
+            panic!("it runs");
+        };
+        assert!(!not_serving.problem.contains("broken"), "{not_serving}");
+        assert_eq!(problem_of(&deployments).unwrap()["event"], "start_failed");
+
+        change(
+            &deployments,
+            "shop",
+            r#"{ "settings": { "MODE": "fast" } }"#,
+        )
+        .await;
+        assert_eq!(answer_of(&deployments, "shop").await, b"fast");
+        assert!(problem_of(&deployments).is_none());
+        // What is there already starts nothing again.
+        let running = services(&deployments).await;
+        change(
+            &deployments,
+            "shop",
+            r#"{ "settings": { "MODE": "fast" } }"#,
+        )
+        .await;
+        assert!(!running.is_replaced());
+    }
+
+    #[tokio::test]
+    async fn a_test_needs_the_grants_and_gets_no_value_of_an_operator() {
+        let not_allowed = |tested: Result<Tested, NotTested>| {
+            matches!(
+                tested,
+                Err(NotTested::NotAllowed(PolicyError::NotGranted(_)))
+            )
+        };
+        let deployments = with_manifests(BTreeMap::new()).await;
+        assert!(not_allowed(to_test(&deployments, 3).await));
+
+        let secret = r#"{ "secrets": { "MODE": "pears" } }"#;
+        change(&deployments, "shop", secret).await;
+        let earlier = to_test(&deployments, 4).await.ok().unwrap();
+        assert!(!earlier.app.app.hides_messages());
+        assert_eq!(answer_from(&earlier.app).await, b"none");
+        // `invoke` shows nothing of what this one answers.
+        let live = to_test(&deployments, 1).await.ok().unwrap();
+        assert!(live.is_live && live.app.app.hides_messages());
+        drop((earlier, live));
+
+        // Neither the live version nor another one runs in a test once it may not.
+        change(&deployments, "shop", r#"{ "withdraw": ["@neocloud/env"] }"#).await;
+        for number in [1, 4] {
+            assert!(not_allowed(to_test(&deployments, number).await));
+        }
     }
 
     #[tokio::test]

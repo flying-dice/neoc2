@@ -1,12 +1,14 @@
 //! Runs an app: one VM for each core, each on a thread of its own, as OpenResty has one for each worker.
 
 use std::{
+    cell::Cell,
     collections::HashMap,
     ffi::CString,
     fmt::{self, Display},
     io::{self, Write},
+    panic::{set_hook, take_hook},
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, Once, PoisonError,
         atomic::{AtomicBool, Ordering::Relaxed},
     },
     thread::{self, ThreadId},
@@ -64,7 +66,7 @@ impl Drop for RunningApp {
 /// Why an app does not get requests.
 #[derive(Debug)]
 pub struct NotServing {
-    /// As it was said, which can have anything in it that the app knows.
+    /// As it was said, which can have anything in it that the app knows, unless [`App::hides_messages`].
     pub problem: String,
     /// The same without that.
     pub failure: Failure,
@@ -95,6 +97,9 @@ impl RunningApp {
         database: Option<Database>,
         services: Arc<Services>,
     ) -> Result<Self, NotServing> {
+        if app.hides_messages() {
+            hide_panics();
+        }
         // If the start fails, dropping this stops the VMs.
         let running = Self {
             app: app.clone(),
@@ -239,6 +244,7 @@ struct AppVm {
 impl AppVm {
     /// Until the server does not want it any more, or the app has not come to `serve` in its first run.
     fn keep_running(self) {
+        SHOWS_PANICS.set(!self.app.hides_messages());
         let was_started = Arc::new(AtomicBool::new(false));
         loop {
             let start = Instant::now();
@@ -248,8 +254,8 @@ impl AppVm {
                 let no_start = format!("it ended without {}", start_of(&self.app));
                 let not_serving = match result {
                     Err(problem) if problem != no_start => NotServing {
-                        failure: Failure::of_script(&self.app, &problem),
-                        problem,
+                        failure: failure_of(&self.app, &problem),
+                        problem: to_show(&self.app, &problem).to_owned(),
                     },
                     _ => NotServing::new(no_start, Reason::NoHandler),
                 };
@@ -324,10 +330,54 @@ fn start_of(app: &App) -> &'static str {
     }
 }
 
-/// The whole error is for whoever has the server. Operators read only where it was.
+/// The whole error is for whoever has the server, unless the app hides it. Operators read only where it was.
 fn tell_error(app: &App, services: &Services, problem: &str) {
-    tell(app, problem);
-    services.report_failure(Failure::of_script(app, problem));
+    tell(app, to_show(app, problem));
+    services.report_failure(failure_of(app, problem));
+}
+
+/// An error from a VM, which can have any text of the app in it, as the operator or a developer may see it.
+fn to_show<'a>(app: &App, problem: &'a str) -> &'a str {
+    if app.hides_messages() {
+        HIDDEN
+    } else {
+        problem
+    }
+}
+
+/// Without the place if the app hides its messages: a script can raise one that it has made up, with a value as the line.
+fn failure_of(app: &App, problem: &str) -> Failure {
+    if app.hides_messages() {
+        Reason::Script.into()
+    } else {
+        Failure::of_script(app, problem)
+    }
+}
+
+const HIDDEN: &str =
+    "an error, whose text is hidden because an operator has given the app settings";
+
+thread_local! {
+    /// Each thread of a VM sets this. Any other can work for an app that hides its messages, such as with a query, so it shows nothing. Tests are on such
+    /// threads too.
+    static SHOWS_PANICS: Cell<bool> = const { Cell::new(cfg!(test)) };
+}
+
+/// From now on, a panic shows only its place, unless the thread is of an app that hides nothing. The text of a panic can quote a value.
+fn hide_panics() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let earlier = take_hook();
+        set_hook(Box::new(move |info| {
+            if SHOWS_PANICS.try_with(Cell::get).unwrap_or(false) {
+                return earlier(info);
+            }
+            let place = info.location().map(ToString::to_string);
+            let place = place.unwrap_or_default();
+            // Goes on if nobody can read it.
+            let _ = writeln!(io::stderr(), "a panic, whose text is hidden: {place}");
+        }));
+    });
 }
 
 /// Goes on if nobody can read it.
@@ -343,10 +393,66 @@ mod tests {
         app::{AppFiles, MAIN, Name},
         kv_store::KvStore,
         manifest,
+        policy::{Change, Policy},
         services::MOST_OPERATIONS,
     };
 
     use super::*;
+
+    /// Starts an app that can read `TOKEN`, which is `apples` unless an operator sets it.
+    async fn start_with(token: Option<&str>, script: &str) -> Result<RunningApp, NotServing> {
+        let manifest =
+            r#"{ "apis": ["neocloud:env", "neocloud:http"], "vars": { "TOKEN": "apples" } }"#;
+        let files = BTreeMap::from([
+            (MAIN.to_owned(), script.as_bytes().to_vec()),
+            (manifest::FILE.to_owned(), manifest.into()),
+        ]);
+        let mut app = App::new(Name::new("shop").unwrap(), AppFiles::from(files)).unwrap();
+        let mut policy = Policy::new(app.name.clone());
+        policy.admit(&app, Change::FirstManual).unwrap();
+        if let Some(token) = token {
+            policy.set_plain("TOKEN", token).unwrap();
+        }
+        policy.prepare(&mut app, None).unwrap();
+        let services = Arc::new(Services::new(&app, Arc::new(KvStore::in_memory())));
+        RunningApp::start(Arc::new(app), Rooms::default(), 1, 0, None, services).await
+    }
+
+    #[tokio::test]
+    async fn an_error_is_hidden_only_if_an_operator_has_set_something() {
+        let script = "error(require('@neocloud/env').get('TOKEN'))";
+        let shown = start_with(None, script).await.err().unwrap();
+        assert!(shown.problem.contains("apples"), "{shown}");
+        assert!(shown.failure.view().get("location").is_some());
+        // The second one makes up a place from the value.
+        let made_up = "error('./main.luau:' .. require('@neocloud/env').get('TOKEN') .. ': no', 0)";
+        for (token, script) in [("pears", script), ("1", made_up)] {
+            let hidden = start_with(Some(token), script).await.err().unwrap();
+            assert_eq!(hidden.problem, format!("shop: {HIDDEN}"));
+            assert_eq!(hidden.failure, Reason::Script.into());
+        }
+    }
+
+    #[tokio::test]
+    async fn an_app_without_a_handler_is_named_as_such_also_if_it_hides_its_messages() {
+        for token in [None, Some("pears")] {
+            let problem = start_with(token, "").await.err().unwrap();
+            assert_eq!(problem.failure, Reason::NoHandler.into(), "{token:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_app_with_values_of_an_operator_prints_nothing() {
+        // Luau's own `print` would call this.
+        let script =
+            "local value = setmetatable({}, { __tostring = function() error('printed') end })
+            local kept = print
+            kept(value)
+            print(value)
+            require('@neocloud/http').on_request(function() end)";
+        assert!(start_with(None, script).await.is_err());
+        start_with(Some("pears"), script).await.unwrap();
+    }
 
     #[tokio::test]
     async fn each_of_many_vms_can_use_the_store_while_it_starts() {

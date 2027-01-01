@@ -17,7 +17,7 @@ use crate::{
     body::Rooms,
     database::Database,
     kv_store::KvStore,
-    logs::{Failure, Logs, Reason},
+    logs::Logs,
     running::{NotServing, RunningApp},
     services::Services,
 };
@@ -80,16 +80,6 @@ pub enum NotStarted {
     App(NotServing),
     /// There is no database for this app now.
     Database(Name, AnyError),
-}
-
-impl NotStarted {
-    /// What operators may read of it.
-    pub fn failure(&self) -> Failure {
-        match self {
-            Self::App(not_serving) => not_serving.failure.clone(),
-            Self::Database(..) => Reason::Database.into(),
-        }
-    }
 }
 
 impl Display for NotStarted {
@@ -268,6 +258,7 @@ mod tests {
     use crate::{
         app::{AppFiles, MAIN},
         body::{Body, ROOM_FOR_ANSWERS},
+        logs::Reason,
         manifest,
     };
 

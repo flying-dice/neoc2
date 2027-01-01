@@ -17,15 +17,15 @@ Scripts for the original API need these changes:
 | All | Apps could be in a namespace, as `NAMESPACE~APP` | No namespaces: such a name answers 400 |
 | `GET /api/apps` | `{"apps":{"shop":"REVISION"}}` | `{"apps":[{"name":"shop","path":"/apps/shop/","state":"running","version":3}]}` |
 | `POST .../deployments`, body | JSON with the files, `.zip`, `.tar.gz`, a bundle or `.app.ntar` | Only `.tar.gz`, whatever `Content-Type` says |
-| `POST .../deployments`, query | `label`, `grant`, `grant_declared`, `granted_by`, `format` | Ignored |
+| `POST .../deployments`, query | `label`, `grant`, `grant_declared`, `granted_by`, `format` | Ignored. [`POST .../access`](neocloud-api.md#decide-what-an-app-may-use) changes grants |
 | `POST .../deployments`, answer | `app`, `revision`, `label`, `preview`, `granted`, `pending`, `artifact_digest`, `skipped` | `name`, `path`, `state`, `version` |
-| `POST .../deployments`, an app that is refused | 400, or 422 for JSON that cannot be read | 422 |
+| `POST .../deployments`, an app that is refused | 400, or 422 for JSON that cannot be read | 422, or 409 if an update needs a grant |
 | `GET .../deployments` | `{"revisions":[...]}` with `id`, `label`, `created_at` in seconds, `active`, `release`, `held`, `artifact` | `{"deployments":[...]}` with `version`, `live`, `deployed_at` and `live_at` as text |
 | `GET .../deployments`, unknown app | 200 with an empty list | 404 |
 | `POST .../rollback`, body | `{"revision":"ID","accept":true,"by":"cli"}` | `{"version":3}`. A body with `revision` answers 400 |
-| `POST .../rollback`, answer | `app`, `revision`, `held`, `extra`. It could be 200 without a rollback, if `held` | `name`, `path`, `state`, `version`. 200 always means that the version is live |
+| `POST .../rollback`, answer | `app`, `revision`, `held`, `extra`. It could be 200 without a rollback, if `held` | `name`, `path`, `state`, `version`. 200 always means that the version is live, and 409 that it needs a grant |
 | `DELETE /api/apps/NAME` | 200 with `app`, `deleted`, `unbound`. 409 if other apps used it, unless `force=true` | 204 without a body. `force` is ignored |
-| `DELETE /api/apps/NAME`, data | Deleted with the app | The database and the KV values of the app stay. The desktop no longer lists it |
+| `DELETE /api/apps/NAME`, data | Deleted with the app | The database and the KV values of the app stay. Its grants, settings and secrets are deleted. The desktop no longer lists it |
 
 A **revision** was named by a digest of its content, and all were kept. A **version** is a number for each app, and [the last 20 that were live](../requirements/features/029-release-and-roll-back-an-app.feature)
 are kept. Nothing turns one into the other, and this server does not read the database of the original one. Deploy the apps again.
@@ -42,7 +42,7 @@ An app keeps its `neocloud.json`, its `public/` and its handler for `neocloud:ht
 | `warn` of `@neoc/tracing` | `warn` of `@neocloud/log` |
 | `neocloud:sql` | [The same calls](../requirements/features/035-use-neocloud-resources.feature), without `bind` |
 | `neocloud:kv` | `get`, `put` and `delete`. No `list`, `ttl` or `bind` |
-| `neocloud:env`, for variables and secrets | Only the `vars` of the manifest. Do not put secrets there |
+| `neocloud:env`, for variables and secrets | Both work. [Settings and secrets of the operator](neocloud-api.md#settings-and-secrets) come before the `vars` of the manifest. Keep secrets out of `vars` |
 | `resource_allowlist` and `share`, for KV, SQL, queues and IPC | Only `kv://apps/registry`, written exactly so. It has `put`, for the app's own name, and `list` with `limit` |
 | `neocloud:queue`, `neocloud:cron`, `neocloud:cache`, `neocloud:node` | Refused |
 | `exports`, and other fields that ask for something | Refused, unless they are empty |
@@ -78,10 +78,10 @@ An app without a `neocloud.json` is a program that calls `serve` of `@lute/net/s
 | Details of an app | Projects, Overview | `apps` | `list_projects` | **Here:** `GET /api/apps/NAME`, one app for each request. `GET /api/apps` lists them |
 | Health, limits and what the server offers | Shell | | `platform_info` | **Here:** `GET /api/health` and `GET /api/capabilities` |
 | See the files of a version | Code | | `get_revision` | **Here:** `GET /api/apps/NAME/deployments/VERSION` lists their paths and sizes. Their contents stay on the server |
-| Send a test request, also to a version that is not live | Overview | | `invoke_app` | **Here:** `POST /api/apps/NAME/invoke`. A version that is not live [runs in isolation](neocloud-api.md#send-a-test-request), with empty keys and values and without a database |
+| Send a test request, also to a version that is not live | Overview | | `invoke_app` | **Here:** `POST /api/apps/NAME/invoke`. A version that is not live [runs in isolation](neocloud-api.md#send-a-test-request), with empty keys and values and without a database. For a live version with settings or secrets from the operator, the answer has [the outcome and the status](neocloud-api.md#where-values-are-hidden) |
 | Read logs | Logs | `logs` | `read_logs` | **Here:** `GET /api/apps/NAME/logs` explains [what happened, when and why](neocloud-api.md#logs), with the source line when available. It keeps the latest entries until the server restarts. The app's own texts are on the output of the server, where warnings of `@neocloud/log` name their app and version |
-| Review, grant and withdraw what an app may use | Environment | `deploy --grant`, `rollback --accept` | `list_grants`, `set_grants`, `grant_module`, `revoke_module`, `grant_history` | Planned: [#36]. Until then, an app gets what its manifest names, without a review |
-| Settings and secrets | Environment | `secret set`, `list`, `delete` | `list_secrets`, `set_secret`, `delete_secret` | Planned: [#36]. Until then, only `vars` in the manifest, which are no secrets |
+| Review, grant and withdraw what an app may use | Environment | `deploy --grant`, `rollback --accept` | `list_grants`, `set_grants`, `grant_module`, `revoke_module`, `grant_history` | **Here:** `GET` and `POST /api/apps/NAME/access` [review and change the current grants](neocloud-api.md#review-and-change-grants) of one app. The first deployment grants what it requests, and an update that requests more waits for a grant |
+| Settings and secrets | Environment | `secret set`, `list`, `delete` | `list_secrets`, `set_secret`, `delete_secret` | **Here:** `POST /api/apps/NAME/access` [sets, rotates and removes them](neocloud-api.md#settings-and-secrets), and `GET` lists their names. Secrets are encrypted with [`NEOCLOUD_SECRET_KEY`](../requirements/NEOCLOUD.md#keep-secrets) |
 | Start an app from a template | Projects | `init` | `init_app` | **Here** on a computer: [`neocloud init`](command-line.md#start-a-project), with one template. Planned: [#37] on the server |
 | Install from releases, preview, hold and accept updates, webhooks | Releases | `install` | `add_source`, `remove_source`, `catalog_app`, `sync_releases`, `deploy_release`, `accept_release` | Planned: [#37] |
 | Deploy a sealed `.app.ntar` | | `deploy` | | Planned: [#17] for the packages, [#37] for installing them |
@@ -94,7 +94,6 @@ The clients themselves are planned too: the CLI in [#20], the console in [#38] a
 
 [#17]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/17
 [#20]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/20
-[#36]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/36
 [#37]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/37
 [#38]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/38
 [#39]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/39

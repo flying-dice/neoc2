@@ -35,6 +35,8 @@ Feature: Find out why a release fails
   - A version that is not live starts for the test in one VM, and ends with it. It has no database, its keys and values and its registry are empty and its own, and it publishes nothing outside of them. So one that needs SQL
     to start does not start in a test, although it can go live. One is tested at a time, and its errors are only on the output of the server.
   - A test request has up to 1 MiB, and 256 KiB of the answer are shown. The body of an answer is shown as the app gives it. The values of `set-cookie` are left out.
+    If the live version gets [settings or secrets of an operator](042-decide-what-an-app-may-use.feature), only the status of its answer is shown. A version that is not live gets
+    none of them in a test, so one that needs them may not start or may answer differently. A version that requests what is not granted is refused with 409.
 
   Background:
     Given a file `good/main.luau` containing:
@@ -144,6 +146,7 @@ Feature: Find out why a release fails
       require("neocloud:http").on_request(function() return "secret recipe" end)
       """
     And I deploy the folder `shop` as `shop`
+    And I change the access of `shop` with `{"grant":["legacy"]}`
     And I deploy the folder `good` as `shop`
     When I send `GET /api/apps/shop/deployments/1`
     Then the API answers 200, apart from the times, with `{"apis":["@neocloud/http"],"deployed_at":"0000-00-00T00:00:00Z","entry":"main.luau","files":[{"bytes":75,"path":"main.luau"},{"bytes":30,"path":"neocloud.json"}],"live":false,"live_at":"0000-00-00T00:00:00Z","version":1}`
@@ -200,6 +203,7 @@ Feature: Find out why a release fails
       http.on_request(function() return "notes" end)
       """
     And I deploy the folder `notes` as `shop`
+    And I change the access of `shop` with `{"grant":["legacy"]}`
     And I deploy the folder `good` as `shop`
     When I send `POST /api/apps/shop/invoke` with the token and the body `{"version":1}`
     Then the test reports a script error before version 1 starts

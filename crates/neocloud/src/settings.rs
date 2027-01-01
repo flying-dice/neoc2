@@ -45,6 +45,7 @@ pub struct Settings {
     version: Option<String>,
     deployment: OnceLock<Version>,
     vars: BTreeMap<String, String>,
+    hides_messages: bool,
     volume: Mutex<Volume>,
     /// Of the server, for operators.
     logs: Arc<Logs>,
@@ -53,7 +54,7 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// `version` is the one that the app declares. Scripts can read all of `vars`, so no secret may be in there.
+    /// `version` is the one that the app declares. Scripts can read all of `vars`, so a secret of the operator needs [`Self::hide_messages`].
     pub fn new(
         app: Name,
         version: Option<String>,
@@ -66,8 +67,17 @@ impl Settings {
             version,
             deployment: OnceLock::new(),
             vars,
+            hides_messages: false,
             volume: Mutex::default(),
             logs,
+        }
+    }
+
+    /// If `hides`, lines have only what the host says.
+    pub fn hide_messages(self, hides: bool) -> Self {
+        Self {
+            hides_messages: hides,
+            ..self
         }
     }
 
@@ -90,18 +100,31 @@ impl Settings {
             let mut volume = self.volume.lock().unwrap_or_else(PoisonError::into_inner);
             volume.admit(now)?
         };
+        let deployment = self.deployment.get();
+        let deployment = deployment.map_or(json!("pending"), |version| json!(version.number()));
+        if self.hides_messages {
+            let mut line = json!({
+                "level": "warn",
+                "app": self.app.to_string(),
+                "deployment": deployment,
+                "hidden": true,
+            });
+            if suppressed > 0 {
+                line["suppressed"] = json!(suppressed);
+            }
+            return Some(line.to_string());
+        }
         let mut is_cut = false;
         let mut shorten = |text: &[u8], longest| {
             let (text, was_cut) = shorten(text, longest);
             is_cut |= was_cut;
             text
         };
-        let deployment = self.deployment.get();
         let mut line = json!({
             "level": "warn",
             "app": self.app.to_string(),
             "version": self.version.as_ref().map(|version| shorten(version.as_bytes(), LONGEST_NAME)),
-            "deployment": deployment.map_or(json!("pending"), |version| json!(version.number())),
+            "deployment": deployment,
             "message": shorten(message, LONGEST_MESSAGE),
         });
         if let Some(fields) = fields {
@@ -375,6 +398,33 @@ mod tests {
         settings.set_deployment(Version::new(7).unwrap());
         settings.set_deployment(Version::new(8).unwrap());
         assert_eq!(read(&settings, b"pears", None)["deployment"], json!(7));
+    }
+
+    #[test]
+    fn a_line_of_an_app_that_hides_its_messages_has_nothing_from_it() {
+        let name = Name::new("pages").unwrap();
+        let logs = Arc::new(Logs::default());
+        logs.open(&name);
+        let version = Some("pears".to_owned());
+        let settings = Settings::new(name.clone(), version, BTreeMap::new(), logs.clone());
+        let settings = Arc::new(settings.hide_messages(true));
+        let fields: &[&[u8]] = &[b"pears", b"pears"];
+        let line = read(&settings, b"pears", Some(fields));
+        let expected = json!({
+            "level": "warn",
+            "app": "pages",
+            "deployment": "pending",
+            "hidden": true,
+        });
+        assert_eq!(line, expected);
+
+        // Operators still hear that there was a warning.
+        connect(settings, || run("log.warn('pears')")).unwrap();
+        let entries = logs.read(&name, 10).unwrap();
+        assert_eq!(entries.len(), 1);
+        let entry = entries[0].view();
+        assert_eq!(entry["event"], "app_warning");
+        assert!(!entry.to_string().contains("pears"), "{entry}");
     }
 
     #[test]

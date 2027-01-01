@@ -1,5 +1,6 @@
 //! NeoCloud's server, which runs apps and gives them the requests for their URLs.
 
+mod access;
 mod api;
 mod app;
 mod apps;
@@ -18,6 +19,7 @@ mod library;
 mod logs;
 mod manifest;
 mod platform;
+mod policy;
 mod postgres;
 mod query;
 mod queue;
@@ -53,6 +55,7 @@ use crate::{
     apps::Apps,
     deployments::Deployments,
     kv_store::KvStore,
+    policy::{SECRET_KEY_VARIABLE, SecretKey},
     postgres::Postgres,
     reload::Reload,
 };
@@ -98,7 +101,8 @@ flags:
 environment:
   {LISTEN_VARIABLE}        the same as --listen, which wins
   {DATABASE_VARIABLE}  the address of a PostgreSQL. `serve` needs it, and with it apps have databases.
-  {TOKEN_VARIABLE}     what every request to the API has to bring. `serve` needs it."
+  {TOKEN_VARIABLE}     what every request to the API has to bring. `serve` needs it.
+  {SECRET_KEY_VARIABLE}    64 hexadecimal digits that encrypt the secrets of apps. `serve` needs it only for secrets."
     )
 }
 
@@ -348,13 +352,15 @@ async fn serve(address: &str) -> Outcome<Infallible> {
     let not_set = |name| format!("{name} is not set");
     let database = database()?.ok_or_else(|| not_set(DATABASE_VARIABLE))?;
     let token = variable(TOKEN_VARIABLE).ok_or_else(|| not_set(TOKEN_VARIABLE))?;
+    let key = variable(SECRET_KEY_VARIABLE).map(|key| SecretKey::parse(&key, &token));
+    let key = key.transpose()?;
     let failed = |error| format!("cannot use the database: {error}");
     let store = Postgres::new(database.clone()).await.map_err(failed)?;
     // After the store, which makes the schema for both.
     let kv = KvStore::postgres(database.clone()).await;
     let kv = kv.map_err(|error| failed(error.into()))?;
     let (listener, apps) = listen(address, Some(database), kv).await?;
-    let deployments = Arc::new(Deployments::new(apps.clone(), store));
+    let deployments = Arc::new(Deployments::new(apps.clone(), store, key));
     deployments.restore().await.map_err(failed)?;
     say_where("NeoCloud", &listener, "/")?;
     let router = api::router(deployments, token).fallback_service(http::router(apps));

@@ -12,6 +12,8 @@ use crate::{
 };
 
 pub const TOKEN: &str = "secret";
+/// The same after a restart, or the server could not read what it has kept.
+const SECRET_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
 impl World {
     fn serve(&mut self) {
@@ -26,7 +28,8 @@ impl World {
         command
             .arg("serve")
             .env("NEOCLOUD_DATABASE_URL", &self.database_url)
-            .env("NEOCLOUD_API_TOKEN", TOKEN);
+            .env("NEOCLOUD_API_TOKEN", TOKEN)
+            .env("NEOCLOUD_SECRET_KEY", SECRET_KEY);
         command
     }
 

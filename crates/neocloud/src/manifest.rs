@@ -33,11 +33,12 @@ const ABOUT: [&str; 3] = ["$schema", "description", "name"];
 
 /// In bytes, as the log has it.
 const LONGEST_VERSION: usize = 64;
-const MOST_VARS: usize = 64;
+pub const MOST_VARS: usize = 64;
 /// In bytes.
 const LONGEST_VAR_NAME: usize = 64;
-const LONGEST_VAR: usize = 4 << 10;
+pub const LONGEST_VAR: usize = 4 << 10;
 
+#[derive(Clone)]
 pub struct Manifest {
     /// The app that this is for, if it says so.
     pub app: Option<Name>,
@@ -45,6 +46,8 @@ pub struct Manifest {
     pub version: Option<String>,
     /// What scripts read with `@neocloud/env`. An app can have some that it does not read, because tools add them.
     pub vars: BTreeMap<String, String>,
+    /// Whether `vars` has values of an operator, which can be in any message of the app. No file says this, only [`crate::policy::Policy::prepare`].
+    pub hides_messages: bool,
     /// Whether scripts may ask for [`REGISTRY`]. It takes its owner to share it, too.
     pub uses_registry: bool,
     /// Whether the app has declared [`REGISTRY`] as its own, which only one can.
@@ -73,6 +76,7 @@ impl Manifest {
             app: None,
             version: None,
             vars: BTreeMap::new(),
+            hides_messages: false,
             uses_registry: false,
             owns_registry: false,
             entry: MAIN.to_owned(),
@@ -123,6 +127,11 @@ impl Manifest {
         self.apis.contains(&module)
     }
 
+    /// All that [`Self::grants`] is true for. One can come twice.
+    pub fn modules(&self) -> impl Iterator<Item = &'static str> {
+        self.apis.iter().copied()
+    }
+
     /// Whether scripts of the app with this name get [`REGISTRY`]. No entry of `apis` gives them that. The owner also has to declare it, and a manifest
     /// without `app` cannot.
     pub fn grants_registry(&self, app: &Name) -> bool {
@@ -132,7 +141,19 @@ impl Manifest {
 
 /// Whether an app could get this module by naming it.
 pub fn is_offered(module: &str) -> bool {
-    OFFERED.contains(&module)
+    offered(module).is_some()
+}
+
+/// This module as [`OFFERED`] has it. Only the spelling with `@neocloud/` is there.
+pub fn offered(module: &str) -> Option<&'static str> {
+    OFFERED.into_iter().find(|offered| *offered == module)
+}
+
+pub fn is_var_name(name: &str) -> bool {
+    let is_allowed = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+    (1..=LONGEST_VAR_NAME).contains(&name.len())
+        && name.bytes().all(is_allowed)
+        && !name.starts_with(|first: char| first.is_ascii_digit())
 }
 
 fn text<'a>(name: &str, value: &'a Value) -> Result<&'a str, String> {
@@ -161,11 +182,7 @@ fn vars(value: &Value) -> Result<BTreeMap<String, String>, String> {
         return Err(format!("`vars` may have {MOST_VARS} variables"));
     }
     let vars = vars.iter().map(|(name, value)| {
-        let is_allowed = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
-        let is_name = (1..=LONGEST_VAR_NAME).contains(&name.len())
-            && name.bytes().all(is_allowed)
-            && !name.starts_with(|first: char| first.is_ascii_digit());
-        if !is_name {
+        if !is_var_name(name) {
             return Err(format!(
                 "`{}` is no name for a variable: it takes up to {LONGEST_VAR_NAME} English letters, digits and `_`, and no digit first",
                 name.escape_debug()

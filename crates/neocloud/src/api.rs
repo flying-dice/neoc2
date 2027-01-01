@@ -23,9 +23,13 @@ use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 
 use crate::{
+    access::{self, AccessChange},
     app::{Name, Version},
     apps::{self, AnyError},
-    deployments::{Deployments, NotDeployed, NotRolledBack, NotStored, NotTested, NotThere, Store},
+    deployments::{
+        Deployments, NotDeployed, NotReviewed, NotRolledBack, NotStored, NotTested, NotThere,
+        Review, Store,
+    },
     http::{LARGEST_BODY, path_of, read_body},
     invoke::{LARGEST_ANSWER, LARGEST_REQUEST, TestRequest, version_of},
     logs,
@@ -33,9 +37,24 @@ use crate::{
 
 /// More than a request to an app has, because only operators send these.
 const LONGEST_UPLOAD: Duration = Duration::from_secs(300);
+const LONGEST_ACCESS_CHANGE: Duration = Duration::from_secs(30);
+/// In bytes. All settings and secrets that an app may have fit, also if JSON escapes each character.
+const LARGEST_ACCESS_CHANGE: usize = 2 << 20;
 /// In bytes, of all uploads that are not deployed yet. No app takes of it, so none holds up a deployment.
 const ROOM_FOR_UPLOADS: usize = 64 << 20;
 const NO_ROOM: &str = "the server has no room for the upload now";
+/// So many wait or are made at the same time. Together they take no more than half of [`ROOM_FOR_UPLOADS`].
+const MOST_ACCESS_CHANGES: usize = 16;
+
+/// With one permit for each of [`MOST_ACCESS_CHANGES`].
+#[derive(Clone)]
+struct AccessChanges(Arc<Semaphore>);
+
+impl Default for AccessChanges {
+    fn default() -> Self {
+        Self(Arc::new(Semaphore::new(MOST_ACCESS_CHANGES)))
+    }
+}
 
 /// A method and a path, with what answers them.
 type Operation<S> = (Method, &'static str, MethodRouter<Arc<Deployments<S>>>);
@@ -50,8 +69,9 @@ where
 }
 
 /// All that this server can do. Both its routes and what it says about itself come from here, so that they are the same.
-fn operations<S: Store>() -> [Operation<S>; 11] {
+fn operations<S: Store>() -> [Operation<S>; 13] {
     const APP: &str = "/api/apps/{app}";
+    const ACCESS: &str = "/api/apps/{app}/access";
     const DEPLOYMENTS: &str = "/api/apps/{app}/deployments";
     [
         operation(Method::GET, "/api/health", health::<S>),
@@ -69,6 +89,8 @@ fn operations<S: Store>() -> [Operation<S>; 11] {
         operation(Method::POST, "/api/apps/{app}/rollback", roll_back::<S>),
         operation(Method::GET, "/api/apps/{app}/logs", read_logs::<S>),
         operation(Method::POST, "/api/apps/{app}/invoke", invoke::<S>),
+        operation(Method::GET, ACCESS, review_access::<S>),
+        operation(Method::POST, ACCESS, change_access::<S>),
     ]
 }
 
@@ -91,6 +113,7 @@ pub fn router<S: Store>(deployments: Arc<Deployments<S>>, token: String) -> Rout
         // Before the layers, so that they are around it too.
         .method_not_allowed_fallback(no_such_method)
         .layer(Extension(room_for_uploads))
+        .layer(Extension(AccessChanges::default()))
         .layer(Extension(Names(names.into())))
         .route_layer(middleware::from_fn_with_state(token.into(), check_token))
         .with_state(deployments)
@@ -130,7 +153,15 @@ impl From<NotStored> for Refusal {
 impl From<NotDeployed> for Refusal {
     fn from(problem: NotDeployed) -> Self {
         match problem {
-            NotDeployed::DoesNotRun(problem) => Self(StatusCode::UNPROCESSABLE_ENTITY, problem),
+            NotDeployed::DoesNotRun(not_serving) => {
+                Self(StatusCode::UNPROCESSABLE_ENTITY, not_serving.problem)
+            }
+            NotDeployed::NotAllowed(problem) => {
+                let problem = format!(
+                    "{problem}. Nothing has changed. Operators change what an app gets with `POST /api/apps/NAME/access`"
+                );
+                Self(StatusCode::CONFLICT, problem)
+            }
             NotDeployed::NotStored(problem) => problem.into(),
         }
     }
@@ -375,6 +406,7 @@ async fn invoke<S: Store>(
             let problem = "the app has not started yet: send it again later".to_owned();
             return Err(Refusal(StatusCode::SERVICE_UNAVAILABLE, problem));
         }
+        Err(NotTested::NotAllowed(problem)) => return Err(NotDeployed::NotAllowed(problem).into()),
         Err(NotTested::NotThere(problem)) => {
             let problem_of_store =
                 "the database of the server fails: it cannot start the version now";
@@ -452,6 +484,84 @@ async fn roll_back<S: Store>(
     Ok(Json(answer))
 }
 
+fn view_of_access(name: &Name, review: &Review) -> Value {
+    let mut view = access::view(&review.report);
+    view["name"] = name.to_string().into();
+    view["version"] = review.version.number().into();
+    view["state"] = name_of_state(&review.state).into();
+    view["problem"] = match &review.problem {
+        None => Value::Null,
+        Some(NotDeployed::DoesNotRun(not_serving)) => not_serving.problem.as_str().into(),
+        Some(NotDeployed::NotAllowed(problem)) => problem.to_string().into(),
+        // The details are in the log of the server.
+        Some(NotDeployed::NotStored(_)) => "the database of the server fails".into(),
+    };
+    view
+}
+
+fn not_reviewed(name: &Name, problem: NotReviewed) -> Refusal {
+    match problem {
+        NotReviewed::NoApp => no_app(name),
+        NotReviewed::Refused(problem) => {
+            Refusal(StatusCode::UNPROCESSABLE_ENTITY, problem.to_string())
+        }
+        NotReviewed::NotStored(problem) => problem.into(),
+    }
+}
+
+async fn review_access<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+) -> Result<Json<Value>, Refusal> {
+    let name = name_of(&app)?;
+    // It can keep the first policy of an app from before there were any.
+    to_its_end(async move {
+        let review = deployments.review_access(&name).await;
+        let review = review.map_err(|problem| not_reviewed(&name, problem))?;
+        Ok(Json(view_of_access(&name, &review)))
+    })
+    .await
+}
+
+/// Also succeeds if the app does not run with the change, which is kept. The `state` and the `problem` of the answer say so.
+async fn change_access<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+    Extension(room): Extension<Arc<Semaphore>>,
+    Extension(AccessChanges(places)): Extension<AccessChanges>,
+    request: Request,
+) -> Result<Json<Value>, Refusal> {
+    let name = name_of(&app)?;
+    let mut body = read_body(request.into_body(), LONGEST_ACCESS_CHANGE, room, NO_ROOM).await?;
+    if body.content.len() > LARGEST_ACCESS_CHANGE {
+        let problem = format!("the body has more than {} MiB", LARGEST_ACCESS_CHANGE >> 20);
+        return Err(Refusal(StatusCode::PAYLOAD_TOO_LARGE, problem));
+    }
+    let change = AccessChange::parse(body.as_ref());
+    let change = change.map_err(|problem| Refusal(StatusCode::BAD_REQUEST, problem))?;
+    if let Err(problem) = change.check() {
+        let problem = match deployments.apps.get(&name) {
+            Some(_) => NotReviewed::Refused(problem),
+            None => NotReviewed::NoApp,
+        };
+        return Err(not_reviewed(&name, problem));
+    }
+    let place = places.try_acquire_owned().map_err(|_| {
+        let problem = "too many access changes wait: send it again later".to_owned();
+        Refusal(StatusCode::SERVICE_UNAVAILABLE, problem)
+    })?;
+    // `change` has copies of its texts, which take up the room of the body from here on.
+    body.content = Vec::new();
+    to_its_end(async move {
+        let review = deployments.change_access(&name, &change).await;
+        // In this order, so that the room is free only once the texts are gone. They wait here also without their client.
+        drop((change, body, place));
+        let review = review.map_err(|problem| not_reviewed(&name, problem))?;
+        Ok(Json(view_of_access(&name, &review)))
+    })
+    .await
+}
+
 async fn remove<S: Store>(
     State(deployments): State<Arc<Deployments<S>>>,
     Path(app): Path<String>,
@@ -476,4 +586,126 @@ async fn to_its_end<T: Send + 'static>(
             error.to_string(),
         ))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::{task::yield_now, time::timeout};
+
+    use super::*;
+    use crate::{
+        app::App, apps::Apps, deployments::KeptVersion, kv_store::KvStore, manifest::LONGEST_VAR,
+        policy::Policy,
+    };
+
+    /// Each load waits for a permit, and then finds nothing. Access changes ask for no more than that.
+    struct Held(Arc<Semaphore>);
+
+    impl Store for Held {
+        async fn check(&self) -> Result<(), AnyError> {
+            unreachable!()
+        }
+
+        async fn save(&self, _: &App, _: &Policy) -> Result<Version, NotStored> {
+            unreachable!()
+        }
+
+        async fn make_live(&self, _: &Name, _: Version, _: &Policy) -> Result<(), NotStored> {
+            unreachable!()
+        }
+
+        async fn live(&self) -> Result<Vec<(Name, Version)>, AnyError> {
+            unreachable!()
+        }
+
+        async fn load(&self, _: &Name, _: Version) -> Result<Option<App>, AnyError> {
+            let _permit = self.0.acquire().await?;
+            Ok(None)
+        }
+
+        async fn versions(&self, _: &Name) -> Result<Vec<KeptVersion>, AnyError> {
+            unreachable!()
+        }
+
+        async fn policy(&self, _: &Name) -> Result<Option<Policy>, AnyError> {
+            unreachable!()
+        }
+
+        async fn put_policy(&self, _: &Name, _: &mut Policy) -> Result<(), NotStored> {
+            unreachable!()
+        }
+
+        async fn remove(&self, _: &Name) -> Result<(), NotStored> {
+            unreachable!()
+        }
+    }
+
+    async fn until_free(places: &Semaphore, count: usize) {
+        let free = async {
+            while places.available_permits() != count {
+                yield_now().await;
+            }
+        };
+        let free = timeout(Duration::from_secs(5), free).await;
+        free.expect("the places do not become free or taken");
+    }
+
+    #[tokio::test]
+    async fn access_changes_that_wait_keep_their_room_and_have_a_limit() {
+        let release = Arc::new(Semaphore::new(0));
+        let apps = Arc::new(Apps::new(1, 0, None, KvStore::in_memory()));
+        let shop = Name::new("shop").unwrap();
+        apps.set(shop, Version::FIRST, apps::State::Failed);
+        let deployments = Arc::new(Deployments::new(apps, Held(release.clone()), None));
+        let room = Arc::new(Semaphore::new(ROOM_FOR_UPLOADS));
+        let changes = AccessChanges::default();
+        let places = changes.0.clone();
+        let send = |app: &str, body: &str| {
+            change_access(
+                State(deployments.clone()),
+                Path(app.to_owned()),
+                Extension(room.clone()),
+                Extension(changes.clone()),
+                Request::new(body.to_owned().into()),
+            )
+        };
+        let refusal = async |app: &str, body: &str| {
+            let answer = timeout(Duration::from_secs(5), send(app, body)).await;
+            let Err(Refusal(status, _)) = answer.expect("it waits for its turn") else {
+                panic!("the change is made");
+            };
+            status
+        };
+
+        let body = r#"{ "settings": { "A": "pears" } }"#;
+        let mut clients = Vec::new();
+        for count in 1..=MOST_ACCESS_CHANGES {
+            clients.push(tokio::spawn(send("shop", body)));
+            until_free(&places, MOST_ACCESS_CHANGES - count).await;
+        }
+        let taken = || ROOM_FOR_UPLOADS - room.available_permits();
+        assert_eq!(taken(), MOST_ACCESS_CHANGES * body.len());
+        for client in clients {
+            client.abort();
+            assert!(client.await.is_err_and(|error| error.is_cancelled()));
+        }
+        assert_eq!(places.available_permits(), 0);
+        assert_eq!(taken(), MOST_ACCESS_CHANGES * body.len());
+
+        let too_many = refusal("shop", body).await;
+        assert_eq!(too_many, StatusCode::SERVICE_UNAVAILABLE);
+        // What can never be made needs no place to be refused.
+        let long = "a".repeat(LONGEST_VAR + 1);
+        let long = json!({ "secrets": { "A": long } }).to_string();
+        let too_long = refusal("shop", &long).await;
+        assert_eq!(too_long, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refusal("blog", &long).await, StatusCode::NOT_FOUND);
+        assert_eq!(taken(), MOST_ACCESS_CHANGES * body.len());
+
+        release.add_permits(1);
+        until_free(&places, MOST_ACCESS_CHANGES).await;
+        assert_eq!(taken(), 0);
+        // There is a place again. The store does not have the app.
+        assert_eq!(refusal("shop", body).await, StatusCode::NOT_FOUND);
+    }
 }

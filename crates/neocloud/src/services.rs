@@ -66,14 +66,10 @@ impl Services {
         let version = manifest.and_then(|manifest| manifest.version.clone());
         let vars = manifest.map(|manifest| manifest.vars.clone());
         let is_owner = app.name.to_string() == REGISTRY_OWNER;
+        let settings = Settings::new(app.name.clone(), version, vars.unwrap_or_default(), logs);
         Self {
             app: app.name.clone(),
-            settings: Arc::new(Settings::new(
-                app.name.clone(),
-                version,
-                vars.unwrap_or_default(),
-                logs,
-            )),
+            settings: Arc::new(settings.hide_messages(app.hides_messages())),
             has_kv: manifest.is_some_and(|manifest| manifest.grants("@neocloud/kv")),
             // The name of the app is not always in the manifest.
             has_registry: manifest.is_some_and(|manifest| {

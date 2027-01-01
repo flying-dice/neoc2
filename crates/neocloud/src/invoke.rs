@@ -119,10 +119,19 @@ impl TestRequest {
         Ok(request)
     }
 
-    /// What a client at the URL of the app would get, if this version were live, or why there is no answer of the app.
+    /// What a client at the URL of the app would get, if this version were live, or why there is no answer of the app. Only the status of it if the app knows
+    /// values of an operator, which could be anywhere else.
     pub async fn send(self, app: &RunningApp) -> Value {
         let method = self.method.clone();
-        match self.answer_from(app).await {
+        let answer = self.answer_from(app).await;
+        if app.app.hides_messages() {
+            let (outcome, status) = match &answer {
+                Ok(response) => ("answered", response.status()),
+                Err((status, _)) => ("no_answer", *status),
+            };
+            return json!({ "outcome": outcome, "status": status.as_u16(), "redacted": true });
+        }
+        match answer {
             Ok(response) => {
                 let (parts, body) = response.into_parts();
                 let (start, is_cut) = if can_have_body(&method, parts.status) {
@@ -276,7 +285,58 @@ fn text_of(content: &[u8], is_cut: bool) -> (String, bool) {
 
 #[cfg(test)]
 mod tests {
+    use std::{collections::BTreeMap, sync::Arc};
+
+    use crate::{
+        app::{App, AppFiles, MAIN, Name},
+        body::Rooms,
+        kv_store::KvStore,
+        manifest,
+        services::Services,
+    };
+
     use super::*;
+
+    #[tokio::test]
+    async fn only_the_status_is_shown_of_an_app_with_values_of_an_operator() {
+        let manifest =
+            r#"{ "apis": ["neocloud:env", "neocloud:http"], "vars": { "TOKEN": "pears" } }"#;
+        // A header with a line break is no HTTP, so there is no answer then.
+        let script = "local http = require('@neocloud/http')
+            local token = require('@neocloud/env').get('TOKEN')
+            http.on_request(function(request)
+                local value = if request.path == '/bad' then token .. '\\n' else token
+                return http.response(201, token, { ['x-token'] = value })
+            end)";
+        for hides_messages in [false, true] {
+            let files = BTreeMap::from([
+                (MAIN.to_owned(), script.as_bytes().to_vec()),
+                (manifest::FILE.to_owned(), manifest.into()),
+            ]);
+            let mut app = App::new(Name::new("shop").unwrap(), AppFiles::from(files)).unwrap();
+            app.manifest.as_mut().unwrap().hides_messages = hides_messages;
+            let services = Arc::new(Services::new(&app, Arc::new(KvStore::in_memory())));
+            let app = RunningApp::start(Arc::new(app), Rooms::default(), 1, 0, None, services);
+            let app = app.await.unwrap();
+            for (path, outcome, status) in [("/", "answered", 201), ("/bad", "no_answer", 500)] {
+                let request = json!({ "path": path }).to_string();
+                let request = TestRequest::parse(request.as_bytes()).unwrap();
+                let view = request.send(&app).await;
+                if hides_messages {
+                    let expected =
+                        json!({ "outcome": outcome, "status": status, "redacted": true });
+                    assert_eq!(view, expected);
+                } else {
+                    assert_eq!(
+                        (&view["outcome"], &view["status"]),
+                        (&json!(outcome), &json!(status))
+                    );
+                    assert!(view.get("redacted").is_none());
+                    assert_eq!(view["body"] == "pears", path == "/");
+                }
+            }
+        }
+    }
 
     fn refusal(request: &Value) -> String {
         let parsed = TestRequest::parse(request.to_string().as_bytes());
