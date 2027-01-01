@@ -60,7 +60,8 @@ install() {
   [ "$(bun --version)" = "$BUN" ] || fail "this needs Bun $BUN, and $(bun --version) is installed"
   bun install --frozen-lockfile
   if [ -z "${PLAYWRIGHT_CHROMIUM:-}" ]; then
-    node_modules/.bin/playwright-core install --only-shell chromium
+    # Without the variable, this would also remove the browsers of other projects from the folder that all of them share.
+    PLAYWRIGHT_SKIP_BROWSER_GC=1 node_modules/.bin/playwright-core install --only-shell chromium
   fi
 }
 
