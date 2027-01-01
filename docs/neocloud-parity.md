@@ -65,7 +65,7 @@ An app without a `neocloud.json` is a program that calls `serve` of `@lute/net/s
 ## Where each workflow is
 
 **Here** works now. **Planned** has a story in M3. **Deferred** has one outside of M3. Until then, the server answers that the operation is
-[`unsupported`](neocloud-api.md#what-a-server-can-do).
+[`unsupported`](neocloud-api.md#what-a-server-can-do). The columns Console, CLI and MCP name what the original had.
 
 | Workflow | Console | CLI | MCP | Now |
 | --- | --- | --- | --- | --- |
@@ -90,12 +90,15 @@ An app without a `neocloud.json` is a program that calls `serve` of `@lute/net/s
 | Nodes of a cluster, namespaces and hosts of their own | Cluster | `--namespace` | `cluster_status` | Deferred: [#43] |
 | Telemetry adapters | Adapters | | `list_adapters`, `install_adapter`, `set_adapter_active`, `remove_adapter` | Deferred: [#43] |
 
-The clients themselves are planned too: the CLI in [#20], the console in [#38] and MCP in [#39]. This server has no `/console/` and no `/mcp`.
+An assistant can use MCP again, with [`neocloud mcp`](neocloud-mcp.md). It is a program that the assistant starts and talks to on stdin and stdout, and it calls the API with the operator's token.
+The server itself has no `/mcp`, so a client that is set up with that URL has to change. Of the original tools, `neocloud mcp` has only `platform_info`, `list_apps`, `list_revisions`, `get_revision`, `read_logs`,
+`deploy_app` and `rollback_app`, and the new `get_app`. Their arguments and answers are those in its guide, not the original ones.
+
+The other clients are planned: the CLI in [#20] and the console in [#38]. This server has no `/console/`.
 
 [#17]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/17
 [#20]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/20
 [#37]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/37
 [#38]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/38
-[#39]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/39
 [#42]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/42
 [#43]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/43
