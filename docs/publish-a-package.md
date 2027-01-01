@@ -24,8 +24,17 @@ Other files can use names from the `.luaurc` next to them, if they lead to folde
 
 ## Use other packages
 
-Install each with `neoc install example/plums`, and commit the `loom.config.luau` and the `neoc.lock` that this has written. Projects that use your package read
-only the first. The second is for whoever works on the package itself.
+1. In your project folder, run `neoc install OWNER/REPOSITORY` with the name of the package repository.
+2. Check the alias in `.luaurc` or `.config.luau`. For example, if the alias is `plums` and the package has an `init.luau`, put these lines in `main.luau`.
+
+   ```luau
+   local plums = require("@plums")
+   print("Loaded plums")
+   ```
+
+3. Run `neoc main.luau`. When you see `Loaded plums`, the package has loaded successfully.
+
+Commit `loom.config.luau` and `neoc.lock`. Projects that use your package read the manifest. The lock file pins dependencies for people working on the package itself.
 
 Name every package that you load in your `loom.config.luau`. A project may have one that you forgot, but your package does not find it there, and
 `neoc install` warns whoever installs yours.
@@ -127,8 +136,7 @@ neoc leaves out symbolic links itself, because not every system has them. Put th
 
 ## Write a native module
 
-A native module is a library in Rust that uses the crate `neoc-module`. That is published nowhere yet, so this needs a copy of this
-repository. In `Cargo.toml`:
+A native module is a library in Rust that uses the crate `neoc-module`. Use a local checkout of this repository and add the crate to `Cargo.toml`.
 
 ```toml
 [lib]
@@ -155,7 +163,7 @@ To offer a crate as it is, [generate the module](#generate-one-from-a-crate) ins
 A function that takes any table takes a [`neoc_module::Data`](../crates/neoc-module/src/data.rs), and one that returns a table returns that. A list of texts can also be
 a `Vec<&str>` or `Vec<&[u8]>`. A script can leave out an argument that is an `Option`, such as `Option<u32>`, `Option<u64>` or `Option<&str>`. For an `Option<u32>`, the text `"1"` is an error, though a script can pass it for a `u32`. A table is either a list without gaps or a map with
 texts as names, and an empty one comes as a list. A result that is an `Option` is `nil` in the script if it is `None`, also
-of a number, a text, a list or `Data`. A function can return 2 to 8 of these as a tuple, such as `(&str, u64)`, and the script gets as many results. An `Option` of such a tuple is one `nil` if it is `None`. An [object](#objects) can be in a tuple too. A library with a tuple, or with an `Option` of a 64-bit integer, needs a `neoc` that knows them: an older one refuses the whole module. A tuple of 4 or more needs a newer `neoc` than one of 2 or 3. Two functions can share a name with [`neoc_module::Either`](../crates/neoc-module/src/typed.rs), and a script gets the one for the kinds of what it passed. Both take the same number of arguments, and if one returns `()`, so does the other. If they differ in the kind of an argument, or one has an `Option`, a list or `Data`, the text `"1"` is no number at any argument, and no argument can be a 64-bit integer or an `Option` of one. If only one of the two returns a 64-bit integer, an `Option` of one or a tuple, or both return different ones, the pair does not compile. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
+of a number, a text, a list or `Data`. A function can return 2 to 8 of these as a tuple, such as `(&str, u64)`, and the script gets as many results. An `Option` of such a tuple is one `nil` if it is `None`. An [object](#objects) can be in a tuple too. Declare the required result types in [the package manifest](#say-what-the-library-needs). Two functions can share a name with [`neoc_module::Either`](../crates/neoc-module/src/typed.rs), and a script gets the one for the kinds of what it passed. Both take the same number of arguments, and if one returns `()`, so does the other. If they differ in the kind of an argument, or one has an `Option`, a list or `Data`, the text `"1"` is no number at any argument, and no argument can be a 64-bit integer or an `Option` of one. If only one of the two returns a 64-bit integer, an `Option` of one or a tuple, or both return different ones, the pair does not compile. One that can fail returns a `Result` with an error that implements `neoc_module::ErrorCode`:
 the script gets an error with a `code` and a `message`. An argument or a result with more than 4,194,304 values or 256 MB of text in tables is an error too. What is in several
 places counts for each.
 
@@ -255,7 +263,6 @@ A library that `module-bindgen` generates has this already. `neoc` then collects
 - **It is no limit.** It only makes garbage go away sooner. What a script still holds stays, and no script is stopped for it.
 - **It sees what Rust allocates.** For what C code or a memory map holds, call `neoc_module::hold_elsewhere` with the bytes when you get them, and with the same number below zero when you give them back.
 - **A program has one global allocator.** So put it into the library itself, and not into a crate that others link too. If you use another allocator, wrap it: `neoc_module::Counting(Other)`.
-- An older `neoc` loads such a library and does not collect for it.
 
 #### Loops
 
@@ -456,7 +463,6 @@ neoc_module::export!(Module::new, flush: flush);
 - `neoc` calls it before the program ends, also after an error of the script, and before it asks something at the terminal. It waits for 2 seconds at most, and asks nothing if you are not done.
 - It runs on any thread, several times, and also while other calls into your library run. Return within the limit.
 - [This example](../crates/neoc-module/examples/ledger.rs) has a queue, and [its Luau file](../crates/neoc-module/examples/ledger.luau) calls `flush_output` before it writes, and `share_input` before it starts a program.
-- An older `neoc` loads a library with a hook and does not call it.
 - What ends the program from outside, such as a signal or a reader of stdout that is gone, calls no hook.
 
 What a library keeps open for a VM, such as a file or a pipe, must be closed before the program waits for anything, because somebody can wait for it: another VM, or who reads a program.
@@ -487,13 +493,12 @@ neoc_module::export!(Module::new, release: release);
 - It is not called before a question, nor at the end of the script, where `neoc` frees the objects.
 - With a flush hook too: `export!(module, flush: flush, release: release)`.
 - [This example](../crates/neoc-module/examples/sluice.rs) keeps pipes open in this way.
-- An older `neoc` loads a library with this hook and does not call it.
 
 `neoc` only knows of who reads through it, or says so. **A library that reads stdin by itself, or that starts a program with the same stdin without `share_input()`, can still get the answer to a question of `neoc`.** Either can also take what another part of the script waits for, with or without `share_input()`.
 
 #### Without these functions
 
-A program that offers none of them, or an older `neoc`, refuses a package that names one. For these, a library can do some of it by itself. [This example](../crates/neoc-module/examples/bell.rs) and [its Luau file](../crates/neoc-module/examples/bell.luau) do it:
+A host refuses a package that requires a function it does not offer. In that case, a library can do some of it by itself. [This example](../crates/neoc-module/examples/bell.rs) and [its Luau file](../crates/neoc-module/examples/bell.luau) do it:
 
 - **Write behind what `print` has printed.** `print` queues its text in the C library. Call `fflush` with a null pointer first, then write to Rust's stdout and flush it.
 - **End the program.** Call `fflush` in the same way, then `_exit` with the status. No VM is closed, and nothing that waits goes on.
@@ -506,7 +511,7 @@ This has limits:
 
 ### Say what the types are
 
-At the top of the repository, next to `Cargo.toml`, goes `native.luau`, which says what its functions take and return, also [to an editor](use-an-editor.md). Nothing checks yet that this is true:
+At the top of the repository, next to `Cargo.toml`, goes `native.luau`, which says what its functions take and return, also [to an editor](use-an-editor.md). Check the declarations against the Rust functions.
 
 ```luau
 return (nil :: any) :: {
@@ -548,7 +553,7 @@ next to it gives scripts its functions with `return require("@self/native")`, an
 `@self` leads into the folder of the `init.luau`, and `./` to what is next to that folder. Name its systems in the package's `loom.config.luau`, next to `package`, by Rust's names:
 `native = { systems = { "x86_64-unknown-linux-gnu", "aarch64-apple-darwin" } }`. Add
 to the release one library for each, such as `native-x86_64-unknown-linux-gnu.so`, and a file `SHA256SUMS` with what `sha256sum native-*` prints.
-A library for Linux works with the C library it was built with, and with newer ones, so build it on an old system.
+Build Linux libraries against the minimum C library version you support.
 `neoc install` takes the library for the exact name of the system that it was built for, so one for `-gnu` and one for `-musl` are apart, and
 a package with only one of them is refused on the other.
 
@@ -565,7 +570,7 @@ gets nothing of it.
 
 #### Say what the library needs
 
-A library that uses more than the first native modules could needs a `neoc` that knows it. Name that in `loom.config.luau`, so that nobody installs a package that does not work for them:
+List the capabilities your library requires in `loom.config.luau`. The installer checks these requirements before downloading the library.
 
 ```luau
 native = {
@@ -591,16 +596,15 @@ native = {
 
 - **`neoc install` refuses the package before it downloads the library,** also with `--locked`, and if the package is there already: "it needs a newer version of neoc, for `objects`".
 - **A script that loads the module gets the same error before the library is opened,** so none of its code has run. That happens if another `neoc` has installed the package.
-- **In an installed package, a `loom.config.luau` that is missing or broken is an error too,** before the library is opened. In any other folder, `neoc` never needed one, so there it counts as no list.
+- **In an installed package, a `loom.config.luau` that is missing or broken is an error too,** before the library is opened. Outside an installed package, a missing manifest means there is no list.
 - **A program that hosts scripts can leave out functions of `neoc`.** Then the error is "it needs what is not offered by this program: `spawn`", and an update does not help.
-- **Without `needs`, a package works as before:** `neoc` finds out what the library needs once it has opened it.
+- **Without `needs`,** `neoc` checks requirements after opening the library. Opening a native library can run its code.
 - **A name that is missing in the list brings back that late error, and one too many locks out users for nothing.** [`native-release`](../crates/native-release/src/main.rs), which is in this repository, compares the list with the libraries that you have built, and says what to write.
 - One list is for all systems, so name what any of the libraries needs.
-- Do not list [how much memory the library holds](#say-how-much-memory-the-library-holds): an older `neoc` loads such a library too.
+- Do not list [how much memory the library holds](#say-how-much-memory-the-library-holds). Memory reporting is optional.
 
 What the list cannot do:
 
-- **A `neoc` from before `needs` does not look at it.** It installs the package, opens the library, which runs code of it, and only then refuses it: "'open' needs a newer version of neoc". This includes version 0.0.1.
 - **It says nothing about the system.** `systems` names the systems, processors and C libraries that you have built for, and a package without yours has an error of its own. A `neoc` that has all that
   a library needs can still be on a system for which there is no library, or one that is too old for it.
 
@@ -693,8 +697,7 @@ bindings give, so a text or a value that Rust copies is a copy, and an object is
 keys and values of a map: `native.md` says why a type has no loop, such as for a pair with an object in it. A system can have another loop than the next, or none. A `for` there
 is Luau's own error then.
 
-Once one function takes or returns an object, the module needs a `neoc` that knows objects: an older one refuses
-the whole module, also its other functions. [Say so](#say-what-the-library-needs) in `loom.config.luau`, so that this is refused when the package is installed.
+If any function takes or returns an object, the whole module requires object support. [Say so](#say-what-the-library-needs) in `loom.config.luau`, so that this is refused when the package is installed.
 
 Without `--target`, the files are for the system on which the command ran, and a crate can offer other functions on others.
 
@@ -721,8 +724,7 @@ The command builds no library. What is still yours to do:
 - Run the command again with the same `--target`s after an update of the crate.
 
 A generated module has functions with up to 8 results, also ones that are missing together, and with 64-bit integers that can be missing. Each value of a pair in another pair is a result of its own.
-Objects can be among them. A pair that ends with an `Option` of a pair is not there, such as `(u32, Option<(u32, u32)>)`, nor is a loop with a pair in each entry, or with an object among the values of each, and `native.md` says at its end what else is not. A module with several results or an optional
-64-bit integer needs a `neoc` that knows them, and 4 results or more need a newer one than 2 or 3, as do objects among several results: an older one refuses the whole module with "needs a newer version of neoc".
+Objects can be among them. A pair that ends with an `Option` of a pair is not there, such as `(u32, Option<(u32, u32)>)`, nor is a loop with a pair in each entry, or with an object among the values of each, and `native.md` says at its end what else is not. For multiple results, objects in results and optional 64-bit integers, [declare the required capabilities](#say-what-the-library-needs).
 
 A generated module converts no number to a text, and no text to a number, where Rust's caller could pass either. So `max(10, 9)` of std is an
 error and not `"9"`. A function that takes only a text in Rust takes a number too, as Luau's own functions do. For this it uses
@@ -747,4 +749,4 @@ runtime of the library, with timers and whatever else your crate turns on in `to
   write [an object that keeps the future](#futures-that-stay-on-their-thread). **A function that uses such state and has a `Send` future cannot be recognised:** it is in the
   module, and does not find there what the thread of the script has.
 - **An object cannot go with it:** an `async fn` that gives one is not in the module. One that takes one is not in the bindings either.
-- The module needs a `neoc` that knows [functions that can ask](#stop-when-nobody-waits): an older one refuses the whole module.
+- The module needs a `neoc` that knows [functions that can ask](#stop-when-nobody-waits): a host without this capability refuses the whole module.

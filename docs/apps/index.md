@@ -1,6 +1,6 @@
 ---
 title: Writing a NeoCloud app
-description: This section starts with the generated shop folder. Show how a request reaches the handler. Introduce the manifest before discussing the older manifest-free route.
+description: This section starts with the generated shop folder. Show how a request reaches the handler. Introduce the manifest before discussing how apps without a manifest handle requests.
 editorial:
   status: planned
   kind: topic
@@ -14,4 +14,4 @@ search: false
 
 **Editorial brief**
 
-This section starts with the generated `shop` folder. Show how a request reaches the handler. Introduce the manifest before discussing the older manifest-free route.
+This section starts with the generated `shop` folder. Show how a request reaches the handler. Introduce the manifest before discussing how apps without a manifest handle requests.

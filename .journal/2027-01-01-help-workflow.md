@@ -39,6 +39,10 @@ Keep the working app local for this example. Use the terminal take to show the s
 - Proposed stills location is `docs/public/spotlight/<chapter>/`. Reference them through the configured VitePress base. Keep issue WebMs in the separate wiki's `spotlight/` directory as required by `AGENTS.md`. For a self-contained site, stage verified copies at build time from a pinned wiki revision. Never expose repository credentials to the browser. Keep the written route usable if playback is unavailable.
 - Check the published page at desktop and phone widths, play the actual video and follow the procedure with media hidden. Update captures when the output or route changes.
 
+## Present behaviour only
+
+Describe how to accomplish the task with the product as it works. Apply this to metadata, navigation, briefs and Spotlight captions as well as article text. Reject product history, migration comparisons, version retrospectives and roadmap promises. Express a compatibility constraint as a requirement. For example, “Standalone builds require Linux or Windows.” Check the rendered site and search results for the same rule. Keep exact API literals, diagnostics and operational instructions for managing an app’s releases.
+
 ## Required peer review by Luna
 
 Before accepting the sitemap or publishing a changed reader journey, have a fresh user agent named `luna` try it. Repeat this review for each affected journey, including changes to navigation, screenshots or Spotlight demos. The author owns technical checks. Luna tests whether a reader can find and use the guidance.
@@ -53,7 +57,7 @@ Before accepting the sitemap or publishing a changed reader journey, have a fres
 1. **First visit.** Set the VitePress root to `docs/`. Add local search, Help home, the start and tour indexes, installation, both first tasks, the reload walkthrough and its troubleshooting and support pages together. Publish only links with real destinations. Use the starter strings from `crates/neoc-cli/src/init.rs` and `crates/neocloud/src/init.rs`.
 2. **Everyday work.** Add the scripts and apps paths with their related symptoms. Check features 009, 012, 017, 022, 024, 033–036 and 038–040 under `requirements/features/`. End each task with **Related Topics** linking to its next task and recovery route.
 3. **Operations.** Add the server path, API and release guides together with the three operator demos. Check `requirements/NEOCLOUD.md` and features 027–029, 030 (client), 041–043. Preserve `docs/neocloud-api.md` as the executable contract tested by CI.
-4. **Extension and migration.** Add the Rust path against `requirements/MODULE-BINDGEN.md` and the host example. Keep [the early app plan](../docs/neocloud-apps.md) as historical material outside reader navigation. Compare supported behaviour with the current scenarios before documenting it.
+4. **Rust extensions.** Check the Rust path against `requirements/MODULE-BINDGEN.md` and the host example.
 
 ## Publish Help
 

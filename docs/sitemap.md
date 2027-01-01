@@ -14,7 +14,7 @@ search: false
 
 [Help home](index.md) · ready
 
-Planned entries open editorial briefs. Existing guides keep their original paths.
+Planned entries open editorial briefs. Ready and existing articles appear in Help.
 
 ## Getting started
 
@@ -56,7 +56,7 @@ Planned entries open editorial briefs. Existing guides keep their original paths
 - [Follow the releases of an app](neocloud-releases.md) · existing
 - [Restore a working version](server/rollback.md) · planned
 - [Remove an app](server/remove.md) · planned
-- [From the NeoCloud before this one](neocloud-parity.md) · existing
+- [Manage apps on a NeoCloud server](neocloud-parity.md) · existing
 
 ## Using Rust with Luau
 
@@ -83,7 +83,3 @@ Planned entries open editorial briefs. Existing guides keep their original paths
 - [My deployment failed](help/deployment.md) · planned
 - [My release is waiting](help/held.md) · planned
 - [Ask for assistance](help/support.md) · planned
-
-## Historical material
-
-- [Porting the original NeoCloud apps](neocloud-apps.md) · internal

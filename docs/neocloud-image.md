@@ -13,7 +13,7 @@ editorial:
 
 The image has the server `neocloud`, and `tini` to start it and pass signals on. CI builds and tests it for each architecture, but publishes nothing. A person publishes it to `flyingdice/neocloud` on Docker Hub, first as a candidate, and releases exactly the digest that was tested.
 
-**It is not compatible with the older NeoCloud images in the same Docker Hub repository**, and cannot upgrade or reuse their database. Give it a new PostgreSQL, and [deploy the apps again](neocloud-parity.md).
+Start a new server with a dedicated, empty PostgreSQL database. Then [deploy your apps](neocloud-api.md#deploy).
 
 | Tag | Use |
 | --- | --- |
@@ -21,7 +21,7 @@ The image has the server `neocloud`, and `tini` to start it and pass signals on.
 | `candidate-COMMIT-RUN` | The same before its test, with the number of the CI run. Not for use |
 | `sha-COMMIT-amd64`, `sha-COMMIT-arm64` | One architecture, as CI built it |
 | `latest` | Optional. Moved only by a person, to a release |
-| Older version tags | Belong to the older NeoCloud. Never move or reuse them |
+| Published version tags | Keep each tag pinned to its release digest. Never move or reuse it |
 
 ## Build
 
@@ -123,7 +123,7 @@ It must show the index digest that you tested. Run servers with `flyingdice/neoc
 
 ### Move `latest`
 
-This is optional, and only for a release. First record the digest that `latest` has now. Whoever still pulls `latest` for the older NeoCloud gets this incompatible server. Afterwards, `latest` must show the same index digest:
+Moving `latest` is optional. Record its digest first so you can restore it. After publishing, check that `latest` points to the tested index digest.
 
 ```sh
 docker buildx imagetools create --tag flyingdice/neocloud:latest flyingdice/neocloud@sha256:INDEX_DIGEST

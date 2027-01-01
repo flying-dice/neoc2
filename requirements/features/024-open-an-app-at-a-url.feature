@@ -5,7 +5,7 @@ Feature: Open an app at a URL
   So that others can open it at a URL
 
   An app is a folder with a `main.luau` that calls `serve` of Lute's `@lute/net/server`. With [the packages of
-  Lute's library](../../docs/command-line.md#coming-from-a-neoc-with-lute-built-in) it also runs with `neoc`, which takes the address from that call. On
+  Lute's library](../../docs/command-line.md#use-lute-modules) it also runs with `neoc`, which takes the address from that call. On
   NeoCloud the server has the address: the app is at `/apps/NAME/`, where `NAME` is the one of its folder, and it gets the path behind that. Whatever the app gives as
   `hostname`, `port`, `reuseport` and `tls` changes nothing. An app can serve once at a time in each VM.
 

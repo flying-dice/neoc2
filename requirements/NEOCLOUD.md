@@ -175,7 +175,7 @@ end)
 They get some of Lute's library as `@lute`, and `@sqlx`. These are part of NeoCloud, which selects them for all such apps, and no app can change it.
 Some of Lute's `@std` is there too, but only if NeoCloud was [built with it](../crates/neocloud/BUNDLE.md). The alias `@std` belongs to NeoCloud either way, so an app
 that brings its own copy needs [another alias](features/024-open-an-app-at-a-url.feature) for it.
-`neoc` has no `@lute` itself. To run the same folder with it, the project needs [the packages with Lute's library](../docs/command-line.md#coming-from-a-neoc-with-lute-built-in).
+`neoc` has no `@lute` itself. To run the same folder with it, the project needs [the packages with Lute's library](../docs/command-line.md#use-lute-modules).
 
 With the address of a PostgreSQL in `NEOCLOUD_DATABASE_URL`, they [query their database](features/025-query-postgresql.feature) as with `neoc`:
 
@@ -224,10 +224,9 @@ curl -H "Authorization: Bearer TOKEN" http://127.0.0.1:8080/api/apps/hello/logs
 curl --json '{"version": 3, "path": "/"}' -H "Authorization: Bearer TOKEN" http://127.0.0.1:8080/api/apps/hello/invoke
 ```
 
-[Write a client for NeoCloud](../docs/neocloud-api.md) is the contract of this API, with its refusals and what to do when a server lacks an operation. [From the NeoCloud before this one](../docs/neocloud-parity.md)
-says what has changed since, and what is still to come.
+[Write a client for NeoCloud](../docs/neocloud-api.md) is the contract of this API, with its refusals and what to do when a server lacks an operation. See [Manage apps on a NeoCloud server](../docs/neocloud-parity.md) for operator tasks.
 
-**Before you update a server from before there were versions, make a backup of its database.** The new one changes it when it starts, and the old one cannot use it any more then.
+**Back up the database before updating the server.** Startup can change the database schema. To roll back, [restore the backup with the matching server image](../docs/neocloud-image.md#roll-back).
 
 The apps of one server are [kept apart as it runs](features/028-host-many-apps.feature): a broken one does not take down the rest.
 

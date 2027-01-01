@@ -9,6 +9,12 @@ The build requires Rust and a C++17 compiler. Native code generation is enabled 
 
 [CLI contract](docs/command-line.md) · [Requirements](requirements/NEOC-CLI.md) · [Executable specifications](requirements/features/) · [Design decisions](decisions/)
 
+## Product documentation
+
+NeoC2 is pre-release. Describe only what the product does. Write headings, descriptions, briefs, examples, captions and navigation around the task and its observable result. Never frame guidance as a migration, compare product generations, describe removed behaviour or promise roadmap features. State supported platforms, prerequisites and limits directly. Preserve literal API values and error messages. Explain app version history and rollback only as operations the reader can perform.
+
+Check this rule during authoring and independent Luna review. See [the Help workflow](.journal/2027-01-01-help-workflow.md).
+
 ## Build environment
 
 The [dev container](.devcontainer/README.md) stores Cargo artifacts in `/home/dev/target`.

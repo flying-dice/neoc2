@@ -60,8 +60,7 @@ neoc has no library of its own. Two are packages, each in a repository of its ow
 - [neoc-std](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-std) has Rust's standard library, for `require("std")`.
 - [neoc-lute](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-lute) has the library of [Lute](https://github.com/luau-lang/lute), for `@lute/fs` and the others.
 
-They have no release yet, so build and install them locally, as those repositories say. If your scripts used `@rust/std` or `@lute` when these were built in,
-see [what changes](docs/command-line.md#coming-from-a-neoc-with-rust-std-built-in).
+Build and install the packages locally using the instructions in their repositories. [Choose aliases](docs/command-line.md#choose-aliases) for your project.
 
 A script needs your permission for each native module, by the name of its folder, as in `neoc --allow pears main.luau`. For an installed package that is the name of its repository in
 lower case, whatever name your scripts use for it. So a script that uses `require("std").fs` needs `--allow std-fs`, and one that loads `@lute/fs` needs `--allow lute-fs`: the native

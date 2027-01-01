@@ -12,7 +12,7 @@ editorial:
 # Write a client for NeoCloud
 
 This is what a client of `neocloud serve` can rely on, whether it is a script, a terminal program, a console or an MCP server. [NEOCLOUD.md](../requirements/NEOCLOUD.md)
-says how to start a server. Coming from the NeoCloud before this one? See [what has changed](neocloud-parity.md).
+says how to start a server. For common tasks, see [Manage apps on a NeoCloud server](neocloud-parity.md).
 
 The examples are one script, from top to bottom. The [tests](../requirements/features/030-write-a-client-for-neocloud.feature) run it against a real server and PostgreSQL. To try it
 yourself, start a server for that with an empty database, and **not one that others use**: the example deploys and removes an app `contract-example`. Put it in a file and run it with `sh`, with `NEOCLOUD_URL`,
@@ -79,7 +79,7 @@ The server has no HTTPS of its own. If it is on another computer, put something 
 - `version` is a whole number from 1. It belongs to one app, and never gets other files. An app that is removed starts at 1 again.
 - `live` is true for one of them. `live_at` is when it last became the live one. Times are in UTC.
 
-Ignore fields that you do not know, because later servers can add some. Show a `state` that you do not know as it is.
+Ignore unrecognised fields. Show a `state` that you do not know as it is.
 
 ### Deploy
 
@@ -166,7 +166,7 @@ PostgreSQL comes on top. So a client must not give up after a few seconds. The l
 
 ## What a server can do
 
-Servers differ in what they can do, and later ones can do more. An operation that a server does not have answers with the code `unsupported`: 404 if the path is unknown, and 405 if the path has only other
+An operation that a server does not have answers with the code `unsupported`: 404 if the path is unknown, and 405 if the path has only other
 methods, which are then in the header `Allow`. An app or a version that is not there has no such code. So a client can tell "this server cannot do that" from "there is no such app":
 
 ```sh
@@ -183,7 +183,7 @@ else
 fi
 ```
 
-Send only `GET` to find out: another method could change something, and an answer to `HEAD` has no body, so also no code. Servers from before this code answer such a request with 404 and plain text, or with 405 and no body: take these for `unsupported` as well.
+Send only `GET` to find out: another method could change something, and an answer to `HEAD` has no body, so also no code. Treat a plain-text 404 or an empty 405 response as `unsupported`.
 
 `GET /api/capabilities` lists every operation of the server, so a client can show exactly those. Each is a method and a path, with `{app}` and `{version}` written literally:
 
@@ -193,9 +193,7 @@ if api "$NEOCLOUD_URL/api/capabilities" | grep -F '"GET /api/apps/{app}/logs"' >
 fi
 ```
 
-The answer has `operations`, `server_version` and `limits`, which are `upload_bytes`, `log_entries`, `test_request_bytes` and `test_answer_bytes`. Use `operations` to decide what to offer, and `server_version` for display. A
-server from before the list answers `unsupported`, and has [the five operations](#the-five-operations). [The decision](../decisions/2026-12-29-tell-clients-what-a-server-cannot-do.md) says how later
-operations announce themselves.
+The answer has `operations`, `server_version` and `limits`, which are `upload_bytes`, `log_entries`, `test_request_bytes` and `test_answer_bytes`. Use `operations` to decide what to offer, and `server_version` for display. If the capabilities request returns `unsupported`, limit the client to [the five operations](#the-five-operations).
 
 ## Decide what an app may use
 
@@ -227,7 +225,7 @@ Each app has its own grants, settings and secrets. They belong to the app, so th
 - `requested` is what the live version asks for, and `unmet` the part that still needs a grant.
 - `unused` is granted and not requested by this version. A version receives only what it requests.
 - `settings` has the kind of each value that an operator has set: `plain` or `secret`.
-- `pending` is true while the app runs with its access from before the latest change.
+- `pending` is true until the app starts using the updated access settings.
 - `problem` is a text or `null`. After a change, it says why the app did not start. When you read the access, it names a missing grant or a secret that cannot be read.
 
 ### Review and change grants
@@ -248,7 +246,7 @@ api --json '{"grant":["@neocloud/kv"],"withdraw":["@neocloud/log"]}' "$app/acces
 Withdrawing something that the live version requests stops the app. The answer is **200, because the withdrawal is kept and in effect**, with `state` `failed`, the capability in `unmet`, and the reason in `problem`. So check
 `state` as well as the status. Granting it again starts the app. A rollback to a version that needs a withdrawn capability answers 409.
 
-The first start or access request after an update from a server without grants records what the live version of each app requests. Later versions then follow the same rules.
+To check access for a running app, compare `requested` with `granted` in the response to `GET /api/apps/NAME/access`.
 
 ### Settings and secrets
 

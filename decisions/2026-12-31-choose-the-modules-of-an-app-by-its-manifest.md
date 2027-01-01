@@ -5,7 +5,7 @@
 ## Context
 
 The apps of the original NeoCloud have a `neocloud.json` and use `neocloud:http`. None of them uses Lute, but every app got `@lute` and `@sqlx` before this. Their
-[port](../docs/neocloud-apps.md) needs the original contract, and must not bring those packages along. Apps that are deployed already have no manifest, and must go on as they are.
+[port](../.journal/neocloud-apps.md) needs the original contract, and must not bring those packages along. Apps that are deployed already have no manifest, and must go on as they are.
 
 ## Decision
 

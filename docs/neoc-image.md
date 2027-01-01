@@ -19,7 +19,7 @@ The image has the program `neoc`, the certificates that `neoc install` needs for
 | `candidate-COMMIT-RUN` | The same before its test, with the number of the CI run. Not for use |
 | `sha-COMMIT-amd64`, `sha-COMMIT-arm64` | One architecture, as CI built it |
 | `latest` | Optional. Moved only by a person, to a release |
-| Older version tags | Belong to earlier releases. Never move, reuse or delete them |
+| Published version tags | Keep each tag pinned to its release digest. Never move, reuse or delete it |
 
 ## Build
 
@@ -109,7 +109,7 @@ It must show the index digest that you tested. Use `flyingdice/neoc@sha256:INDEX
 
 ### Move `latest`
 
-This is optional, and only for a release. First record the digest that `latest` has now, to go back to it if needed. Whoever pulls `latest` for the `neoc` from before this repository gets [another command line](command-line.md#coming-from-the-neoc-before-this-repository). Afterwards, `latest` must show the same index digest:
+Moving `latest` is optional. Record its digest first so you can restore it. After publishing, check that `latest` points to the tested index digest.
 
 ```sh
 docker buildx imagetools create --tag flyingdice/neoc:latest flyingdice/neoc@sha256:INDEX_DIGEST

@@ -180,7 +180,7 @@ api --json '{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":t
 - **A promotion approves one content from one source**, by its `repository`, `asset`, `tag` and `sha256`. It does not approve a later candidate. If the release does not start, it needs another promotion.
 - **Releases count in the order in which they arrive**, not by the version in their tags. The last new one takes the place of the candidate that waits, so `v1.0.1` can follow `v1.1.0`. Send them in the order that you want, or pin one.
 - A release that is announced again, also at the same time or after a restart, is deployed once. If a newer one has taken its place, it does not come back unless you pin it, so an old CI job can run again. One that [a pin has dropped](#pin-a-version) can.
-- The server remembers the last 256 releases of the source, always with the live one and the last untried candidate that a pin has dropped. One from before them that is announced again counts as new.
+- The server remembers the last 256 releases of the source, always with the live one and the last untried candidate that a pin has dropped. A release outside this history counts as new when announced again.
 
 ### Promote updates yourself
 

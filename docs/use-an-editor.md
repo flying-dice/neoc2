@@ -23,7 +23,7 @@ a particular editor.
 ## Set it up
 
 1. Install the package, which brings its types: `neoc install example/pears`, and then `require("@pears")`. Rust's standard library is
-   [a package too](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-std), with no release yet: install it as its repository says.
+   [a package too](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-std). Follow the installation instructions in its repository.
 
    `neoc install` writes the alias into `.luaurc`, or into `.config.luau` if the project has that. With both files in one folder, `require` fails.
 
@@ -35,7 +35,7 @@ a particular editor.
 
 For the modules of Lute, what `lute setup --with-luaurc` writes is enough for the editor. It is not enough to run the script with `neoc`, which has no `@lute` itself and
 follows the same aliases: they lead to files that only have the types, and whose functions do nothing. To run it, the project needs [the packages with Lute's
-library](command-line.md#coming-from-a-neoc-with-lute-built-in). `neoc install` does not replace an alias `lute` that leads somewhere else, so take that out of `.luaurc` first.
+library](command-line.md#use-lute-modules). `neoc install` does not replace an alias `lute` that leads somewhere else, so take that out of `.luaurc` first.
 
 ## A mistake that it finds before the script runs
 

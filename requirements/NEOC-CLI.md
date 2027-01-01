@@ -20,8 +20,7 @@ Scripts can be [split into files](features/012-split-a-script-into-files.feature
 `neoc` has no library of its own: without packages, a script has Luau and its own files. Rust's standard library is in the packages of
 [neoc-std](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-std), and Lute's in those of
 [neoc-lute](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-lute). Neither needs the other, and neither has a release yet.
-What changes for a script that used them when they were built in: [Rust's](../docs/command-line.md#coming-from-a-neoc-with-rust-std-built-in),
-[Lute's](../docs/command-line.md#coming-from-a-neoc-with-lute-built-in).
+See [Rust standard library packages](../docs/command-line.md#use-the-rust-standard-library) and [Lute modules](../docs/command-line.md#use-lute-modules).
 
 A package with a native module can give scripts [functions of neoc](features/021-use-a-native-module.feature). With them, tasks of a script
 [wait together](features/019-do-several-things-at-once.feature) for timers and for `async` Rust functions, and a script runs a module

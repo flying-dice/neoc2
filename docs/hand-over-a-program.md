@@ -22,7 +22,7 @@ Two commands make one file of a script and all that it needs. [These scenarios](
 | Flags of `neoc` | In front of the file, as for a script | None. All arguments are for the script, also `--help` and `-A`. |
 | Size | That of its files | That of its files and of `neoc` |
 
-**Neither can have a native module yet.** So a program that uses `std`, `@lute` or any other [package with one](publish-a-package.md) cannot be handed over like this. Both
+**Both commands require a program without native modules.** So a program that uses `std`, `@lute` or any other [package with one](publish-a-package.md) cannot be handed over like this. Both
 commands say so, and make no file.
 
 ## What gets in
