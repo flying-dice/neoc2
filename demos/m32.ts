@@ -8,7 +8,7 @@ const demos: Record<string, { title: string; steps: [string, string, RegExp][] }
       ["Make a change and repeat setup", `echo 'print("My edit survived")' > hello/main.luau; neoc init hello`, /Nothing was written/],
       ["The existing file stays intact", "neoc hello/main.luau", /^My edit survived$/m],
       ["Create a working HTTP app", "neocloud init shop", /Start it with/],
-      ["Start the app locally", "neocloud dev shop >server.log 2>&1 & sleep 1; cat server.log", /shop is at/],
+      ["Start the app locally", "neocloud dev shop &", /shop is at/],
       ["The generated route answers its first request", "curl -fsS localhost:8080/apps/shop/; echo", /^Hello from NeoCloud$/m],
     ],
   },
@@ -49,11 +49,11 @@ const demos: Record<string, { title: string; steps: [string, string, RegExp][] }
   "19": {
     title: "Keep serving through a broken edit",
     steps: [
-      ["Start one local development server", "neocloud dev shop >server.log 2>&1 & pid=$!; echo PID=$pid", /^PID=\d+/m],
+      ["Start one local development server", "neocloud dev shop & pid=$!; echo PID=$pid", /shop is at/],
       ["Check the original response", "url=localhost:8080/apps/shop/; curl -sS $url; echo", /^Hello from NeoCloud$/m],
       ["Save a new response", "sed -i 's/Hello from NeoCloud/Shop open/' shop/main.luau; tail -2 shop/main.luau", /^\s*return "Shop open"/m],
       ["The next request sees the edit", "curl -sS $url; echo", /^Shop open$/m],
-      ["Save a broken version and read the error", `echo 'error("bad edit")' > shop/main.luau; sleep 1; tail -3 server.log`, /last version that worked/],
+      ["Save a broken version and read the error", `echo 'error("bad edit")' > shop/main.luau`, /last version that worked/],
       ["The previous version still answers", "echo Live: $(curl -sS $url)", /^Live: Shop open$/m],
       ["Restore a valid handler with a new response", "sed 's/Hello from NeoCloud/Back online/' original > shop/main.luau; tail -2 shop/main.luau", /^\s*return "Back online"/m],
       ["The same process serves the repaired app", "kill -0 $pid && echo PID=$pid $(curl -sS $url)", /^PID=\d+ Back online$/m],
