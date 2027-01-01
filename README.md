@@ -18,6 +18,8 @@ target/release/neoc main.luau
 Where Luau can, neoc compiles a script to native code before it runs. `neoc --no-native main.luau` leaves that out: a large script then starts sooner,
 but a busy one takes longer.
 
+`neoc eval 'print(1 + 1)'` runs code without a file, and `neoc test a.luau b.luau` runs files and [says which failed](docs/command-line.md#try-code-and-run-tests).
+
 To use a package from GitHub in a project:
 
 ```sh

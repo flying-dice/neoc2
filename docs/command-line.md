@@ -2,7 +2,8 @@
 
 What `neoc` and `neocloud` promise to people and CI. The features
 [031](../requirements/features/031-rely-on-the-command-line.feature) and
-[032](../requirements/features/032-rely-on-the-neocloud-command-line.feature) test it.
+[032](../requirements/features/032-rely-on-the-neocloud-command-line.feature) test it, and
+[039](../requirements/features/039-try-code-and-run-tests.feature) tests `neoc eval` and `neoc test`.
 
 ## Streams
 
@@ -32,13 +33,44 @@ not handle them. Start the container with an init, as in `docker run --init`.
 Only the last thing that ran decides, and not always. An error in a [task that has waited](../requirements/features/019-do-several-things-at-once.feature)
 or in [another VM](../requirements/features/020-run-a-module-in-another-vm.feature) is on stderr, and the status can still be 0. If CI must fail then, catch the error
 and end with a function that sets the status, such as `require("std").process.exit(1)` of [neoc-std](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-std), which needs `--allow std-process`.
+[`neoc eval` and `neoc test`](#try-code-and-run-tests) are stricter: any error that nothing catches gives status 1.
+
+## Try code and run tests
+
+Neither needs a project or a package, and neither gives scripts anything that `neoc FILE` does not.
+
+```sh
+neoc eval 'print(1 + 1)'
+neoc test tests/price.luau tests/stock.luau
+```
+
+`neoc eval [FLAG...] CODE [ARGUMENT...]` runs `CODE` as a script in the current folder, where `require` starts.
+
+- It shows what the code prints, and not the value of an expression.
+- The code gets `(eval)` and the arguments as `...`. Errors call it `(eval)` too, as in `./(eval):1: no pears`.
+- The status is 0 if nothing failed, and 1 for any error that nothing catches, also in a task or in another VM. With `exit`, it is the code's own.
+- Without code, or with nothing but spaces and comments, the status is 1.
+
+`neoc test [FLAG...] FILE... [-- ARGUMENT...]` runs each file as a script of its own, in the order in which they are named. A test fails with an error, such as that of `assert`.
+
+- Each file gets its name and the arguments behind `--` as `...`.
+- For each file, stdout has a line `passed FILE` or `failed FILE` behind what the file prints, and at the end one such as `2 passed, 1 failed`. Letters that are not ASCII are escaped in these names. What went wrong is on stderr, with the file and the line.
+- A file fails with any error that nothing catches, also in a task or in another VM. The other files still run.
+- A file that cannot be read, or has no code in it, fails. One with code that checks nothing passes.
+- A file that ends `neoc` with `exit`, whatever the status, fails. No file after it runs, and there is no last line.
+- The status is 0 if all files passed, and else 1. If no file is named, it is 1 and nothing runs.
+- Only files that are named run. `neoc` does not search folders, and leaves patterns such as `tests/*.luau` to the shell. PowerShell does not expand them: there, use `neoc test (Get-ChildItem tests/*.luau)`.
+- Files share the process, but no globals and no modules of Luau. What a native module changes in the process, such as a variable of the environment, stays for the next file. The current folder does not.
+
+Both take the flags `--allow`, `-A`, `--no-prompt` and `--no-native` behind the command and before `CODE` or the first `FILE`, and also `NEOC_ALLOW`.
+[Permissions](#permissions) are those of any script. Each test file belongs to its own project. Code of `neoc eval` belongs to none, so neither a `neoc.json` nor an earlier answer `always` counts for it.
 
 ## Arguments
 
 - The flags of `neoc` come before the script. All that is behind the script is the script's, also `--help`, `--version` and `--`.
-- As the first argument, a command wins over a file of the same name. `neoc install` installs packages, and `neoc ./install` runs the script `install`.
+- As the first argument, a command wins over a file of the same name. `neoc install` installs packages, and `neoc ./install` runs the script `install`. The same goes for `eval` and `test`.
 - In automation, call a script by `./name` or with its ending, such as `install.luau`. Neither can become a command.
-- `-h`, `--help`, `-V` and `--version` work for `neoc`, `neoc install`, `neocloud`, `neocloud dev` and `neocloud serve`.
+- `-h`, `--help`, `-V` and `--version` work for `neoc`, `neoc eval`, `neoc install`, `neoc test`, `neocloud`, `neocloud dev` and `neocloud serve`.
 
 ## Permissions
 
@@ -120,8 +152,9 @@ Compared with [`flying-dice/nc/neoc`](https://gitlab.beluga-sirius.ts.net/flying
 | Before | Now |
 |---|---|
 | `neoc run FILE`, with flags behind `run` | `neoc FILE`, with flags before `FILE`. There is no `run`. |
-| `neoc run --eval`, and running a folder or an archive | Not there. |
-| `init`, `compile`, `build`, `bundle`, `github`, `module` | Not there. `install` is the only command. |
+| `neoc run --eval` | [`neoc eval`](#try-code-and-run-tests) |
+| Running a folder or an archive | Not there. |
+| `init`, `compile`, `build`, `bundle`, `github`, `module` | Not there. |
 | A wrong command line: status 2 | Status 1, as for all else that fails, because pipelines for this `neoc` may count on it. |
 | A word that is no command and no file: status 2 | Status 1. The message says that there is no such command. |
 | `neoc.json`, searched from the current folder, allows what it lists | Searched from the script's folder. What it lists counts once you [accept it at a terminal](../requirements/features/017-decide-what-a-script-may-reach.feature). |
