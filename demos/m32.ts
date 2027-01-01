@@ -51,11 +51,11 @@ const demos: Record<string, { title: string; steps: [string, string, RegExp][] }
     steps: [
       ["Start one local development server", "neocloud dev shop & pid=$!; echo PID=$pid", /shop is at/],
       ["Check the original response", "url=localhost:8080/apps/shop/; curl -sS $url; echo", /^Hello from NeoCloud$/m],
-      ["Save a new response", "sed -i 's/Hello from NeoCloud/Shop open/' shop/main.luau; tail -2 shop/main.luau", /^\s*return "Shop open"/m],
+      ["Save a new response", "sed -i 's/Hello from NeoCloud/Shop open/' shop/main.luau; tail -2 shop/main.luau", /shop runs as it was last saved/],
       ["The next request sees the edit", "curl -sS $url; echo", /^Shop open$/m],
       ["Save a broken version and read the error", `echo 'error("bad edit")' > shop/main.luau`, /last version that worked/],
       ["The previous version still answers", "echo Live: $(curl -sS $url)", /^Live: Shop open$/m],
-      ["Restore a valid handler with a new response", "sed 's/Hello from NeoCloud/Back online/' original > shop/main.luau; tail -2 shop/main.luau", /^\s*return "Back online"/m],
+      ["Restore a valid handler with a new response", "sed 's/Hello from NeoCloud/Back online/' original > shop/main.luau; tail -2 shop/main.luau", /last version that worked[\s\S]*shop runs as it was last saved/],
       ["The same process serves the repaired app", "kill -0 $pid && echo PID=$pid $(curl -sS $url)", /^PID=\d+ Back online$/m],
     ],
   },
