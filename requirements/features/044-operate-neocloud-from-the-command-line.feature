@@ -148,6 +148,19 @@ Feature: Operate NeoCloud from the command line
       And the access of `shop` does not name `API_KEY`
       And `GET /apps/shop/app` answers 200 with "one: nothing, nothing"
 
+    Scenario Outline: A setting can be a word that the answer has for another reason
+      When an operator runs `neocloud setting shop MODE` with the input "<value>"
+      Then it prints what `GET /api/apps/shop/access` answers
+      And the access of `shop` names `"MODE":"plain"`
+      And `GET /apps/shop/app` answers 200 with "one: <value>, nothing"
+
+      Examples:
+        | value   |
+        | http    |
+        | running |
+        | shop    |
+        | plain   |
+
     Scenario: A value that is refused changes nothing, and is not shown
       When an operator runs `neocloud secret shop API_KEY` with the input "first-5521"
       Then it prints what `GET /api/apps/shop/access` answers
@@ -329,9 +342,9 @@ Feature: Operate NeoCloud from the command line
       And that server got only `GET /api/apps`, with the token
 
     Scenario: A sync without an archive only asks the server to fetch
-      Given another server that answers 200 with `{"live":"v1","problem":null}`
+      Given another server that answers 200 with `{"repository":"flying-dice/shop","asset":"shop.tar.gz","pinned":null,"automatic":true,"paused":false,"live":"v1","candidate":null,"problem":null}`
       When an operator runs `neocloud sync shop`
-      Then it prints `{"live":"v1","problem":null}`
+      Then it prints `{"repository":"flying-dice/shop","asset":"shop.tar.gz","pinned":null,"automatic":true,"paused":false,"live":"v1","candidate":null,"problem":null}`
       And that server got only `POST /api/apps/shop/sync`, with the token
 
     Scenario Outline: An address that is not safe or not clear gets no request
@@ -391,3 +404,17 @@ Feature: Operate NeoCloud from the command line
         | setting shop MODE   | {"state":"failed","problem":"private-5521"}  |
         | secret shop API_KEY | {"state":"failed","problem":"private-5521"}  |
         | unset shop MODE     | {"state":"stopped","problem":"private-5521"} |
+
+    Scenario Outline: A rollback that the answer does not confirm is a failure, without its text
+      Given another server that answers 200 with `<body>`
+      When an operator runs `neocloud rollback shop 1`
+      Then it fails, and says so only on stderr
+      And the operator is told "The change may have been made"
+      And neither stdout nor stderr has "5521"
+      And that server got only `POST /api/apps/shop/rollback`, with the token
+
+      Examples:
+        | body                                                                           |
+        | {"error":"private-5521"}                                                       |
+        | {"name":"other-5521","path":"/apps/other-5521/","state":"running","version":1} |
+        | {"name":"shop","path":"/apps/shop/","state":"running","version":5521}          |

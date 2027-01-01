@@ -25,6 +25,23 @@ const SHORT_SETTING: usize = 8;
 /// So often can JSON be in a text of JSON. An answer with more is refused.
 const MOST_ESCAPES: usize = 8;
 
+/// All that the server calls a capability. An answer with another one is searched for settings there too.
+const CAPABILITIES: [&str; 11] = [
+    "@neocloud/env",
+    "@neocloud/http",
+    "@neocloud/json",
+    "@neocloud/kv",
+    "@neocloud/log",
+    "@neocloud/sql",
+    "@neocloud/unicode",
+    "@neocloud/url",
+    "@neocloud/uuid",
+    "kv://apps/registry",
+    "legacy",
+];
+const STATES: [&str; 3] = ["starting", "running", "failed"];
+const SETTING_KINDS: [&str; 2] = ["plain", "secret"];
+
 const NO_SERVER: &str = "name a server, or set NEOCLOUD_URL";
 const NO_TOKEN: &str = "NEOCLOUD_API_TOKEN is not set";
 const BAD_SERVER: &str = "the server must be such as `https://cloud.example.com`, without a path, a query or credentials";
@@ -45,7 +62,9 @@ const ECHO: &str = "the answer of the server has a credential or a submitted val
 /// 204 and for all statuses but 2xx, redirects too, the body is not read and the value is `Null`.
 ///
 /// An answer is an error if the token is in it, or a value from `settings` or `secrets` of the request, also if JSON
-/// escapes it. A plain setting of fewer than 8 bytes counts only as a whole word.
+/// escapes it. A plain setting of fewer than 8 bytes counts only as a whole word. In the answer to an access change, a
+/// plain setting does not count in what the server says anyway: the fields that it always has, the name of this app, and
+/// known states, capabilities and kinds of settings.
 pub struct Client {
     agent: Agent,
     /// Without a `/` at its end.
@@ -110,27 +129,27 @@ impl Client {
     pub fn get(&self, path: &str) -> Result<(u16, Value), String> {
         let request = self.agent.get(self.address(path)?);
         let sent = request.header("authorization", self.authorization()).call();
-        self.answer(sent, &Value::Null)
+        self.answer(sent, path, &Value::Null)
     }
 
     /// Removes what is at the path.
     pub fn delete(&self, path: &str) -> Result<(u16, Value), String> {
         let request = self.agent.delete(self.address(path)?);
         let sent = request.header("authorization", self.authorization()).call();
-        self.answer(sent, &Value::Null)
+        self.answer(sent, path, &Value::Null)
     }
 
     /// Posts JSON, such as an access change.
     pub fn post(&self, path: &str, json: &Value) -> Result<(u16, Value), String> {
         let body = json.to_string();
         let sent = self.send(path, "application/json", body.as_bytes())?;
-        self.answer(sent, json)
+        self.answer(sent, path, json)
     }
 
     /// Posts a `.tar.gz`.
     pub fn upload(&self, path: &str, archive: &[u8]) -> Result<(u16, Value), String> {
         let sent = self.send(path, "application/gzip", archive)?;
-        self.answer(sent, &Value::Null)
+        self.answer(sent, path, &Value::Null)
     }
 
     fn send(&self, path: &str, kind: &str, body: &[u8]) -> Result<Sent, String> {
@@ -153,7 +172,7 @@ impl Client {
         Ok(address)
     }
 
-    fn answer(&self, sent: Sent, submitted: &Value) -> Result<(u16, Value), String> {
+    fn answer(&self, sent: Sent, path: &str, submitted: &Value) -> Result<(u16, Value), String> {
         // The text of an error can have the address in it.
         let response = sent.map_err(|error| match error {
             ureq::Error::Timeout(_) => TOO_SLOW,
@@ -173,35 +192,51 @@ impl Client {
             return Err(TOO_LARGE.to_owned());
         }
         let value: Value = serde_json::from_slice(&content).map_err(|_| NO_JSON)?;
-        if has_any(&value, &self.hidden(submitted)) {
+        let settings = settings_of(submitted);
+        let has_setting = || match app_of_access(path) {
+            Some(app) => access_has_any(&value, app, submitted, &settings),
+            None => has_any(&value, &settings),
+        };
+        if has_any(&value, &self.credentials(submitted)) || has_setting() {
             return Err(ECHO.to_owned());
         }
         Ok((status, value))
     }
 
-    /// What no answer to this request may have in it.
-    fn hidden<'a>(&'a self, submitted: &'a Value) -> Vec<Hidden<'a>> {
-        let texts = |field: &str| {
-            let values = submitted.get(field).and_then(Value::as_object);
-            let values = values.into_iter().flat_map(|values| values.values());
-            values.filter_map(Value::as_str)
-        };
-        let token = Hidden {
-            text: &self.token,
-            only_as_word: false,
-        };
-        let secrets = texts("secrets").map(|text| Hidden {
+    /// What no answer to this request may have anywhere.
+    fn credentials<'a>(&'a self, submitted: &'a Value) -> Vec<Hidden<'a>> {
+        let texts = [self.token.as_str()]
+            .into_iter()
+            .chain(texts_of(submitted, "secrets"));
+        let credentials = texts.map(|text| Hidden {
             text,
             only_as_word: false,
         });
-        let settings = texts("settings").map(|text| Hidden {
-            text,
-            only_as_word: text.len() < SHORT_SETTING,
-        });
-        let all = [token].into_iter().chain(secrets).chain(settings);
-        // Each text has an empty one in it.
-        all.filter(|hidden| !hidden.text.is_empty()).collect()
+        credentials.collect()
     }
+}
+
+fn settings_of(submitted: &Value) -> Vec<Hidden<'_>> {
+    let settings = texts_of(submitted, "settings").map(|text| Hidden {
+        text,
+        only_as_word: text.len() < SHORT_SETTING,
+    });
+    settings.collect()
+}
+
+/// Without empty ones, as each text has an empty one in it.
+fn texts_of<'a>(submitted: &'a Value, field: &str) -> impl Iterator<Item = &'a str> + use<'a> {
+    let values = submitted.get(field).and_then(Value::as_object);
+    let values = values.into_iter().flat_map(|values| values.values());
+    values
+        .filter_map(Value::as_str)
+        .filter(|text| !text.is_empty())
+}
+
+/// The app whose access is at this path.
+fn app_of_access(path: &str) -> Option<&str> {
+    let app = path.strip_prefix("/api/apps/")?.strip_suffix("/access")?;
+    (!app.contains(['/', '?'])).then_some(app)
 }
 
 type Sent = Result<http::Response<Body>, ureq::Error>;
@@ -261,6 +296,39 @@ fn has_any(value: &Value, hidden: &[Hidden<'_>]) -> bool {
             .iter()
             .any(|(key, value)| text_has_any(key, hidden) || has_any(value, hidden)),
     }
+}
+
+/// Whether the answer to an access change has any of the settings, other than in what the server says anyway. Each part
+/// that is not exactly as expected is searched like any other answer.
+fn access_has_any(answer: &Value, app: &str, submitted: &Value, settings: &[Hidden<'_>]) -> bool {
+    let Some(fields) = answer.as_object() else {
+        return has_any(answer, settings);
+    };
+    let is_one_of =
+        |value: &Value, known: &[&str]| value.as_str().is_some_and(|text| known.contains(&text));
+    let is_submitted = |name: &str| {
+        let mut kinds = ["settings", "secrets"].into_iter();
+        kinds.any(|kind| submitted[kind].get(name).is_some())
+    };
+    fields.iter().any(|(field, value)| match field.as_str() {
+        "name" => value.as_str() != Some(app) && has_any(value, settings),
+        "state" => !is_one_of(value, &STATES) && has_any(value, settings),
+        "version" | "pending" | "problem" => has_any(value, settings),
+        "requested" | "granted" | "unmet" | "unused" => match value.as_array() {
+            Some(names) => names
+                .iter()
+                .any(|name| !is_one_of(name, &CAPABILITIES) && has_any(name, settings)),
+            None => has_any(value, settings),
+        },
+        "settings" => match value.as_object() {
+            Some(kinds) => kinds.iter().any(|(name, kind)| {
+                (!is_submitted(name) && text_has_any(name, settings))
+                    || (!is_one_of(kind, &SETTING_KINDS) && has_any(kind, settings))
+            }),
+            None => has_any(value, settings),
+        },
+        _ => text_has_any(field, settings) || has_any(value, settings),
+    })
 }
 
 /// Looks also at what the text is once its JSON escapes are undone, as it can quote JSON.
@@ -548,6 +616,95 @@ mod tests {
         assert_eq!(change(&sent, &access), Ok((200, access)));
         for answer in [json!(["CACHE=on"]), json!({ "on": 1 }), json!(["3"])] {
             assert_eq!(change(&sent, &answer), Err(ECHO.to_owned()), "{answer}");
+        }
+    }
+
+    fn access() -> Value {
+        json!({
+            "name": "shop",
+            "version": 3,
+            "state": "running",
+            "problem": null,
+            "pending": false,
+            "requested": ["@neocloud/http", "kv://apps/registry"],
+            "granted": ["@neocloud/http"],
+            "unmet": ["kv://apps/registry"],
+            "unused": ["legacy"],
+            "settings": { "MODE": "plain", "API_KEY": "secret" },
+        })
+    }
+
+    #[test]
+    fn settings_can_be_what_an_access_answer_says_anyway() {
+        for value in [
+            "shop",
+            "running",
+            "plain",
+            "secret",
+            "http",
+            "@neocloud/http",
+            "registry",
+            "legacy",
+            "name",
+            "requested",
+            "MODE",
+        ] {
+            let sent = json!({ "settings": { "MODE": value } });
+            assert_eq!(change(&sent, &access()), Ok((200, access())), "{value}");
+            // A secret or the token is withheld wherever it is.
+            let sent = json!({ "secrets": { "MODE": value } });
+            assert_eq!(change(&sent, &access()), Err(ECHO.to_owned()), "{value}");
+        }
+        let mut answer = access();
+        answer["name"] = TOKEN.into();
+        assert_eq!(change(&json!({}), &answer), Err(ECHO.to_owned()));
+    }
+
+    #[test]
+    fn settings_are_withheld_in_the_rest_of_an_access_answer() {
+        for value in ["pears", "pears-and-plums"] {
+            let sent = json!({ "settings": { "MODE": value } });
+            for (field, echo) in [
+                ("name", json!(value)),
+                ("state", json!(value)),
+                ("version", json!(value)),
+                ("pending", json!(value)),
+                ("problem", json!(format!("MODE is {value}"))),
+                ("requested", json!(["@neocloud/http", value])),
+                ("granted", json!([format!("@neocloud/{value}")])),
+                ("unmet", json!(value)),
+                ("unused", json!([[value]])),
+                ("settings", json!({ "MODE": value })),
+                ("settings", json!({ value: "plain" })),
+                ("settings", json!([value])),
+                ("other", json!(value)),
+                (value, json!(1)),
+            ] {
+                let mut answer = access();
+                answer[field] = echo;
+                assert_eq!(change(&sent, &answer), Err(ECHO.to_owned()), "{answer}");
+            }
+        }
+        // What is fine in one place is none in another.
+        for (value, field) in [("running", "name"), ("shop", "state"), ("plain", "problem")] {
+            let mut answer = access();
+            answer[field] = value.into();
+            let sent = json!({ "settings": { "MODE": value } });
+            assert_eq!(change(&sent, &answer), Err(ECHO.to_owned()), "{answer}");
+        }
+    }
+
+    #[test]
+    fn only_access_answers_can_say_settings() {
+        let sent = json!({ "settings": { "MODE": "shop" } });
+        let answer = with_body("200 OK", &access().to_string());
+        for path in [
+            "/api/apps/shop/rollback",
+            "/api/apps/other/access",
+            "/api/apps/a/shop/access",
+        ] {
+            let (_, outcome) = exchange(&answer, |client| client.post(path, &sent));
+            assert_eq!(outcome, Err(ECHO.to_owned()), "{path}");
         }
     }
 
