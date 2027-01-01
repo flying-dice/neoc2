@@ -59,9 +59,11 @@
       history.stop();
     };
   });
+  /** Each poll brings another `app` object. This only changes when the revision does. */
+  const current = $derived(revisionOf(app));
   // The same version can be another app by now, with another history. An open question keeps what it is about.
   $effect(() => {
-    void app.revision;
+    void current;
     untrack(() => void load());
   });
 

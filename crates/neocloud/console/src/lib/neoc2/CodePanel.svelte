@@ -12,7 +12,7 @@
   import { Skeleton } from "$lib/components/ui/skeleton";
   import * as Table from "$lib/components/ui/table";
   import { plural } from "$lib/format";
-  import type { PanelProps } from "./api";
+  import { revisionOf, type PanelProps } from "./api";
   import CodeViewer, { CODE_OPERATION } from "./CodeViewer.svelte";
   import InspectFacts from "./InspectFacts.svelte";
   import { Loader } from "./InspectLoader.svelte";
@@ -29,16 +29,27 @@
   const choices = $derived(versions.data?.deployments ?? [{ version: app.version, live: true }]);
 
   const loadDetail = (clear: boolean) => void detail.load((signal) => api<DeploymentDetail>(`${base}/deployments/${selected}`, { signal }), clear);
-  function load() {
-    if (can(OPERATIONS.deployments)) void versions.load((signal) => api<{ deployments: Deployment[] }>(`${base}/deployments`, { signal }));
-    loadDetail(false);
+  async function loadVersions(clear: boolean) {
+    await versions.load((signal) => api<{ deployments: Deployment[] }>(`${base}/deployments`, { signal }), clear);
+    // A project that was made again can lack the version that was selected.
+    if (!versions.data || selected === app.version || versions.data.deployments.some((choice) => choice.version === selected)) return;
+    selected = app.version;
+    loadDetail(true);
   }
-  onMount(() => {
-    load();
-    return () => {
-      versions.stop();
-      detail.stop();
-    };
+  function load(clear = false) {
+    if (can(OPERATIONS.deployments)) void loadVersions(clear);
+    loadDetail(clear);
+  }
+  onMount(() => () => {
+    versions.stop();
+    detail.stop();
+  });
+  /** Each poll brings another `app` object. This only changes when the revision does. */
+  const revision = $derived(revisionOf(app));
+  // The same name and version can be another project by now, so nothing that was read before stays.
+  $effect(() => {
+    void revision;
+    untrack(() => load(true));
   });
 </script>
 
@@ -50,7 +61,7 @@
         {#each choices as choice (choice.version)}<option value={choice.version}>{choice.version}{choice.live ? " (live)" : ""}</option>{/each}
       </select>
     </div>
-    <Button data-testid="refresh-code" variant="outline" size="sm" disabled={detail.pending || versions.pending} onclick={load}><IconRefresh /> Refresh</Button>
+    <Button data-testid="refresh-code" variant="outline" size="sm" disabled={detail.pending || versions.pending} onclick={() => load()}><IconRefresh /> Refresh</Button>
   {/snippet}
   <Failure error={versions.error && `Other versions could not be listed: ${versions.error}`} testid="code-versions-error" />
   {#if !can(CODE_OPERATION)}
@@ -92,7 +103,7 @@
     <Skeleton data-testid="code-loading" class="h-64" />
   {/if}
   {#if can(CODE_OPERATION)}
-    <!-- Another version starts afresh, which drops the source of the one before and stops its request. -->
-    {#key selected}<CodeViewer app={app.name} version={selected} entry={detail.data?.entry} {api} />{/key}
+    <!-- Another version or revision starts afresh, which drops the source of the one before and stops its request. It is only read again when asked for. -->
+    {#key `${selected}/${revision}`}<CodeViewer app={app.name} version={selected} entry={detail.data?.entry} {api} />{/key}
   {/if}
 </PageFrame>
