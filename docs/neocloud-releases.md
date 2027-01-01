@@ -160,7 +160,7 @@ api --json '{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":t
 | Reason | Why it waits |
 | --- | --- |
 | `new_source` | No release of this source was promoted yet |
-| `manual` | `automatic` is `false` |
+| `manual` | `automatic` is `false`, or [a pin dropped it](#pin-a-version) and another new release has arrived since |
 | `more_grants` | It asks for more than the live version has, or for something that an operator has withdrawn |
 | `rolled_back` | Updates are paused since a rollback or a deployment by hand |
 | `tried_before` | It was live before, or did not start |
@@ -168,8 +168,8 @@ api --json '{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":t
 - **More access needs a promotion**, also with `automatic`, and also if `/access` grants it already. If a release gives up a module and a later one asks for it again, that one waits too.
 - **A promotion approves one content from one source**, by its `repository`, `asset`, `tag` and `sha256`. It does not approve a later candidate. If the release does not start, it needs another promotion.
 - **Releases count in the order in which they arrive**, not by the version in their tags. The last new one takes the place of the candidate that waits, so `v1.0.1` can follow `v1.1.0`. Send them in the order that you want, or pin one.
-- A release that is announced again, also at the same time or after a restart, is deployed once. If a newer one has taken its place, it does not come back unless you pin it, so an old CI job can run again.
-- The server remembers the last 256 releases of the source, always with the live one. One from before them that is announced again counts as new.
+- A release that is announced again, also at the same time or after a restart, is deployed once. If a newer one has taken its place, it does not come back unless you pin it, so an old CI job can run again. One that [a pin has dropped](#pin-a-version) can.
+- The server remembers the last 256 releases of the source, always with the live one and the last untried candidate that a pin has dropped. One from before them that is announced again counts as new.
 
 ### Promote updates yourself
 
@@ -191,10 +191,18 @@ api --data '' "$shop/sync"
 
 The sync fetches that release, and others are refused. It takes over under the same rules as any update, so a release that was live before waits for a promotion. To follow the latest again, send the source with `"pinned":null`.
 
+A pin drops a candidate that is another release. If that one was never live and never failed to start, it can come back once you have removed the pin and it is synced again. It then follows the same rules as any update,
+unless another new release has arrived under the pin: then it waits with `manual` for a promotion, even with `automatic`, so that the app does not go back to an older release by itself.
+
+- It never takes the place of a pinned candidate that is still untried. Promote that one first.
+- Once a new release arrives without a pin, the dropped one no longer comes back, unless you pin it.
+
 ### Change the source
 
 Send `POST /source` with another `repository` or `asset`. The live version goes on, and the candidate of the old source is dropped. The first release of the new source waits for a promotion with its complete
 `grant`, also if it asks for nothing new. The same holds for the first source of an app that you have deployed by hand: `new_grants` then has only what its live version does not have.
+
+If you return to the source that the live version came from, `live` names its release again, and syncing that release deploys nothing. The next new release still waits with `new_source`.
 
 To remove the source, delete the app with `DELETE /api/apps/NAME`. This answers 204 also if no release was ever live, and 404 if there is neither an app nor a source.
 
@@ -215,7 +223,7 @@ api --json '{"version":1}' "$shop/rollback"
 This pauses automatic updates: `paused` is `true`, and it stays so after a restart. Syncs still bring new candidates, which wait with `rolled_back`. The app keeps its current data, grants,
 settings and secrets, so a version that needs a withdrawn grant answers 409. If the version is a release of the current source, `live` names it, also if the app had another source in between.
 
-If the current source has since sent other content under the tag of that version, the rollback answers 409 with `the release came before with another content: nothing has changed`. The live version, the candidate and `paused` stay as they are.
+If the current source has since sent other content under the tag of that version, the rollback answers 409 with `the release came before with another content: nothing has changed`. The older version does not start, so it cannot change any data. The live version, the candidate and `paused` stay as they are.
 To get the older content back, publish it under a new tag and promote that, or [deploy it by hand](#deploy-by-hand).
 
 There are two ways to go on:

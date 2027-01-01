@@ -618,8 +618,14 @@ mod tests {
 
     use super::*;
     use crate::{
-        app::App, apps::Apps, deployments::KeptVersion, feed::Feed, github::Source,
-        kv_store::KvStore, manifest::LONGEST_VAR, policy::Policy,
+        app::App,
+        apps::Apps,
+        deployments::{KeptRelease, KeptVersion},
+        feed::Feed,
+        github::Source,
+        kv_store::KvStore,
+        manifest::LONGEST_VAR,
+        policy::Policy,
     };
 
     /// Each load waits for a permit, and then finds nothing. Access changes ask for no more than that.
@@ -653,6 +659,14 @@ mod tests {
         }
 
         async fn versions(&self, _: &Name) -> Result<Vec<KeptVersion>, AnyError> {
+            unreachable!()
+        }
+
+        async fn version_release(
+            &self,
+            _: &Name,
+            _: Version,
+        ) -> Result<Option<KeptRelease>, AnyError> {
             unreachable!()
         }
 

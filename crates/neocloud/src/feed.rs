@@ -80,6 +80,7 @@ impl Problem {
 pub enum Hold {
     /// No release of this source was promoted yet.
     NewSource,
+    /// Updates are manual, or a newer release came before this one could return.
     Manual,
     /// An operator went back to another version.
     RolledBack,
@@ -176,6 +177,8 @@ pub struct Feed {
     candidate: Option<Candidate>,
     /// Of this source, the oldest first.
     seen: Vec<Seen>,
+    /// The tag of an untried candidate that a pin dropped. It can come back without a pin, also if a pinned release came since.
+    dropped: Option<String>,
     problem: Option<Problem>,
 }
 
@@ -191,6 +194,7 @@ impl Feed {
             grants: Grants::default(),
             candidate: None,
             seen: Vec::new(),
+            dropped: None,
             problem: None,
         }
     }
@@ -228,18 +232,24 @@ impl Feed {
         }
         let is_waiting = self.candidate.as_ref().is_some_and(|it| it.tag == *tag);
         let is_live = self.live.as_ref() == Some(tag);
-        let is_newest = self.seen.last().is_some_and(|last| last.tag == *tag);
-        // Only an operator who pins such a release can want it again. The newest one can come back after a pin has dropped it.
+        // One that a pin has dropped does not displace another one that still waits to be tried.
+        let can_return = self.is_newest(tag)
+            || (self.dropped.as_ref() == Some(tag) && self.untried_candidate().is_none());
+        // Only an operator who pins such a release can want it again.
         let is_over =
-            self.pinned.is_none() && seen.as_ref().is_some_and(|seen| seen.tried || !is_newest);
+            self.pinned.is_none() && seen.as_ref().is_some_and(|seen| seen.tried || !can_return);
         if is_waiting || is_live || is_over {
             // The sync has worked, but that does not make a candidate start.
             self.problem = self.problem.filter(|it| *it == Problem::DidNotStart);
             return Ok(Staged::Repeated);
         }
         if seen.is_none() {
+            if self.pinned.is_none() {
+                self.dropped = None;
+            }
             self.remember(tag, &sha256);
         }
+        self.dropped.take_if(|dropped| dropped == tag);
         self.problem = None;
         self.candidate = Some(Candidate {
             tag: tag.clone(),
@@ -333,6 +343,17 @@ impl Feed {
         Ok(())
     }
 
+    /// After [`Self::change_source`]: the live version came from this release of the source that is selected now. Its tag and
+    /// digest are those that were stored with the version. This is no approval of the source, and a pause stays.
+    ///
+    /// Fails, and changes nothing, if the tag has come with another content since.
+    pub fn restore_live(&mut self, tag: &str, sha256: &str) -> Result<(), Refusal> {
+        self.restore(tag, sha256)?;
+        self.live = Some(tag.to_owned());
+        self.candidate.take_if(|candidate| candidate.tag == tag);
+        Ok(())
+    }
+
     /// For an app that was live before it got this feed: these are the grants of that version. Releases that ask for no more
     /// than these are not held for [`Hold::MoreGrants`].
     pub fn set_baseline(&mut self, grants: Grants) {
@@ -352,20 +373,28 @@ impl Feed {
         self.automatic = automatic;
     }
 
-    /// `None` follows the latest release. A candidate that is another release goes, with its archive.
+    /// `None` follows the latest release. A candidate that is another release goes, with its archive. If it was not tried, it
+    /// can come back once nothing is pinned. Of several such, only the one that came last can.
     pub fn pin(&mut self, tag: Option<&str>) -> Result<(), Refusal> {
         if tag.is_some_and(|tag| !github::is_tag(tag)) {
             return Err(Refusal::BadTag);
         }
         self.pinned = tag.map(str::to_owned);
         if let Some(tag) = tag {
+            let place = |tag: &str| self.seen.iter().position(|seen| seen.tag == tag);
+            let dropped = self
+                .untried_candidate()
+                .map(|candidate| candidate.tag.as_str())
+                .filter(|it| *it != tag && place(it) > self.dropped.as_deref().and_then(place))
+                .map(str::to_owned);
+            self.dropped = dropped.or_else(|| self.dropped.take());
             self.candidate.take_if(|candidate| candidate.tag != tag);
         }
         Ok(())
     }
 
     /// The live version stays, but the candidate goes with its archive, as do the pin and what was seen: tags mean something
-    /// else there.
+    /// else there. If the live version is from that source, [`Self::restore_live`] has to follow.
     pub fn change_source(&mut self, source: Source) {
         if source == self.source {
             return;
@@ -428,6 +457,7 @@ impl Feed {
             "grants": self.grants.0,
             "candidate": candidate,
             "seen": seen.collect::<Vec<_>>(),
+            "dropped": self.dropped,
             "problem": self.problem.map(Problem::code),
         })
     }
@@ -461,6 +491,12 @@ impl Feed {
             }
             feed.seen.push(entry);
         }
+        // Feeds from before this was kept do not have it.
+        if !value["dropped"].is_null() {
+            let dropped = feed.seen(text(value, "dropped")?);
+            let dropped = dropped.filter(|seen| !seen.tried);
+            feed.dropped = Some(dropped.ok_or_else(|| wrong("dropped"))?.tag.clone());
+        }
         if !value["pinned"].is_null() {
             let pinned = feed.pin(Some(text(value, "pinned")?));
             pinned.map_err(|_| wrong("pinned"))?;
@@ -493,6 +529,7 @@ impl Feed {
             if !is_seen
                 || !is_wanted
                 || feed.live.as_ref() == tag
+                || feed.dropped.as_ref() == tag
                 || archive.len() as u64 > github::LARGEST_ARCHIVE
                 || github::hash(archive) != candidate.sha256
             {
@@ -507,9 +544,11 @@ impl Feed {
     fn holds(&self, candidate: &Candidate) -> Vec<Hold> {
         let has_more = !candidate.grants.0.is_subset(&self.grants.0);
         let was_tried = self.seen(&candidate.tag).is_some_and(|seen| seen.tried);
+        // It would be a downgrade, which only a pin asks for.
+        let is_older = self.pinned.is_none() && !self.is_newest(&candidate.tag);
         let holds = [
             (!self.trusted, Hold::NewSource),
-            (!self.automatic, Hold::Manual),
+            (!self.automatic || is_older, Hold::Manual),
             (self.paused, Hold::RolledBack),
             (has_more, Hold::MoreGrants),
             (was_tried, Hold::TriedBefore),
@@ -533,17 +572,28 @@ impl Feed {
         self.seen.iter().find(|seen| seen.tag == tag)
     }
 
+    fn is_newest(&self, tag: &str) -> bool {
+        self.seen.last().is_some_and(|last| last.tag == tag)
+    }
+
+    fn untried_candidate(&self) -> Option<&Candidate> {
+        let candidate = self.candidate.as_ref()?;
+        let seen = self.seen(&candidate.tag)?;
+        (!seen.tried).then_some(candidate)
+    }
+
     fn mark_tried(&mut self, tag: &str) {
         for seen in self.seen.iter_mut().filter(|seen| seen.tag == tag) {
             seen.tried = true;
         }
     }
 
-    /// The caller replaces the candidate, so that only the live release must not be forgotten.
+    /// The caller replaces the candidate, so that only the live release and the dropped one must not be forgotten.
     fn remember(&mut self, tag: &str, sha256: &str) {
         if self.seen.len() >= MOST_SEEN {
-            let live = self.live.as_ref();
-            let oldest = self.seen.iter().position(|seen| Some(&seen.tag) != live);
+            let kept = [self.live.as_ref(), self.dropped.as_ref()];
+            let mut seen = self.seen.iter();
+            let oldest = seen.position(|seen| !kept.contains(&Some(&seen.tag)));
             if let Some(oldest) = oldest {
                 self.seen.remove(oldest);
             }
@@ -562,11 +612,14 @@ impl Feed {
                 return Err(Refusal::TagReplaced);
             }
             seen.tried = true;
+            self.dropped.take_if(|dropped| dropped == tag);
             return Ok(());
         }
         if self.seen.len() >= MOST_SEEN {
             let waiting = self.candidate.as_ref().map(|candidate| &candidate.tag);
-            let oldest = self.seen.iter().position(|seen| Some(&seen.tag) != waiting);
+            let kept = [waiting, self.dropped.as_ref()];
+            let mut seen = self.seen.iter();
+            let oldest = seen.position(|seen| !kept.contains(&Some(&seen.tag)));
             if let Some(oldest) = oldest {
                 self.seen.remove(oldest);
             }
@@ -839,11 +892,102 @@ mod tests {
         assert_eq!(stage(&mut feed, "v2"), Err(Refusal::OtherTag));
         stage(&mut feed, "v3").unwrap();
         feed.activated("v3").unwrap();
-        // It was never live, but a newer one is.
+        assert_eq!(feed.summary()["live"], "v3");
+    }
+
+    /// `v2` waited until a pin dropped it for `hotfix`, which came later and is live. Nothing is pinned any more.
+    fn hotfixed() -> Feed {
+        let mut feed = installed();
+        stage(&mut feed, "v2").unwrap();
+        feed.pin(Some("hotfix")).unwrap();
+        stage(&mut feed, "hotfix").unwrap();
+        feed.activated("hotfix").unwrap();
+        feed.pin(None).unwrap();
+        feed
+    }
+
+    #[test]
+    fn a_dropped_release_comes_back_after_a_hotfix_with_an_approval() {
+        let feed = hotfixed();
+        let mut feed = Feed::from_json(&feed.to_json(), None).unwrap();
+        assert_eq!(stage(&mut feed, "v2"), Ok(Staged::New));
+        assert_eq!(ready(&feed), None);
+        assert_eq!(held_for(&feed), json!(["manual"]));
+        assert_eq!(feed.dropped, None);
+        // The hold outlasts a restart too.
+        let archive = release("v2").archive;
+        let read = Feed::from_json(&feed.to_json(), Some(&archive)).unwrap();
+        assert_eq!(held_for(&read), json!(["manual"]));
+
+        promote(&mut feed, "v2");
+        for tag in ["v1", "v2", "hotfix"] {
+            assert_eq!(stage(&mut feed, tag), Ok(Staged::Repeated), "{tag}");
+        }
+        stage(&mut feed, "v3").unwrap();
+        assert_eq!(ready(&feed), Some("v3"));
+    }
+
+    #[test]
+    fn a_dropped_release_comes_back_by_itself_if_none_came_since() {
+        let mut feed = installed();
+        stage(&mut feed, "v2").unwrap();
+        feed.pin(Some("v1")).unwrap();
+        assert_eq!(stage(&mut feed, "v1"), Ok(Staged::Repeated));
+        feed.pin(None).unwrap();
+        assert_eq!(stage(&mut feed, "v2"), Ok(Staged::New));
+        assert_eq!(ready(&feed), Some("v2"));
+    }
+
+    #[test]
+    fn a_dropped_release_waits_for_the_pinned_one_to_be_tried() {
+        let mut feed = installed();
+        stage(&mut feed, "v2").unwrap();
+        feed.pin(Some("hotfix")).unwrap();
+        stage(&mut feed, "hotfix").unwrap();
         feed.pin(None).unwrap();
         assert_eq!(stage(&mut feed, "v2"), Ok(Staged::Repeated));
-        assert_eq!(feed.candidate(), None);
-        assert_eq!(feed.summary()["live"], "v3");
+        assert_eq!(feed.candidate().unwrap().tag, "hotfix");
+        feed.did_not_start("hotfix").unwrap();
+        assert_eq!(stage(&mut feed, "v2"), Ok(Staged::New));
+        assert_eq!(held_for(&feed), json!(["manual"]));
+    }
+
+    #[test]
+    fn a_dropped_release_is_over_once_a_newer_one_comes() {
+        let mut feed = hotfixed();
+        stage(&mut feed, "v3").unwrap();
+        assert_eq!(feed.dropped, None);
+        feed.activated("v3").unwrap();
+        assert_eq!(stage(&mut feed, "v2"), Ok(Staged::Repeated));
+
+        let mut feed = hotfixed();
+        let other = Source::new("flying-dice/other", "shop.tar.gz").unwrap();
+        feed.change_source(other);
+        assert_eq!(feed.dropped, None);
+    }
+
+    #[test]
+    fn a_dropped_release_is_not_forgotten() {
+        let mut feed = installed();
+        stage(&mut feed, "v2").unwrap();
+        for number in 3..MOST_SEEN + 5 {
+            let tag = format!("v{number}");
+            feed.pin(Some(&tag)).unwrap();
+            stage(&mut feed, &tag).unwrap();
+            feed.activated(&tag).unwrap();
+        }
+        assert_eq!(feed.seen.len(), MOST_SEEN);
+        feed.pin(None).unwrap();
+        assert_eq!(stage(&mut feed, "v2"), Ok(Staged::New));
+        assert_eq!(held_for(&feed), json!(["manual"]));
+    }
+
+    #[test]
+    fn a_feed_from_before_dropped_releases_were_kept_is_read() {
+        let feed = installed();
+        let mut stored = feed.to_json();
+        stored.as_object_mut().unwrap().remove("dropped").unwrap();
+        assert_eq!(Feed::from_json(&stored, None), Ok(feed));
     }
 
     #[test]
@@ -917,6 +1061,35 @@ mod tests {
         feed.change_source(source());
         assert_eq!(feed.digest("v1"), None);
         feed
+    }
+
+    #[test]
+    fn the_live_release_is_restored_without_an_approval_of_its_source() {
+        let sha256 = github::hash(&release("v1").archive);
+        for is_paused in [false, true] {
+            let mut feed = returned();
+            feed.paused = is_paused;
+            feed.restore_live("v1", &sha256).unwrap();
+            assert_eq!(feed.summary()["live"], "v1");
+            assert_eq!(feed.summary()["paused"], is_paused);
+            assert_eq!(stage(&mut feed, "v1"), Ok(Staged::Repeated));
+            assert_eq!(feed.candidate(), None);
+            assert_eq!(Feed::from_json(&feed.to_json(), None), Ok(feed.clone()));
+
+            stage(&mut feed, "v2").unwrap();
+            assert_eq!(ready(&feed), None);
+            assert_eq!(held_for(&feed)[0], "new_source");
+        }
+    }
+
+    #[test]
+    fn a_live_release_with_another_content_is_not_restored() {
+        let mut feed = returned();
+        stage(&mut feed, "v1").unwrap();
+        let before = feed.clone();
+        let restored = feed.restore_live("v1", &github::hash(b"other"));
+        assert_eq!(restored, Err(Refusal::TagReplaced));
+        assert_eq!(feed, before);
     }
 
     #[test]
@@ -1094,6 +1267,12 @@ mod tests {
             ("/seen/0/tag", json!("a b")),
             ("/seen/0/sha256", json!("AB")),
             ("/seen/0/tried", Value::Null),
+            ("/dropped", json!(1)),
+            ("/dropped", json!("v3")),
+            // It was live.
+            ("/dropped", json!("v1")),
+            // It waits.
+            ("/dropped", json!("v2")),
             ("/candidate", Value::Null),
             ("/candidate/tag", json!("v1")),
             ("/candidate/sha256", json!("0".repeat(64))),

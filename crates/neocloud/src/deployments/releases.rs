@@ -138,7 +138,11 @@ impl<S: Store> Deployments<S> {
             }
             Err(problem) => return Err(problem),
         };
+        let is_other = change.source != *feed.wanted().0;
         feed.change_source(change.source);
+        if is_other {
+            self.restore_live(name, &mut feed).await?;
+        }
         feed.set_automatic(change.automatic);
         feed.pin(change.pinned.as_deref())?;
         if change.resume {
@@ -288,6 +292,42 @@ impl<S: Store> Deployments<S> {
         let kept = self.store.feed(name).await.map_err(NotStored::Failed)?;
         let (feed, archive) = kept.ok_or(NotReleased::NoSource)?;
         Ok(Kept { feed, archive })
+    }
+
+    /// Fails with the [`Refusal`] that [`Store::make_live`] would give for this version, before anything starts. The caller holds `changing`.
+    pub(super) async fn check_rollback(
+        &self,
+        name: &Name,
+        version: Version,
+    ) -> Result<(), NotStored> {
+        let release = self.store.version_release(name, version).await;
+        let Some(release) = release.map_err(NotStored::Failed)? else {
+            return Ok(());
+        };
+        let kept = self.store.feed(name).await.map_err(NotStored::Failed)?;
+        let Some((mut feed, _)) = kept else {
+            return Ok(());
+        };
+        // Only in memory. The grants do not matter for the refusal.
+        let release = release.within(feed.wanted().0);
+        feed.rolled_back(release, Grants::default())
+            .map_err(|refusal| NotStored::Failed(refusal.into()))
+    }
+
+    /// For a feed that has just got another source: the live version can be a release of that one. This approves nothing. The caller holds `changing`.
+    async fn restore_live(&self, name: &Name, feed: &mut Feed) -> Result<(), NotReleased> {
+        let Some(version) = self.apps.get(name).map(|live| live.version) else {
+            return Ok(());
+        };
+        let release = self.store.version_release(name, version).await;
+        let release = release.map_err(NotStored::Failed)?;
+        let release = release
+            .as_ref()
+            .and_then(|release| release.within(feed.wanted().0));
+        if let Some((tag, Some(sha256))) = release {
+            feed.restore_live(tag, sha256)?;
+        }
+        Ok(())
     }
 
     /// What the live version asks for, for the first feed of an app. `None` if there is no such version. The caller holds `changing`.

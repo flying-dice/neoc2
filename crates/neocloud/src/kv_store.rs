@@ -748,7 +748,7 @@ mod tests {
         use super::{super::postgresql::Server, *};
         use crate::{
             app::{App, AppFiles, MAIN, Version},
-            deployments::{NotStored, Store},
+            deployments::{KeptRelease, NotStored, Store},
             feed::{Feed, Grants, Refusal, Staged},
             github::{self, Release, Source},
             policy::Policy,
@@ -919,6 +919,44 @@ mod tests {
             transaction.commit().await.unwrap();
             let kept = reading.await.unwrap().unwrap();
             assert_eq!(kept, Some((feed, None)));
+        }
+
+        #[tokio::test]
+        async fn the_release_of_a_version_is_read_after_the_change_before() {
+            let (server, deployed, _store) = start().await;
+            let shop = name("shop");
+            deploy(&deployed, "shop", None).await;
+            let none = deployed.version_release(&shop, Version::FIRST).await;
+            assert_eq!(none.unwrap(), None);
+            let sha256 = github::hash(b"first");
+            let mut connection = PgConnection::connect_with(&server.administrator())
+                .await
+                .unwrap();
+            let mut transaction = connection.begin().await.unwrap();
+            sqlx::query("SELECT pg_advisory_xact_lock($1)")
+                .bind(CHANGES)
+                .execute(&mut *transaction)
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO neocloud.version_releases (app, version, repository, asset, tag, sha256)
+                VALUES ('shop', 1, 'flying-dice/shop', 'shop.tar.gz', 'v1', $1)",
+            )
+            .bind(&sha256)
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
+            let reading =
+                tokio::spawn(async move { deployed.version_release(&shop, Version::FIRST).await });
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(!reading.is_finished());
+            transaction.commit().await.unwrap();
+            let expected = KeptRelease {
+                source: source(),
+                tag: "v1".to_owned(),
+                sha256: Some(sha256),
+            };
+            assert_eq!(reading.await.unwrap().unwrap(), Some(expected));
         }
 
         #[tokio::test]

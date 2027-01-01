@@ -7,10 +7,12 @@ use std::{collections::BTreeMap, error::Error, time::Duration};
 use sqlx::{Connection, PgConnection, Transaction, postgres::PgConnectOptions};
 use tokio::time::timeout;
 
-use self::feeds::{delete_feed, pause_feed, read_feed, unreadable, write_feed, write_release};
+use self::feeds::{
+    delete_feed, pause_feed, read_feed, read_release, unreadable, write_feed, write_release,
+};
 use crate::{
     app::{App, AppFiles, Name, Version},
-    deployments::{KeptVersion, NotStored, Store},
+    deployments::{KeptRelease, KeptVersion, NotStored, Store},
     feed::Feed,
     github::Source,
     policy::Policy,
@@ -375,6 +377,19 @@ impl Store for Postgres {
                 })
             })
             .collect()
+    }
+
+    async fn version_release(&self, name: &Name, version: Version) -> Outcome<Option<KeptRelease>> {
+        let mut connection = self.connect().await?;
+        // As for the policy: a change that did not answer in time can have made this version.
+        let read = async {
+            let mut transaction = begin_change(&mut connection).await?;
+            let number = i64::from(version.number());
+            let release = read_release(&mut transaction, name, number).await?;
+            transaction.commit().await?;
+            Ok(release)
+        };
+        in_time(read).await
     }
 
     async fn policy(&self, name: &Name) -> Outcome<Option<Policy>> {

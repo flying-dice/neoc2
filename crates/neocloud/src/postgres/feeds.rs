@@ -9,6 +9,7 @@ use sqlx::PgConnection;
 
 use crate::{
     app::{App, Name},
+    deployments::KeptRelease,
     feed::{Feed, Grants, Refusal, is_sha256},
     github::{Source, is_tag},
     policy::Capability,
@@ -70,11 +71,9 @@ pub(super) async fn pause_feed(
     let requested = Capability::requested_by(app);
     let grants = Grants::new(requested.iter().map(Capability::to_string)).map_err(unreadable)?;
     let release = read_release(connection, &app.name, version).await?;
-    // The same tag means something else in another source.
-    let release = release.filter(|release| release.source == *feed.wanted().0);
     let release = release
         .as_ref()
-        .map(|release| (release.tag.as_str(), release.sha256.as_deref()));
+        .and_then(|release| release.within(feed.wanted().0));
     if let Err(refusal) = feed.rolled_back(release, grants) {
         return Ok(Err(refusal));
     }
@@ -117,16 +116,8 @@ pub(super) async fn write_release(
     Ok(())
 }
 
-/// What a version was deployed from.
-struct KeptRelease {
-    source: Source,
-    tag: String,
-    /// `None` for a version from before this was kept.
-    sha256: Option<String>,
-}
-
 /// `None` if the version was not deployed from a release.
-async fn read_release(
+pub(super) async fn read_release(
     connection: &mut PgConnection,
     name: &Name,
     version: i64,

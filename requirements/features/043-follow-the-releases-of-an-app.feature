@@ -20,7 +20,7 @@ Feature: Follow the releases of an app
   | Reason         | What it means                                          |
   | -------------- | ------------------------------------------------------ |
   | `new_source`   | No release of this source was promoted yet.            |
-  | `manual`       | `automatic` is false.                                  |
+  | `manual`       | `automatic` is false, or a newer one arrived since.    |
   | `more_grants`  | It asks for more than the live version has.            |
   | `rolled_back`  | An operator went back to another version.              |
   | `tried_before` | It was live before, or did not start.                  |
@@ -169,6 +169,27 @@ Feature: Follow the releases of an app
       And I sync the folder `v2` as release `v2` of `shop`
       Then `GET /apps/shop/` answers 200 with "v2"
 
+    Scenario: A release that a pin has dropped for a hotfix comes back only with a promotion
+      When I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":false,"pinned":null}`
+      And I sync the folder `v2` as release `v2` of `shop`
+      And I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":true,"pinned":"v3"}`
+      And I sync the folder `v3` as release `v3` of `shop`
+      Then `GET /apps/shop/` answers 200 with "v3"
+      When I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":true,"pinned":null}`
+      And the server starts again
+      And I sync the folder `v2` as release `v2` of `shop`
+      Then the API answers 200
+      And the source of `shop` has `{"automatic":true,"live":"v3","candidate":{"tag":"v2","held_for":["manual"]}}`
+      And `GET /apps/shop/` answers 200 with "v3"
+      When I promote `v2` of `shop` with `@neocloud/http`
+      Then the API answers 200
+      When the server starts again
+      And I sync the folder `v3` as release `v3` of `shop`
+      And I sync the folder `v2` as release `v2` of `shop`
+      Then the source of `shop` has `{"live":"v2","candidate":null,"problem":null}`
+      And `GET /apps/shop/` answers 200 with "v2"
+      And the versions of `shop` are `3 (live), 2, 1`
+
     Scenario: Manual updates wait for a promotion
       When I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":false,"pinned":null}`
       And I sync the folder `v2` as release `v2` of `shop`
@@ -304,6 +325,62 @@ Feature: Follow the releases of an app
       Then `GET /apps/shop/` answers 200 with "v3"
       And the versions of `shop` are `2 (live), 1`
       And the source of `shop` has `{"paused":false,"live":null,"candidate":{"tag":"v1","held_for":["new_source"]},"problem":null}`
+
+    Scenario: A refused rollback does not start the older version, which could change data
+      Given a file `counter/neocloud.json` containing:
+        """
+        { "apis": ["@neocloud/http", "@neocloud/kv"] }
+        """
+      And a file `counter/main.luau` containing:
+        """
+        local kv = require("@neocloud/kv")
+        kv.put("starts", (kv.get("starts") or 0) + 1)
+        require("@neocloud/http").on_request(function()
+          return `counted: {(kv.get("starts") or 0) > 0}`
+        end)
+        """
+      And a file `reader/neocloud.json` containing:
+        """
+        { "apis": ["@neocloud/http", "@neocloud/kv"] }
+        """
+      # From here on, only another start of the counter changes the number.
+      And a file `reader/main.luau` containing:
+        """
+        local kv = require("@neocloud/kv")
+        kv.delete("starts")
+        require("@neocloud/http").on_request(function()
+          return `{kv.get("starts") or 0} starts`
+        end)
+        """
+      When I sync the folder `counter` as release `v2` of `shop`
+      And I promote `v2` of `shop` with `@neocloud/http, @neocloud/kv`
+      Then `GET /apps/shop/` answers 200 with "counted: true"
+      When I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/other","asset":"shop.tar.gz","automatic":true,"pinned":null}`
+      And I sync the folder `reader` as release `v1` of `shop` from `flying-dice/other`
+      And I promote `v1` of `shop` with `@neocloud/http, @neocloud/kv`
+      Then `GET /apps/shop/` answers 200 with "0 starts"
+      When I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":true,"pinned":null}`
+      # Version 2 has the content of the folder `counter` under this tag.
+      And I sync the folder `v3` as release `v2` of `shop`
+      Then the API answers 200
+      When I go back to version 2 of `shop`
+      Then the API answers 409 with `{"error":"the release came before with another content: nothing has changed"}`
+      And `GET /apps/shop/` answers 200 with "0 starts"
+      And the versions of `shop` are `3 (live), 2, 1`
+
+    Scenario: Going back to the source of the live version finds its release, but does not trust new ones
+      When I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/other","asset":"shop.tar.gz","automatic":true,"pinned":null}`
+      Then the source of `shop` has `{"live":null,"candidate":null}`
+      When I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":true,"pinned":null}`
+      Then the source of `shop` has `{"paused":false,"live":"v1","candidate":null}`
+      When the server starts again
+      And I sync the folder `v1` as release `v1` of `shop`
+      Then the API answers 200
+      And the source of `shop` has `{"live":"v1","candidate":null,"problem":null}`
+      When I sync the folder `v2` as release `v2` of `shop`
+      Then the source of `shop` has `{"live":"v1","candidate":{"tag":"v2","held_for":["new_source"]}}`
+      And `GET /apps/shop/` answers 200 with "v1"
+      And the versions of `shop` are `1 (live)`
 
     Scenario: A manual deployment pauses automatic updates
       When I deploy the folder `v2` as `shop`
