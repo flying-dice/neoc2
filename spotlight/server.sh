@@ -2,8 +2,8 @@
 # Run inside server.Dockerfile with a private network namespace and a new database.
 set -euo pipefail
 case "${1:-}" in
-  20|35|36|37) ;;
-  *) echo 'Choose ticket 20, 35, 36 or 37' >&2; exit 1 ;;
+  20|35|36|37|39) ;;
+  *) echo 'Choose ticket 20, 35, 36, 37 or 39' >&2; exit 1 ;;
 esac
 export TICKET=$1
 umask 077
@@ -27,7 +27,7 @@ NEOCLOUD_API_TOKEN="$token" \
   neocloud serve --listen 127.0.0.1:8080 >server.log 2>&1 &
 server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
-if [[ $TICKET == 20 ]]; then
+if [[ $TICKET == 20 || $TICKET == 39 ]]; then
   export NEOCLOUD_API_TOKEN="$token"
 fi
 unset token password
@@ -48,6 +48,18 @@ api apps --fail | jq -e '.apps == []' >/dev/null
 if [[ $TICKET == 20 ]]; then
   neocloud init shop
   sed -i 's/Hello from NeoCloud/Morning menu/' shop/main.luau
+elif [[ $TICKET == 39 ]]; then
+  install /tools/operator /usr/local/bin/operator
+  export NEOCLOUD_BIN=/usr/local/bin/neocloud
+  neocloud init shop
+  for name in Breakfast Lunch; do
+    sed "s/Hello from NeoCloud/$name/" shop/main.luau > menu
+    cp -r shop release
+    mv menu release/main.luau
+    tar czf "$name.tar.gz" -C release .
+    mv release "$name"
+  done
+  api apps/shop/deployments --fail --data-binary @Breakfast.tar.gz >/dev/null
 elif [[ $TICKET == 36 ]]; then
   mkdir settings
   echo '{"apis":["@neocloud/http","@neocloud/env"],"vars":{"MODE":"standard"}}' > settings/neocloud.json

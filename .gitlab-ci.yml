@@ -163,7 +163,7 @@ help-redirects:
   script:
     - |
       mkdir -p public/start
-      for page in index start/first-script command-line hand-over-a-program install neoc-image neocloud-api neocloud-cli neocloud-image neocloud-parity neocloud-releases publish-a-package use-an-editor; do
+      for page in index start/first-script command-line hand-over-a-program install neoc-image neocloud-api neocloud-cli neocloud-image neocloud-mcp neocloud-parity neocloud-releases publish-a-package use-an-editor; do
         url="http://pages.beluga-sirius.net/neoc2-docs-9678d1/$page.html"
         cat > "public/$page.html" <<EOF
       <!doctype html><html lang="en"><meta charset="utf-8"><title>NeoC2 Help</title>

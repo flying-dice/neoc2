@@ -228,6 +228,9 @@ curl --json '{"version": 3, "path": "/"}' -H "Authorization: Bearer TOKEN" http:
 
 [Write a client for NeoCloud](http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-api.html) is the contract of this API, with its refusals and what to do when a server lacks an operation. See [Manage apps on a NeoCloud server](http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-parity.html) for common tasks.
 
+`neocloud mcp` lets an assistant [look at a server, and deploy or roll back an app](features/046-delegate-neocloud-tasks.feature), with the permissions of the same API. The assistant starts it and talks to it on stdin and stdout.
+The server has no `/mcp`. [Connect an assistant](http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-mcp.html) has the setup.
+
 **Before you update a server from before there were versions, make a backup of its database.** The new one changes it when it starts, and the old one cannot use it any more then.
 
 The apps of one server are [kept apart as it runs](features/028-host-many-apps.feature): a broken one does not take down the rest.
