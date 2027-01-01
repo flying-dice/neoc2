@@ -187,9 +187,26 @@ curl --silent --fail "$NEOCLOUD_URL/apps/mcp-demo/"
 echo
 ```
 
-The third deployment is refused with HTTP 422, and version 2 stays live. In the end version 1 is live, version 2 is still in the list, and the app answers `one`:
+The third deployment is refused with HTTP 422, and version 2 stays live. In the end version 1 is live, version 2 is still in the list, and the app answers `one`. The output is this, here without the `capabilities`:
 
-OUTPUT_HERE
+```text
+# Discover and inspect
+["platform_info","list_apps","get_app","list_revisions","get_revision","read_logs","deploy_app","rollback_app"]
+{"capabilities":{...},"health":{"apps":{"failed":0,"running":0,"starting":0},"database":"ok","status":"ok"}}
+# Two releases
+{"name":"mcp-demo","path":"/apps/mcp-demo/","problem":null,"state":"running","version":1}
+{"name":"mcp-demo","path":"/apps/mcp-demo/","problem":null,"state":"running","version":2}
+{"apis":null,"deployed_at":"2027-01-01T18:12:06Z","entry":"main.luau","files":[{"bytes":63,"path":"main.luau"}],"live":true,"live_at":"2027-01-01T18:12:06Z","version":2}
+# A release that fails, and why
+operator: HTTP 422: the app does not run, or the archive is not valid. It did not go live, but what its code wrote to the database stays. Call read_logs for the reason.
+{"name":"mcp-demo","path":"/apps/mcp-demo/","problem":{"at":"2027-01-01T18:12:06Z","event":"deployment_failed","id":3,"level":"error","location":{"file":"main.luau","line":1},"message":"the deployment failed: a script raised an error","reason":"script_error","version":null},"state":"running","version":2}
+{"logs":[{"at":"2027-01-01T18:12:06Z","event":"deployment_failed","id":3,"level":"error","location":{"file":"main.luau","line":1},"message":"the deployment failed: a script raised an error","reason":"script_error","version":null}]}
+# Back to version 1
+{"name":"mcp-demo","path":"/apps/mcp-demo/","problem":null,"state":"running","version":1}
+{"name":"mcp-demo","path":"/apps/mcp-demo/","problem":null,"state":"running","version":1}
+{"deployments":[{"deployed_at":"2027-01-01T18:12:06Z","live":false,"live_at":"2027-01-01T18:12:06Z","version":2},{"deployed_at":"2027-01-01T18:12:05Z","live":true,"live_at":"2027-01-01T18:12:06Z","version":1}]}
+one
+```
 
 No tool removes an app, so do that with the API:
 
