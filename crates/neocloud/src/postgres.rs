@@ -1,4 +1,4 @@
-//! Keeps deployed apps in PostgreSQL.
+//! Keeps deployed apps and their policies in PostgreSQL.
 
 use std::{collections::BTreeMap, error::Error, time::Duration};
 
@@ -8,6 +8,7 @@ use tokio::time::timeout;
 use crate::{
     app::{App, AppFiles, Name, Version},
     deployments::{KeptVersion, NotStored, Store},
+    policy::Policy,
 };
 
 type Outcome<T> = Result<T, Box<dyn Error + Send + Sync>>;
@@ -68,6 +69,10 @@ const TABLES: &str = "
         PRIMARY KEY (app, version, path),
         FOREIGN KEY (app, version) REFERENCES neocloud.versions ON DELETE CASCADE
     );
+    CREATE TABLE IF NOT EXISTS neocloud.policies (
+        app text PRIMARY KEY,
+        record text NOT NULL
+    );
     CREATE OR REPLACE VIEW neocloud.app_files AS SELECT 'this database needs a newer NeoCloud' AS problem";
 
 /// Each use makes a connection of its own. There are few, and none is left that something has gone wrong with.
@@ -116,6 +121,23 @@ async fn begin_change(
     Ok(transaction)
 }
 
+/// Replaces the one before. `transaction` is one of [`begin_change`].
+async fn write_policy(
+    transaction: &mut PgConnection,
+    name: &str,
+    policy: &Policy,
+) -> sqlx::Result<()> {
+    let upsert = "
+        INSERT INTO neocloud.policies (app, record) VALUES ($1, $2)
+        ON CONFLICT (app) DO UPDATE SET record = excluded.record";
+    sqlx::query(upsert)
+        .bind(name)
+        .bind(policy.to_record())
+        .execute(transaction)
+        .await?;
+    Ok(())
+}
+
 /// PostgreSQL undoes what has no `COMMIT`, so only a failure from here on can leave the change made.
 async fn commit(transaction: Transaction<'_, sqlx::Postgres>) -> Result<(), NotStored> {
     in_time(transaction.commit())
@@ -145,7 +167,7 @@ impl Store for Postgres {
         checked.map_err(|_| "PostgreSQL does not answer")?
     }
 
-    async fn save(&self, app: &App) -> Result<Version, NotStored> {
+    async fn save(&self, app: &App, policy: &Policy) -> Result<Version, NotStored> {
         let name = app.name.to_string();
         let (paths, contents): (Vec<_>, Vec<_>) = app.files.iter().unzip();
         let mut connection = self.connect_to_change().await?;
@@ -178,6 +200,7 @@ impl Store for Postgres {
                 .bind(VERSIONS_KEPT)
                 .execute(&mut *transaction)
                 .await?;
+            write_policy(&mut transaction, &name, policy).await?;
             Ok((transaction, number))
         };
         let (transaction, number) = in_time(change).await.map_err(NotStored::Failed)?;
@@ -260,13 +283,39 @@ impl Store for Postgres {
             .collect()
     }
 
+    async fn policy(&self, name: &Name) -> Outcome<Option<Policy>> {
+        let mut connection = self.connect().await?;
+        let record = sqlx::query_scalar("SELECT record FROM neocloud.policies WHERE app = $1")
+            .bind(name.to_string());
+        let record: Option<String> = in_time(record.fetch_optional(&mut connection)).await?;
+        let policy = record.map(|record| Policy::from_record(name.clone(), &record));
+        Ok(policy.transpose()?)
+    }
+
+    async fn put_policy(&self, name: &Name, policy: &Policy) -> Result<(), NotStored> {
+        let mut connection = self.connect_to_change().await?;
+        let change = async {
+            let mut transaction = begin_change(&mut connection).await?;
+            write_policy(&mut transaction, &name.to_string(), policy).await?;
+            Ok(transaction)
+        };
+        let transaction = in_time(change).await.map_err(NotStored::Failed)?;
+        commit(transaction).await
+    }
+
     async fn remove(&self, name: &Name) -> Result<(), NotStored> {
+        let name = name.to_string();
         let mut connection = self.connect_to_change().await?;
         let change = async {
             let mut transaction = begin_change(&mut connection).await?;
             // Their files go with them.
             sqlx::query("DELETE FROM neocloud.versions WHERE app = $1")
-                .bind(name.to_string())
+                .bind(&name)
+                .execute(&mut *transaction)
+                .await?;
+            // An app that gets this name later must not get its grants and settings.
+            sqlx::query("DELETE FROM neocloud.policies WHERE app = $1")
+                .bind(&name)
                 .execute(&mut *transaction)
                 .await?;
             Ok(transaction)

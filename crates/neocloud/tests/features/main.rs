@@ -1,5 +1,7 @@
 //! Runs the features about NeoCloud against the real program, from outside.
 
+#[cfg(unix)]
+mod access;
 mod client;
 mod command_line;
 #[cfg(unix)]

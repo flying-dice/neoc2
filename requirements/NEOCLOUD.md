@@ -82,7 +82,7 @@ These are all modules that `apis` can name:
 | `@neocloud/json` | `object()`, `array()`, `decode(text)`, `encode(value)` and the value `null` |
 | `@neocloud/sql` | `query(sql, params?)` gives the rows, `exec(sql, params?)` how many it changed, and `batch(statements)` runs all in one transaction or none |
 | `@neocloud/kv` | `get(key)`, `put(key, value)` and `delete(key)`, for JSON values of this app |
-| `@neocloud/env` | `get(name)`, for the `vars` of the manifest. They are no secrets |
+| `@neocloud/env` | `get(name)`, for [the settings and secrets of the operator](#decide-what-an-app-may-use), and then the `vars` of the manifest, which are for values that anyone with the source may read |
 | `@neocloud/log` | `warn(message, fields?)`, a line of JSON on stderr of the server, with the app and its version |
 | `@neocloud/url` | `parse(text)`: `href`, `username`, `password`, `host`, `query` and `fragment`, or `nil` if it is no absolute URL |
 | `@neocloud/uuid` | `v4()` |
@@ -141,6 +141,8 @@ Only the registry waits like this. **What a version writes with SQL or KV while 
 | SQL | Needs `NEOCLOUD_DATABASE_URL`, or each call is an error | Always there |
 | KV | Ends with the server | Stays, also after a restart, a new version or a rollback |
 | Registry | Only for the app `apps` itself, since no other runs. Ends with the server | For all apps that both sides name |
+| Grants | What the manifest names | What the manifest names and the operator has granted |
+| `@neocloud/env` | The `vars` of the manifest | The operator's settings and secrets, and then `vars` |
 
 The database belongs to the name of the app. So `dev` with the PostgreSQL of a server **uses the same data as the app that is deployed there**. Give it another PostgreSQL.
 
@@ -156,6 +158,7 @@ The database belongs to the name of the app. So `dev` with the PostgreSQL of a s
 | Registry | 8 KiB for an entry. `list` gives 100, or up to 1,000 with `limit` |
 | KV and registry | 16 calls at once for each app, and more are an error. 5 seconds for each |
 | `vars` | 64, with 64 bytes for a name and 4 KiB for a value |
+| Settings and secrets of the operator | 64 together for each app, with the same sizes as `vars` |
 | Log | 60 lines in a minute. More are left out, and a later line says how many. A message has 1,024 bytes, and 16 fields with 64 bytes for a name and 512 for a value. Longer ones are cut |
 | URL and Unicode | 64 KiB for a URL. 8 MiB for a text, of which `graphemes` gives up to 524,288 |
 
@@ -232,6 +235,71 @@ Each app that uses SQL has [a database](features/026-store-data-in-an-app.featur
 
 The server [takes no message of more than 16 MiB from PostgreSQL](features/026-store-data-in-an-app.feature), such as a row with a large value. This is for each of an app's 10 connections, so about
 160 MiB can be on the way, besides rows.
+
+#### Decide what an app may use
+
+Operators [review and grant what each app requests](features/042-decide-what-an-app-may-use.feature), and give it settings and secrets without a new release:
+
+- The first deployment grants what the app requests. An update that requests more answers 409 and leaves the live version running until an operator grants the rest.
+- Grants, settings and secrets belong to one app, and stay the same through its updates, rollbacks and restarts.
+- A change is in effect when the API answers 200. It starts the live version again, so `main.luau` runs again.
+- Withdrawing something that the app needs stops it. This also answers 200, with the `state` `failed`, because the withdrawal is kept.
+- Grants cover the `@neocloud` modules, the registry and running without a manifest. Native code stays outside what an app can get.
+
+[The API](../docs/neocloud-api.md#decide-what-an-app-may-use) has the requests, and says [where values are hidden](../docs/neocloud-api.md#where-values-are-hidden).
+
+##### Keep secrets
+
+PostgreSQL has secrets encrypted with `NEOCLOUD_SECRET_KEY`, each bound to its app and name. Plain settings are readable there, so send anything confidential as a secret. Create the key once, as 64 hexadecimal digits in a file that only
+you can read. This keeps a file that is already there:
+
+```text
+(umask 077; set -C; openssl rand -hex 32 > neocloud-secret-key)
+```
+
+Give it to the server at each start, from this file or a secret manager:
+
+```text
+export NEOCLOUD_SECRET_KEY="$(cat neocloud-secret-key)"
+neocloud serve
+```
+
+Use a value of its own, separate from `NEOCLOUD_API_TOKEN`: the server refuses to start if they are the same. It needs the key only for secrets, so apps without them run without it.
+
+**Back up the key before you store the first secret**, in a secret manager or offline, and apart from the backups of PostgreSQL. Whoever has both can read the secrets. The key is the only way to decrypt them, so also keep the originals
+where they were issued or in a secret manager.
+
+##### Restore a server
+
+A restore needs a backup of the whole PostgreSQL, with the schema `neocloud` and the databases of the apps, and the `NEOCLOUD_SECRET_KEY` that was in use when it was made.
+
+1. Restore PostgreSQL, and start the server with that key.
+2. Read `GET /api/apps/NAME/access` for each app. A restored app is ready when `state` is `running` and `problem` is `null`.
+3. Compare grants, settings and secrets with your records. The backup brings back those of its time, so withdraw again what you have withdrawn since, and send rotated secrets again.
+
+With a missing or different key, each app that reads secrets is `failed`, and `problem` says why. The encrypted values stay as they are, so starting the server with the right key brings these apps back. If the key is lost, create a new
+one and send the secrets again, as for [a new key](#replace-the-key).
+
+##### Rotate settings and secrets
+
+1. Create the new credential where it is issued, and keep the old one valid.
+2. Send the new value under the same name with `POST /api/apps/NAME/access`.
+3. Check that the answer is 200 with the `state` `running`, and that the app works.
+4. Revoke the old credential once requests that were under way have ended.
+
+If the app stops with the new value, send the old one again, which starts it. A rollback of the app keeps the new value. For a plain setting, steps 2 and 3 are enough.
+
+##### Replace the key
+
+Secrets stay encrypted with the key that they were sent with, so a new key needs each of them again. Plan for an outage of the apps that read secrets:
+
+1. Note the names of the secrets of each app from `GET /api/apps/NAME/access`, and have all their values ready. The API returns names only.
+2. Back up PostgreSQL, and create and back up the new key under another file name.
+3. Start the server with the new key. Apps that read secrets are `failed` until the next step.
+4. For each app, send **all its secrets in one change**, and check that its `state` is `running`.
+5. Keep the old key for as long as you keep backups that were made with it.
+
+If the old key may have leaked, rotate the secrets themselves too.
 
 #### Many cores and little address space
 

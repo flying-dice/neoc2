@@ -82,6 +82,8 @@ impl Event {
 pub enum Reason {
     /// The archive, its files or its manifest.
     InvalidApp,
+    /// A grant is missing, or a secret cannot be read.
+    NotAllowed,
     NoHandler,
     TooSlow,
     Script,
@@ -95,6 +97,7 @@ impl Reason {
     fn code(self) -> &'static str {
         match self {
             Self::InvalidApp => "invalid_app",
+            Self::NotAllowed => "not_allowed",
             Self::NoHandler => "no_handler",
             Self::TooSlow => "start_too_slow",
             Self::Script => "script_error",
@@ -107,6 +110,9 @@ impl Reason {
     fn message(self) -> &'static str {
         match self {
             Self::InvalidApp => "the archive, its files or its `neocloud.json` are refused",
+            Self::NotAllowed => {
+                "a grant is missing or a secret cannot be read: review the access of the app"
+            }
             Self::NoHandler => "it ended without a handler for requests",
             Self::TooSlow => "it had no handler for requests in time",
             Self::Script => "a script raised an error",

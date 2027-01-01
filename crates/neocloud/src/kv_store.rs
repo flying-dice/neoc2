@@ -716,6 +716,7 @@ mod tests {
         use crate::{
             app::{App, AppFiles, MAIN, Version},
             deployments::Store,
+            policy::Policy,
             postgres::Postgres,
         };
 
@@ -732,7 +733,9 @@ mod tests {
                 files.insert(MANIFEST.to_owned(), manifest.to_string().into_bytes());
             }
             let app = App::new(name(app), AppFiles::from(files)).unwrap();
-            deployed.save(&app).await.ok().expect("not stored")
+            let policy = Policy::new(app.name.clone());
+            let version = deployed.save(&app, &policy).await;
+            version.ok().expect("not stored")
         }
 
         fn sharing(share: Value) -> Option<Value> {

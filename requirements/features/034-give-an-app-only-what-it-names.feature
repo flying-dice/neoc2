@@ -155,6 +155,8 @@ Feature: Give an app only what it names
       nobody sees this
       """
     And I deploy the folder `shop` as `shop`
+    # To run without a manifest takes a grant of its own.
+    And I change the access of `shop` with `{"grant":["legacy"]}`
     When I deploy the folder `lute` as `shop`
     Then `GET /apps/shop/` answers 200 with "Lute /"
     When I go back to version 1 of `shop`

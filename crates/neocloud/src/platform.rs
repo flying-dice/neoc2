@@ -122,8 +122,15 @@ const MODULES: &[Module] = &[
     module(c"@neocloud-host/task", task_functions),
 ];
 
+/// In place of Luau's `print`, for an app whose messages nobody may see.
+fn print_nothing() {}
+
 /// Gives the VM its `require`, for [`MAIN`] and this app, which has a manifest.
 pub fn add_require(vm: &mut Vm, app: Arc<App>) -> Result<(), Error> {
+    if app.hides_messages() {
+        // Before any script runs, so that none can keep the other one.
+        vm.offer(c"print", print_nothing)?;
+    }
     vm.add_require(FilesOfPlatform(app.clone()), MODULES, Granted(app))
 }
 

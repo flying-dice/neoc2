@@ -23,9 +23,13 @@ use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 
 use crate::{
+    access::{self, AccessChange},
     app::{Name, Version},
     apps::{self, AnyError},
-    deployments::{Deployments, NotDeployed, NotRolledBack, NotStored, NotTested, NotThere, Store},
+    deployments::{
+        Deployments, NotDeployed, NotReviewed, NotRolledBack, NotStored, NotTested, NotThere,
+        Review, Store,
+    },
     http::{LARGEST_BODY, path_of, read_body},
     invoke::{LARGEST_ANSWER, LARGEST_REQUEST, TestRequest, version_of},
     logs,
@@ -33,6 +37,9 @@ use crate::{
 
 /// More than a request to an app has, because only operators send these.
 const LONGEST_UPLOAD: Duration = Duration::from_secs(300);
+const LONGEST_ACCESS_CHANGE: Duration = Duration::from_secs(30);
+/// In bytes. All settings and secrets that an app may have fit, also if JSON escapes each character.
+const LARGEST_ACCESS_CHANGE: usize = 2 << 20;
 /// In bytes, of all uploads that are not deployed yet. No app takes of it, so none holds up a deployment.
 const ROOM_FOR_UPLOADS: usize = 64 << 20;
 const NO_ROOM: &str = "the server has no room for the upload now";
@@ -50,8 +57,9 @@ where
 }
 
 /// All that this server can do. Both its routes and what it says about itself come from here, so that they are the same.
-fn operations<S: Store>() -> [Operation<S>; 11] {
+fn operations<S: Store>() -> [Operation<S>; 13] {
     const APP: &str = "/api/apps/{app}";
+    const ACCESS: &str = "/api/apps/{app}/access";
     const DEPLOYMENTS: &str = "/api/apps/{app}/deployments";
     [
         operation(Method::GET, "/api/health", health::<S>),
@@ -69,6 +77,8 @@ fn operations<S: Store>() -> [Operation<S>; 11] {
         operation(Method::POST, "/api/apps/{app}/rollback", roll_back::<S>),
         operation(Method::GET, "/api/apps/{app}/logs", read_logs::<S>),
         operation(Method::POST, "/api/apps/{app}/invoke", invoke::<S>),
+        operation(Method::GET, ACCESS, review_access::<S>),
+        operation(Method::POST, ACCESS, change_access::<S>),
     ]
 }
 
@@ -130,7 +140,15 @@ impl From<NotStored> for Refusal {
 impl From<NotDeployed> for Refusal {
     fn from(problem: NotDeployed) -> Self {
         match problem {
-            NotDeployed::DoesNotRun(problem) => Self(StatusCode::UNPROCESSABLE_ENTITY, problem),
+            NotDeployed::DoesNotRun(not_serving) => {
+                Self(StatusCode::UNPROCESSABLE_ENTITY, not_serving.problem)
+            }
+            NotDeployed::NotAllowed(problem) => {
+                let problem = format!(
+                    "{problem}. Nothing has changed. Operators change what an app gets with `POST /api/apps/NAME/access`"
+                );
+                Self(StatusCode::CONFLICT, problem)
+            }
             NotDeployed::NotStored(problem) => problem.into(),
         }
     }
@@ -371,6 +389,7 @@ async fn invoke<S: Store>(
             let problem = "another version is tested now".to_owned();
             return Err(Refusal(StatusCode::SERVICE_UNAVAILABLE, problem));
         }
+        Err(NotTested::NotAllowed(problem)) => return Err(NotDeployed::NotAllowed(problem).into()),
         Err(NotTested::NotThere(problem)) => {
             let problem_of_store =
                 "the database of the server fails: it cannot start the version now";
@@ -446,6 +465,69 @@ async fn roll_back<S: Store>(
     })
     .await?;
     Ok(Json(answer))
+}
+
+fn view_of_access(name: &Name, review: &Review) -> Value {
+    let mut view = access::view(&review.report);
+    view["name"] = name.to_string().into();
+    view["version"] = review.version.number().into();
+    view["state"] = name_of_state(&review.state).into();
+    view["problem"] = match &review.problem {
+        None => Value::Null,
+        Some(NotDeployed::DoesNotRun(not_serving)) => not_serving.problem.as_str().into(),
+        Some(NotDeployed::NotAllowed(problem)) => problem.to_string().into(),
+        // The details are in the log of the server.
+        Some(NotDeployed::NotStored(_)) => "the database of the server fails".into(),
+    };
+    view
+}
+
+fn not_reviewed(name: &Name, problem: NotReviewed) -> Refusal {
+    match problem {
+        NotReviewed::NoApp => no_app(name),
+        NotReviewed::Refused(problem) => {
+            Refusal(StatusCode::UNPROCESSABLE_ENTITY, problem.to_string())
+        }
+        NotReviewed::NotStored(problem) => problem.into(),
+    }
+}
+
+async fn review_access<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+) -> Result<Json<Value>, Refusal> {
+    let name = name_of(&app)?;
+    // It can keep the first policy of an app from before there were any.
+    to_its_end(async move {
+        let review = deployments.review_access(&name).await;
+        let review = review.map_err(|problem| not_reviewed(&name, problem))?;
+        Ok(Json(view_of_access(&name, &review)))
+    })
+    .await
+}
+
+/// Also succeeds if the app does not run with the change, which is kept. The `state` and the `problem` of the answer say so.
+async fn change_access<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+    Extension(room): Extension<Arc<Semaphore>>,
+    request: Request,
+) -> Result<Json<Value>, Refusal> {
+    let name = name_of(&app)?;
+    let body = read_body(request.into_body(), LONGEST_ACCESS_CHANGE, room, NO_ROOM).await?;
+    if body.content.len() > LARGEST_ACCESS_CHANGE {
+        let problem = format!("the body has more than {} MiB", LARGEST_ACCESS_CHANGE >> 20);
+        return Err(Refusal(StatusCode::PAYLOAD_TOO_LARGE, problem));
+    }
+    let change = AccessChange::parse(body.as_ref());
+    let change = change.map_err(|problem| Refusal(StatusCode::BAD_REQUEST, problem))?;
+    drop(body);
+    to_its_end(async move {
+        let review = deployments.change_access(&name, &change).await;
+        let review = review.map_err(|problem| not_reviewed(&name, problem))?;
+        Ok(Json(view_of_access(&name, &review)))
+    })
+    .await
 }
 
 async fn remove<S: Store>(
