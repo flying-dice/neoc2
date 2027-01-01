@@ -79,7 +79,8 @@ async fn answer(State(files): State<Arc<Files>>, uri: Uri) -> Response {
         (X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (X_FRAME_OPTIONS, "DENY"),
         (REFERRER_POLICY, "no-referrer"),
-        // Apps have the same origin. Without this, one that opens the console in a window could read it.
+        // Apps have the same origin. Without this, one that opens the console in a window could read it. It only helps while the page of the app has another
+        // policy, so `http.rs` drops this header from apps and refuses them service workers. That is no isolation: only another origin would be.
         (
             HeaderName::from_static("cross-origin-opener-policy"),
             "same-origin",
