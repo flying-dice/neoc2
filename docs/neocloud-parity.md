@@ -76,7 +76,7 @@ An app without a `neocloud.json` is a program that calls `serve` of `@lute/net/s
 ## Where each workflow is
 
 **Here** works now. **Planned** has a story in M3. **Deferred** has one outside of M3. Until then, the server answers that the operation is
-[`unsupported`](neocloud-api.md#what-a-server-can-do).
+[`unsupported`](neocloud-api.md#what-a-server-can-do). The columns Console, CLI and MCP name what the original had.
 
 | Workflow | Console | CLI | MCP | Now |
 | --- | --- | --- | --- | --- |
@@ -88,7 +88,7 @@ An app without a `neocloud.json` is a program that calls `serve` of `@lute/net/s
 | Run one folder while working on it | | `dev` | | **Here:** `neocloud dev FOLDER`, which [loads it again on each save](../requirements/features/038-see-each-change-of-an-app-at-once.feature) |
 | Details of an app | Projects, Overview | `apps` | `list_projects` | **Here:** `GET /api/apps/NAME`, one app for each request. `GET /api/apps` lists them |
 | Health, limits and what the server offers | Shell | | `platform_info` | **Here:** `GET /api/health` and `GET /api/capabilities` |
-| See the files of a version | Code | | `get_revision` | **Here:** `GET /api/apps/NAME/deployments/VERSION` lists their paths and sizes. Their contents stay on the server |
+| See the files of a version | Code | | `get_revision` | **Here:** `GET /api/apps/NAME/deployments/VERSION` lists their paths and sizes, and the same path with `/code` gives [the Luau source](neocloud-api.md#find-out-what-is-wrong). The contents of other files stay on the server |
 | Send a test request, also to a version that is not live | Overview | | `invoke_app` | **Here:** `POST /api/apps/NAME/invoke`. A version that is not live [runs in isolation](neocloud-api.md#send-a-test-request), with empty keys and values and without a database. For a live version with settings or secrets from the operator, the answer has [the outcome and the status](neocloud-api.md#where-values-are-hidden) |
 | Read logs | Logs | `logs` | `read_logs` | **Here:** `GET /api/apps/NAME/logs` explains [what happened, when and why](neocloud-api.md#logs), with the source line when available. It keeps the latest entries until the server restarts. The app's own texts are on the output of the server, where warnings of `@neocloud/log` name their app and version |
 | Review, grant and withdraw what an app may use | Environment | `deploy --grant`, `rollback --accept` | `list_grants`, `set_grants`, `grant_module`, `revoke_module`, `grant_history` | **Here:** `GET` and `POST /api/apps/NAME/access` [review and change the current grants](neocloud-api.md#review-and-change-grants) of one app. The first deployment grants what it requests, and an update that requests more waits for a grant |
@@ -101,12 +101,29 @@ An app without a `neocloud.json` is a program that calls `serve` of `@lute/net/s
 | Nodes of a cluster, namespaces and hosts of their own | Cluster | `--namespace` | `cluster_status` | Deferred: [#43] |
 | Telemetry adapters | Adapters | | `list_adapters`, `install_adapter`, `set_adapter_active`, `remove_adapter` | Deferred: [#43] |
 
-The clients themselves are planned too: the CLI in [#20], the console in [#38] and MCP in [#39]. This server has no `/console/` and no `/mcp`.
+An assistant can use MCP again, with [`neocloud mcp`](neocloud-mcp.md). It is a program that the assistant starts and talks to on stdin and stdout, and it calls the API with the operator's token.
+The server itself has no `/mcp`, so a client that is set up with that URL has to change. Of the original tools, `neocloud mcp` has only `platform_info`, `list_apps`, `list_revisions`, `get_revision`, `read_logs`,
+`deploy_app` and `rollback_app`, and the new `get_app`. Their arguments and answers are those in its guide, not the original ones.
+
+Operators have a command line again too, in `neocloud` itself: [Operate NeoCloud from the command line](neocloud-cli.md). Scripts for the original one need changes:
+
+| Before | Now |
+| --- | --- |
+| `apps` | `list`, and `status NAME` for one app |
+| `apps rm` | `remove NAME --yes` |
+| `deploy` | `deploy NAME FOLDER_OR_TGZ`, without `--grant` |
+| `rollback` | `rollback NAME VERSION`, without `--accept`. `history NAME` lists the versions |
+| `logs` | `logs NAME` |
+| `secret set`, `list` and `delete` | `secret NAME KEY` with the value on stdin, `access NAME` and `unset NAME KEY`. `setting NAME KEY` is for values that are not secret |
+| `install` | `source`, `sync` and `promote` |
+
+`access` shows grants. The first `deploy` of an app grants what it requests, and `promote` what its approval names. Any other change of grants needs the API. Previews of a release, test requests, the files of a version, health and capabilities have no command, and are in the API too.
+
+Operators have a console again too ([#38]), which the server has at `/console/`: [Use the NeoCloud console](neocloud-console.md). Its files are in `neocloud` itself, so it works offline. It asks for the operator's token, and keeps it only in memory, until the page is reloaded.
+It can list, deploy, inspect, roll back and remove apps, show their Luau source and logs, send test requests, change grants, settings and secrets, and follow releases. It has no pages for what is planned or deferred above.
 
 [#17]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/17
-[#20]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/20
 [#37]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/37
 [#38]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/38
-[#39]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/39
 [#42]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/42
 [#43]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/43

@@ -1,5 +1,34 @@
 // Each command runs against the local server prepared by server.sh.
 const stories: Record<string, { title: string; steps: [string, string, RegExp][] }> = {
+  "20": {
+    title: "Restore a previous version from the terminal",
+    steps: [
+      ["Check the selected server", "neocloud list | jq -c .apps", /^\[\]$/m],
+      ["Deploy a local folder", "neocloud deploy shop shop | jq '{name,version}'", /"version": 1/],
+      ["Open the morning menu", "echo Live: $(curl -fsS $NEOCLOUD_URL/apps/shop/)", /^Live: Morning menu/m],
+      ["Change the menu and deploy again", "sed -i 's/Morning/Lunch/' shop/main.luau; neocloud deploy shop shop | jq .version", /^2$/m],
+      ["Check the live response", "echo Live: $(curl -fsS $NEOCLOUD_URL/apps/shop/)", /^Live: Lunch menu/m],
+      ["Find both deployments", "neocloud history shop | jq -c '[.deployments[].version]'", /^\[2,1\]$/m],
+      ["Bring breakfast back", "neocloud rollback shop 1 | jq .version", /^1$/m],
+      ["Verify what visitors see", "echo Restored: $(curl -fsS $NEOCLOUD_URL/apps/shop/)", /^Restored: Morning menu/m],
+      ["Check the app state through the API", "api apps/shop | jq '{state,version}'", /"version": 1/],
+      ["Remove the demo app and confirm the server is empty", "neocloud remove shop --yes && neocloud list | jq -c .apps", /^\[\]$/m],
+    ],
+  },
+  "39": {
+    title: "Delegate one release through MCP",
+    steps: [
+      ["Discover the tools with an MCP client", "operator tools | jq -c .", /rollback_app/],
+      ["Check the current version", "operator get_app shop | jq '{state,version}'", /"version": 1/],
+      ["Ask for the recent events", "operator read_logs shop 5 | jq -c '[.logs[].event]'", /^\[".+"/m],
+      ["Deploy the chosen archive through MCP", "operator deploy_app shop Lunch.tar.gz | jq .version", /^2$/m],
+      ["Verify the public response", "echo Live: $(curl -fsS $NEOCLOUD_URL/apps/shop/)", /^Live: Lunch/m],
+      ["Inspect the retained versions", "operator list_revisions shop | jq -c '[.deployments[].version]'", /^\[2,1\]$/m],
+      ["Restore the requested version", "operator rollback_app shop 1 | jq .version", /^1$/m],
+      ["Check the version directly with the server", "api apps/shop | jq '{name,version}'", /"version": 1/],
+      ["Verify breakfast is back", "echo Restored: $(curl -fsS $NEOCLOUD_URL/apps/shop/)", /^Restored: Breakfast/m],
+    ],
+  },
   "35": {
     title: "Diagnose a failed deployment",
     steps: [

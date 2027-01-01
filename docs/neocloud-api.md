@@ -12,7 +12,7 @@ editorial:
 # Write a client for NeoCloud
 
 This is what a client of `neocloud serve` can rely on, whether it is a script, a terminal program, a console or an MCP server. [NEOCLOUD.md](../requirements/NEOCLOUD.md)
-says how to start a server. Coming from the NeoCloud before this one? See [what has changed](neocloud-parity.md).
+says how to start a server, and [the operator guide](neocloud-cli.md) how to use this API through the `neocloud` command. Coming from the NeoCloud before this one? See [what has changed](neocloud-parity.md).
 
 The examples are one script, from top to bottom. The [tests](../requirements/features/030-write-a-client-for-neocloud.feature) run it against a real server and PostgreSQL. To try it
 yourself, start a server for that with an empty database, and **not one that others use**: the example deploys and removes an app `contract-example`. Put it in a file and run it with `sh`, with `NEOCLOUD_URL`,
@@ -292,6 +292,7 @@ Once an app with `@neocloud/env` has a setting or a secret from the operator, th
 | The refusal of a deployment or rollback | That the app failed, with its own text hidden |
 | The output of the server | That an error or a warning happened. `print` writes nothing |
 | `POST /api/apps/NAME/invoke`, for the running live version | `outcome`, `version`, `live`, `status` and `"redacted":true` |
+| `GET /api/apps/NAME/deployments/VERSION/code` | The scripts as they were deployed, unchanged. They have none of these values |
 | `/apps/NAME/` | What the app answers, unchanged |
 
 **The app controls its public answers**, and what it writes to its database, its keys and values, or the registry. Review that code before you give it a secret.
@@ -313,7 +314,7 @@ promotion that does not fit 409.
 
 ## Find out what is wrong
 
-Four of these only read. [A test request](#send-a-test-request) runs the app, with all that the app does for it:
+Five of these only read. [A test request](#send-a-test-request) runs the app, with all that the app does for it:
 
 | Request | Answer, with 200 |
 | --- | --- |
@@ -321,20 +322,25 @@ Four of these only read. [A test request](#send-a-test-request) runs the app, wi
 | `GET /api/apps/NAME` | `APP`, with `problem` |
 | `GET /api/apps/NAME/logs` | `{"logs":[ENTRY, ...]}`, the newest first. `?limit=10` gives fewer, from 1 to 100 |
 | `GET /api/apps/NAME/deployments/VERSION` | `VERSION`, with `entry`, `apis` and `files` |
+| `GET /api/apps/NAME/deployments/VERSION/code` | `{"files":[{"path":"main.luau","source":"..."}, ...]}`, by path |
 | `POST /api/apps/NAME/invoke` | What came of a test request |
 
-After [the release that does not start](#refusals), this shows the server, the app with its problem, the last two entries of its logs, and a version that is not live:
+After [the release that does not start](#refusals), this shows the server, the app with its problem, the last two entries of its logs, and a version that is not live, with its code:
 
 ```sh
 api "$NEOCLOUD_URL/api/health"
 api "$app"
 api "$app/logs?limit=2"
 api "$app/deployments/2"
+api "$app/deployments/2/code"
 ```
 
 - **Health** is 200 whenever the server can answer, and `status` says how it is: `ok`, or `degraded` while PostgreSQL fails to answer, when `database` is `failed`. It is about the server itself. `apps` counts the apps in each state.
 - **`problem`** is the `ENTRY` of the last change of the app if that failed, and `null` once a deployment, a rollback or a start with changed access succeeds. `GET /api/apps/NAME` answers at once, also during a change.
-- **`apis`** lists the modules that the manifest names, and is `null` for an app without one. `files` lists the `path` and the size in `bytes` of each file. File contents and `vars` stay on the server. Like the list of versions, this waits for changes.
+- **`apis`** lists the modules that the manifest names, and is `null` for an app without one. `files` lists the `path` and the size in `bytes` of each file. Like the list of versions, this waits for changes.
+- **`code`** has the `.luau` and `.lua` files of that version as they were deployed, so also a password that somebody wrote into one. Treat it as private: it comes with `Cache-Control: no-store`, so do not keep it either. The contents of all
+  other files, such as `neocloud.json` with its `vars`, stay on the server. Values that an operator has set are in no file, so this answers the same with them. Bytes that are not UTF-8 are replaced. The files have up to 8 MiB
+  together, and more as JSON, which escapes some characters. This waits for changes too.
 
 ### Logs
 

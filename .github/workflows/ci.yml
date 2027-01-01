@@ -98,3 +98,106 @@ jobs:
         with:
           key: ${{ steps.build-cache.outputs.cache-primary-key }}
           path: *build-paths
+
+  # The page that `neocloud serve` has at /console/: its own checks, and then Chromium against the program with a real PostgreSQL.
+  # Only this job needs Bun and Node. All Rust builds take the page from crates/neocloud/console.tar.gz, which this compares with its source.
+  console:
+    if: github.event.deleted == false
+    name: console
+    # Not in the container of the other jobs, because the runner has Node and the libraries of Chromium.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_BUILD_JOBS: 4
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      # A push to another branch than the default one skips the rest if nothing in it can change the console or the server. In doubt, it runs.
+      - name: See what has changed
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # Neither is built from these. Everything that is not here counts, also what is new.
+          others='^((\.devcontainer|\.gitlab|bench|benchmarks|decisions|docker|docs|requirements|scripts|spotlight)/|crates/(luau-analyze|minimal-host|module-bindgen|native-release|neoc-cli|neoc-disk|neoc-install|orchard|orchard-native|orchard-picked-native)/|[^/]*\.md$|\.gitlab-ci\.yml$)'
+          needed=true
+          if [[ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ]] &&
+            files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$DEFAULT_BRANCH...$GITHUB_SHA" --jq '.files[] | .filename, (.previous_filename // empty)') &&
+            # GitHub lists no more than 300 files.
+            (($(wc -l <<< "$files") < 300)) && ! grep --quiet --invert-match --extended-regexp "$others" <<< "$files"; then
+            needed=false
+          fi
+          echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        if: steps.changes.outputs.needed == 'true'
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Install Bun, ccache and PostgreSQL
+        if: steps.changes.outputs.needed == 'true'
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/bun" bun@1.5.0
+          echo "$RUNNER_TEMP/bun/bin" >> "$GITHUB_PATH"
+          packages=(ccache)
+          # The runner has one already, which needs no other version beside it.
+          compgen -G '/usr/lib/postgresql/*/bin/initdb' > /dev/null || packages+=(postgresql)
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends "${packages[@]}"
+      # Before the server, so that a page that is out of date does not wait for it.
+      - name: Check the console
+        if: steps.changes.outputs.needed == 'true'
+        run: bash crates/neocloud/console/scripts/ci.sh frontend
+      - name: Prepare the build of the server
+        if: steps.changes.outputs.needed == 'true'
+        run: |
+          # Without the other components and targets of rust-toolchain.toml, which only other tests need.
+          toolchain=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/target/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_EXTRAFILES=$(c++ -print-prog-name=cc1plus):$(command -v as)" >> "$GITHUB_ENV"
+      - name: Restore build cache
+        if: steps.changes.outputs.needed == 'true'
+        id: build-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: neoc-v1-console-${{ hashFiles('rust-toolchain.toml', '.cargo/**') }}-${{ github.sha }}
+          restore-keys: neoc-v1-console-${{ hashFiles('rust-toolchain.toml', '.cargo/**') }}-
+          path: &console-build-paths |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/ccache
+            target/debug
+      - name: Build the server
+        if: steps.changes.outputs.needed == 'true'
+        env:
+          CXX: ccache c++
+          CCACHE_MAXSIZE: 1G
+          CCACHE_COMPILERCHECK: content
+        run: |
+          ulimit -d 4000000
+          cargo build --locked --package neocloud --bin neocloud
+      - name: Use the console in Chromium
+        if: steps.changes.outputs.needed == 'true'
+        env:
+          CONSOLE_SCREENSHOTS: ${{ runner.temp }}/console-screenshots
+        run: bash crates/neocloud/console/scripts/ci.sh lifecycle
+      # The script makes no picture that could show the token.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: console-screenshots
+          path: ${{ runner.temp }}/console-screenshots
+          if-no-files-found: ignore
+          overwrite: true
+      - name: Publish build cache
+        if: github.ref_name == github.event.repository.default_branch && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+          path: *console-build-paths

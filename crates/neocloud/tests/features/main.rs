@@ -12,7 +12,11 @@ mod deploying;
 #[cfg(unix)]
 mod diagnosing;
 #[cfg(unix)]
+mod mcp;
+#[cfg(unix)]
 mod neighbours;
+#[cfg(unix)]
+mod operating;
 #[cfg(unix)]
 mod releases;
 #[cfg(unix)]
@@ -57,12 +61,16 @@ struct World {
     #[cfg(unix)]
     clients: Option<neighbours::Clients>,
     #[cfg(unix)]
+    operating: operating::Operating,
+    #[cfg(unix)]
     releasing: releasing::Releasing,
     #[cfg(unix)]
     holds_lock: Option<sqlx::PgConnection>,
     /// What the examples of the contract have printed.
     #[cfg(unix)]
     examples: Option<std::process::Output>,
+    #[cfg(unix)]
+    assistant: mcp::Assistant,
     /// In KiB, of the program.
     peak_memory: usize,
 }
@@ -82,11 +90,15 @@ impl World {
             #[cfg(unix)]
             clients: None,
             #[cfg(unix)]
+            operating: operating::Operating::default(),
+            #[cfg(unix)]
             releasing: releasing::Releasing::default(),
             #[cfg(unix)]
             holds_lock: None,
             #[cfg(unix)]
             examples: None,
+            #[cfg(unix)]
+            assistant: mcp::Assistant::default(),
             peak_memory: 0,
         }
     }

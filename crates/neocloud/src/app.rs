@@ -138,6 +138,14 @@ impl AppFiles {
         contents.map(|(path, content)| (path.as_str(), content.as_slice()))
     }
 
+    /// Those with Luau in them. A `.luaurc`, the manifest with its `vars` and pages are none.
+    pub fn scripts(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        self.iter().filter(|(path, _)| {
+            let extension = Path::new(path).extension();
+            extension.is_some_and(|extension| extension == "luau" || extension == "lua")
+        })
+    }
+
     pub fn get(&self, path: &str) -> Option<&[u8]> {
         self.contents.get(path).map(Vec::as_slice)
     }
@@ -413,6 +421,12 @@ impl App {
         Self::with_manifest(name, files, manifest)
     }
 
+    /// Unlike in [`Self::from_folder`], the folder can have any name.
+    pub fn from_named_folder(name: Name, folder: &Path) -> Result<Self, String> {
+        let files = AppFiles::read_from(folder).map_err(|problem| format!("{name}: {problem}"))?;
+        Self::new(name, files)
+    }
+
     /// `archive` is a `.tar.gz` of its folder.
     pub fn from_archive(name: Name, archive: &[u8]) -> Result<Self, String> {
         let files =
@@ -495,6 +509,21 @@ mod tests {
             let with: Vec<String> = paths(&files);
             assert_eq!(with, [MAIN, manifest::FILE, "public/index.html"]);
         }
+    }
+
+    #[test]
+    fn scripts_are_only_the_files_with_luau() {
+        let files = unpack(&[
+            (MAIN, EntryType::Regular, b"1"),
+            ("a/b.lua", EntryType::Regular, b"2"),
+            (".luaurc", EntryType::Regular, b"{}"),
+            (manifest::FILE, EntryType::Regular, b"{}"),
+            ("public/index.html", EntryType::Regular, b"<p>"),
+        ]);
+        let files = files.unwrap();
+        assert_eq!(files.iter().count(), 5);
+        let expected: [(&str, &[u8]); 2] = [("a/b.lua", b"2"), (MAIN, b"1")];
+        assert_eq!(files.scripts().collect::<Vec<_>>(), expected);
     }
 
     #[test]

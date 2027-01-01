@@ -1,4 +1,4 @@
-//! NeoCloud's server, which runs apps and gives them the requests for their URLs.
+//! NeoCloud's server, which runs apps and gives them the requests for their URLs, and the commands for its operators.
 
 mod access;
 mod api;
@@ -6,6 +6,7 @@ mod app;
 mod apps;
 mod assets;
 mod body;
+mod console;
 mod crypto;
 mod database;
 mod deployments;
@@ -20,6 +21,7 @@ mod kv_store;
 mod library;
 mod logs;
 mod manifest;
+mod operator;
 mod platform;
 mod policy;
 mod postgres;
@@ -47,6 +49,7 @@ use std::{
 };
 
 use app_databases::AppDatabases;
+use axum::Router;
 use luau_vm::CountingAllocator;
 use neoc_packages::new_files;
 use sqlx::postgres::PgConnectOptions;
@@ -55,7 +58,7 @@ use tokio::net::TcpListener;
 use crate::{
     app::{App, Version},
     apps::Apps,
-    deployments::Deployments,
+    deployments::{Deployments, Store},
     kv_store::KvStore,
     policy::{SECRET_KEY_VARIABLE, SecretKey},
     postgres::Postgres,
@@ -70,6 +73,21 @@ const USAGE: &str = "\
 usage: neocloud dev [--listen ADDRESS] FOLDER
        neocloud init [FOLDER]
        neocloud serve [--listen ADDRESS]
+       neocloud mcp
+       neocloud [--server URL] list
+       neocloud [--server URL] status NAME
+       neocloud [--server URL] deploy NAME FOLDER_OR_TGZ
+       neocloud [--server URL] history NAME
+       neocloud [--server URL] logs NAME [--limit N]
+       neocloud [--server URL] access NAME
+       neocloud [--server URL] setting NAME KEY
+       neocloud [--server URL] secret NAME KEY
+       neocloud [--server URL] unset NAME KEY
+       neocloud [--server URL] rollback NAME VERSION
+       neocloud [--server URL] remove NAME --yes
+       neocloud [--server URL] source NAME [OWNER/REPO ASSET [--pin TAG] [--automatic] [--resume]]
+       neocloud [--server URL] sync NAME [OWNER/REPO ASSET TAG FILE]
+       neocloud [--server URL] promote NAME
        neocloud -h | --help | -V | --version";
 
 const DEFAULT_ADDRESS: &str = "127.0.0.1:8080";
@@ -81,6 +99,8 @@ const LISTEN_VARIABLE: &str = "NEOCLOUD_LISTEN";
 const DATABASE_VARIABLE: &str = "NEOCLOUD_DATABASE_URL";
 /// What every request to the API has to bring.
 const TOKEN_VARIABLE: &str = "NEOCLOUD_API_TOKEN";
+/// The server that `mcp` and the commands for operators reach. For the latter, the flag `--server` wins.
+const SERVER_VARIABLE: &str = "NEOCLOUD_URL";
 
 /// What `--help` shows.
 fn help() -> String {
@@ -94,16 +114,36 @@ commands:
   dev FOLDER     answers requests with the app in FOLDER, and loads it again when its files change
   init [FOLDER]  writes a first app into FOLDER, by default the current one. Changes no file that is there
   serve          answers with all apps that are deployed to it, and has the API to deploy them
+  mcp            gives an assistant the API of a running server, as an MCP server on stdin and stdout
+
+commands for operators of a server, each of which prints its answer as one line of JSON:
+  list      shows all apps
+  status    shows an app, and why its last change failed
+  deploy    deploys a folder or a `.tar.gz`. Of a folder, it sends only the files of the app
+  history   shows the versions of an app
+  logs      shows what happened to an app, the newest first
+  access    shows what an app may use, and the names of its settings and secrets
+  setting   sets a setting to exactly what comes on stdin, as in: printf %s fast | neocloud setting shop MODE
+  secret    the same for a secret
+  unset     removes a setting or a secret
+  rollback  goes back to a version
+  remove    deletes an app with all its versions
+  source    shows where the releases of an app come from, or sets all of it
+  sync      fetches the release that the source names, or sends the one in FILE
+  promote   makes a release live with the approval on stdin:
+            {{\"repository\":\"OWNER/REPO\",\"asset\":\"ASSET\",\"tag\":\"TAG\",\"sha256\":\"SHA256\",\"grant\":[]}}
 
 flags:
   --listen ADDRESS  where the server listens, by default {DEFAULT_ADDRESS}
+  --server URL      the server of the operator: HTTPS, or HTTP on this computer
   -h, --help        shows this
   -V, --version     shows the version
 
 environment:
   {LISTEN_VARIABLE}        the same as --listen, which wins
   {DATABASE_VARIABLE}  the address of a PostgreSQL. `serve` needs it, and with it apps have databases.
-  {TOKEN_VARIABLE}     what every request to the API has to bring. `serve` needs it.
+  {TOKEN_VARIABLE}     what every request to the API has to bring. `serve` and `mcp` need it. So do the commands for operators.
+  {SERVER_VARIABLE}           the same as --server, which wins. `mcp` needs it, and has no flag for it
   {SECRET_KEY_VARIABLE}    64 hexadecimal digits that encrypt the secrets of apps. `serve` needs it only for secrets."
     )
 }
@@ -132,6 +172,9 @@ fn run() -> Outcome<()> {
         }
         Command::Init(folder) => tell(&init(&folder, &address(None))?),
         Command::Serve => match runtime()?.block_on(serve(&address(listen)))? {},
+        // Returns once the assistant closes stdin. Stdout is only for the protocol.
+        Command::Mcp => neocloud_mcp::run()?,
+        Command::Operate(call) => tell(&call.run()?),
     }
     Ok(())
 }
@@ -197,6 +240,10 @@ enum Command {
     /// With the folder for a new app.
     Init(PathBuf),
     Serve,
+    /// Starts no server of its own, and needs no database.
+    Mcp,
+    /// Asks a server that runs already.
+    Operate(operator::Call),
     Help,
     Version,
 }
@@ -231,6 +278,18 @@ impl Command {
         }
         Ok(Self::Init(folder.unwrap_or_else(|| ".".into())))
     }
+
+    /// `arguments` are those behind `mcp`. The problem does not repeat them, because one can be a token.
+    fn parse_mcp(mut arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
+        match arguments.next() {
+            None => Ok(Self::Mcp),
+            Some(argument) => Self::of_flag(&argument).ok_or_else(|| {
+                format!(
+                    "`mcp` takes no arguments. Set {SERVER_VARIABLE} and {TOKEN_VARIABLE} instead"
+                )
+            }),
+        }
+    }
 }
 
 impl Arguments {
@@ -249,6 +308,12 @@ impl Arguments {
         }
         if name == "init" {
             return without_listen(Command::parse_init(arguments)?);
+        }
+        if name == "mcp" {
+            return without_listen(Command::parse_mcp(arguments)?);
+        }
+        if operator::is_command(&name) {
+            return without_listen(operator::parse(name, arguments)?);
         }
         let takes_folder = match name.to_str() {
             Some("dev") => true,
@@ -365,8 +430,18 @@ async fn serve(address: &str) -> Outcome<Infallible> {
     let deployments = Arc::new(Deployments::new(apps.clone(), store, key));
     deployments.restore().await.map_err(failed)?;
     say_where("NeoCloud", &listener, "/")?;
-    let router = api::router(deployments, token).fallback_service(http::router(apps));
-    http::serve(listener, router).await
+    http::serve(listener, router(deployments, token, apps)?).await
+}
+
+/// The API, the console, and the apps for everything else.
+fn router<S: Store>(
+    deployments: Arc<Deployments<S>>,
+    token: String,
+    apps: Arc<Apps>,
+) -> io::Result<Router> {
+    // The check of the token is only on the routes of the API, so everyone can load the console.
+    let router = api::router(deployments, token).merge(console::router()?);
+    Ok(router.fallback_service(http::router(apps)))
 }
 
 fn say_where(what: &str, listener: &TcpListener, path: &str) -> io::Result<()> {
@@ -402,10 +477,24 @@ mod tests {
             ("serve --listen a -V", Command::Version),
             ("init shop --help", Command::Help),
             ("init -V", Command::Version),
+            ("mcp --help", Command::Help),
+            ("mcp -V", Command::Version),
         ] {
             let parsed = parse(line).map(|parsed| parsed.command);
             assert_eq!(parsed, Ok(command), "{line}");
         }
+    }
+
+    #[test]
+    fn commands_for_operators_are_told_from_the_others() {
+        for line in ["list", "--server https://example.com status shop"] {
+            let parsed = parse(line).map(|parsed| parsed.command);
+            assert!(matches!(parsed, Ok(Command::Operate(_))), "{line}");
+        }
+        let help = parse("deploy --help").map(|parsed| parsed.command);
+        assert_eq!(help, Ok(Command::Help));
+        let problem = "--server comes before a command for a server, such as `list`";
+        assert_eq!(parse("--server a dev shop"), Err(problem.to_owned()));
     }
 
     #[test]
@@ -436,6 +525,37 @@ mod tests {
             let last = text.lines().last().unwrap();
             assert!(last.starts_with(start), "{address}: {last}");
             assert!(last.ends_with(&format!("/apps/shop{index}/")), "{last}");
+        }
+    }
+
+    #[test]
+    fn an_assistant_needs_only_the_command() {
+        let expected = Arguments {
+            listen: None,
+            command: Command::Mcp,
+        };
+        assert_eq!(parse("mcp"), Ok(expected));
+    }
+
+    #[test]
+    fn a_token_behind_mcp_is_not_repeated() {
+        let problem = "`mcp` takes no arguments. Set NEOCLOUD_URL and NEOCLOUD_API_TOKEN instead";
+        for line in [
+            "mcp secret",
+            "mcp -secret",
+            "mcp --api-token secret",
+            "mcp --api-token=secret",
+            "mcp --listen a",
+        ] {
+            assert_eq!(parse(line), Err(problem.to_owned()), "{line}");
+        }
+    }
+
+    #[test]
+    fn the_help_names_what_an_assistant_needs() {
+        let help = help();
+        for text in ["       neocloud mcp\n", "  mcp  ", "  NEOCLOUD_URL  "] {
+            assert!(help.contains(text), "{text}: {help}");
         }
     }
 

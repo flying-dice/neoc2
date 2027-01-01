@@ -68,7 +68,22 @@ fn source_of(world: &World, app: &str) -> Value {
     serde_json::from_str(&response.body).unwrap()
 }
 
-/// Names what the source shows, as an operator does who has looked at it. A step can name another repository and asset, with the digest that waits.
+/// The body of a promotion. Names what the source shows, as an operator does who has looked at it.
+pub fn approval_of(world: &World, app: &str, tag: &str, grants: &str) -> Value {
+    let source = source_of(world, app);
+    let sha256 = source["candidate"]["sha256"].as_str();
+    let sha256 = sha256.unwrap_or_else(|| panic!("nothing waits: {source}"));
+    let grants: Vec<_> = grants.split(", ").collect();
+    json!({
+        "repository": source["repository"],
+        "asset": source["asset"],
+        "tag": tag,
+        "sha256": sha256,
+        "grant": grants,
+    })
+}
+
+/// A step can name another repository and asset, with the digest that waits.
 #[when(
     regex = "^I promote `([^`]+)` of `([^`]+)` with `([^`]+)`(?: from `([^`]+)` and `([^`]+)`)?$"
 )]
@@ -80,17 +95,7 @@ fn promote(
     repository: String,
     asset: String,
 ) {
-    let source = source_of(world, &app);
-    let sha256 = source["candidate"]["sha256"].as_str();
-    let sha256 = sha256.unwrap_or_else(|| panic!("nothing waits: {source}"));
-    let grants: Vec<_> = grants.split(", ").collect();
-    let mut body = json!({
-        "repository": source["repository"],
-        "asset": source["asset"],
-        "tag": tag,
-        "sha256": sha256,
-        "grant": grants,
-    });
+    let mut body = approval_of(world, &app, &tag, &grants);
     if !repository.is_empty() {
         body["repository"] = repository.into();
         body["asset"] = asset.into();

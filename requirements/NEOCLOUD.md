@@ -196,7 +196,9 @@ export NEOCLOUD_DATABASE_URL=postgres://USER:PASSWORD@localhost/neocloud NEOCLOU
 neocloud serve
 ```
 
-Once it says where it is, this deploys the folder `hello`. The archive is a file first, so that nothing is sent if `tar` cannot read all of the folder:
+Once it says where it is, `neocloud --server http://127.0.0.1:8080 deploy hello ./hello` deploys the folder `hello`, with the same `NEOCLOUD_API_TOKEN` in the environment. [Operate NeoCloud from the command line](../docs/neocloud-cli.md) has this and the other commands for operators, also for CI.
+
+The same through the API, as in the examples below, needs only `tar` and `curl`. The archive is a file first, so that nothing is sent if `tar` cannot read all of the folder:
 
 ```sh
 tar -czf hello.tar.gz -C hello . &&
@@ -226,6 +228,9 @@ curl --json '{"version": 3, "path": "/"}' -H "Authorization: Bearer TOKEN" http:
 
 [Write a client for NeoCloud](../docs/neocloud-api.md) is the contract of this API, with its refusals and what to do when a server lacks an operation. [From the NeoCloud before this one](../docs/neocloud-parity.md)
 says what has changed since, and what is still to come.
+
+`neocloud mcp` lets an assistant [look at a server, and deploy or roll back an app](features/046-delegate-neocloud-tasks.feature), with the permissions of the same API. The assistant starts it and talks to it on stdin and stdout.
+The server has no `/mcp`. [Connect an assistant](../docs/neocloud-mcp.md) has the setup.
 
 **Before you update a server from before there were versions, make a backup of its database.** The new one changes it when it starts, and the old one cannot use it any more then.
 

@@ -51,6 +51,9 @@ const LONGEST_WRITE: Duration = Duration::from_secs(10);
 /// In bytes. The system asks for more of an answer only once a good part of its buffer is empty. One that grows by itself would take a slow client longer than
 /// [`LONGEST_WRITE`].
 const SEND_BUFFER: usize = 128 << 10;
+/// No answer of an app has this header. With it, a service worker of the app could answer for paths outside of the app. All apps and the console have the same
+/// origin, so it could take the token that somebody gives the console. Without it, a browser keeps the worker below the folder of its script.
+const WORKER_SCOPE: &str = "service-worker-allowed";
 
 /// The URL of an app, without the server.
 pub fn path_of(app: &Name) -> String {
@@ -248,9 +251,63 @@ fn response_of(answer: Answer) -> Option<Response> {
     for (name, value) in answer.headers {
         let name = HeaderName::from_bytes(&name).ok()?;
         let value = HeaderValue::from_bytes(&value).ok()?;
-        if !OF_THE_CONNECTION.contains(&name) {
+        if !OF_THE_CONNECTION.contains(&name) && name.as_str() != WORKER_SCOPE {
             response.headers_mut().append(name, value);
         }
     }
     Some(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn answer_with(headers: &[(&str, &str)]) -> Answer {
+        let headers = headers.iter();
+        let headers =
+            headers.map(|(name, value)| (name.as_bytes().into(), value.as_bytes().into()));
+        Answer {
+            status: b"200 OK".to_vec(),
+            headers: headers.collect(),
+            body: Body::new(Arc::new(Semaphore::new(0))),
+        }
+    }
+
+    #[test]
+    fn a_worker_of_an_app_stays_below_its_script() {
+        for name in [
+            "Service-Worker-Allowed",
+            "service-worker-allowed",
+            "SERVICE-WORKER-ALLOWED",
+        ] {
+            // Twice, since each header of an answer is added for itself.
+            let answer = answer_with(&[
+                (name, "/"),
+                ("Content-Type", "text/javascript"),
+                (name, "/console/"),
+            ]);
+            let response = response_of(answer).unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{name}");
+            assert!(!response.headers().contains_key(WORKER_SCOPE), "{name}");
+            assert_eq!(response.headers()["content-type"], "text/javascript");
+        }
+    }
+
+    #[test]
+    fn all_other_headers_of_an_app_stay() {
+        let sent = [
+            ("cache-control", "no-cache"),
+            ("service-worker", "script"),
+            ("set-cookie", "a=1"),
+            ("set-cookie", "b=2"),
+            ("x-service-worker-allowed", "/"),
+        ];
+        let response = response_of(answer_with(&sent)).unwrap();
+        let headers = response.headers().iter();
+        let headers = headers.map(|(name, value)| (name.as_str(), value.to_str().unwrap()));
+        let mut headers: Vec<_> = headers.collect();
+        // Stable, so that the two cookies keep their order.
+        headers.sort_by_key(|(name, _)| *name);
+        assert_eq!(headers, sent);
+    }
 }

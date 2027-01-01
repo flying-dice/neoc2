@@ -14,7 +14,7 @@ use axum::{
     handler::Handler,
     http::{
         Method, StatusCode, Uri,
-        header::{AUTHORIZATION, WWW_AUTHENTICATE},
+        header::{AUTHORIZATION, CACHE_CONTROL, WWW_AUTHENTICATE},
     },
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -26,11 +26,11 @@ use tokio::sync::Semaphore;
 
 use crate::{
     access::{self, AccessChange},
-    app::{Name, Version},
+    app::{App, Name, Version},
     apps::{self, AnyError},
     deployments::{
-        Deployments, NotDeployed, NotReviewed, NotRolledBack, NotStored, NotTested, NotThere,
-        Review, Store,
+        Deployments, KeptVersion, NotDeployed, NotReviewed, NotRolledBack, NotStored, NotTested,
+        NotThere, Review, Store,
     },
     feed,
     http::{LARGEST_BODY, path_of, read_body},
@@ -72,7 +72,7 @@ where
 }
 
 /// All that this server can do. Both its routes and what it says about itself come from here, so that they are the same.
-fn operations<S: Store>() -> [Operation<S>; 18] {
+fn operations<S: Store>() -> [Operation<S>; 19] {
     const APP: &str = "/api/apps/{app}";
     const ACCESS: &str = "/api/apps/{app}/access";
     const DEPLOYMENTS: &str = "/api/apps/{app}/deployments";
@@ -89,6 +89,11 @@ fn operations<S: Store>() -> [Operation<S>; 18] {
             Method::GET,
             "/api/apps/{app}/deployments/{version}",
             look_at_version::<S>,
+        ),
+        operation(
+            Method::GET,
+            "/api/apps/{app}/deployments/{version}/code",
+            read_code::<S>,
         ),
         operation(Method::POST, "/api/apps/{app}/rollback", roll_back::<S>),
         operation(Method::GET, "/api/apps/{app}/logs", read_logs::<S>),
@@ -320,16 +325,8 @@ async fn look_at_version<S: Store>(
     State(deployments): State<Arc<Deployments<S>>>,
     Path((app, version)): Path<(String, String)>,
 ) -> Result<Json<Value>, Refusal> {
-    let name = name_of(&app)?;
-    let version = version.parse().ok().and_then(Version::new).ok_or_else(|| {
-        let problem = "a version is a whole number from 1".to_owned();
-        Refusal(StatusCode::BAD_REQUEST, problem)
-    })?;
-    let found = deployments.inspect(&name, version).await;
-    let (kept, app, is_live) = found.map_err(|problem| {
-        let problem_of_store = "the database of the server fails: it cannot give the version now";
-        not_there(problem, &name, Some(version), problem_of_store)
-    })?;
+    let (kept, app, is_live) = inspect(&deployments, &app, &version).await?;
+    let version = kept.version;
     let files = app.files.iter();
     let files = files.map(|(path, content)| json!({ "path": path, "bytes": content.len() }));
     let apis = app.manifest.as_ref().map(|manifest| manifest.apis());
@@ -342,6 +339,39 @@ async fn look_at_version<S: Store>(
         "apis": apis,
         "files": files.collect::<Vec<_>>(),
     })))
+}
+
+/// The scripts of a version as they were deployed, and no other file. So no value of an operator is in them, and the `vars` of the manifest stay here.
+/// Together they are no larger than an app may be. Nothing on the way may keep them.
+async fn read_code<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path((app, version)): Path<(String, String)>,
+) -> Result<Response, Refusal> {
+    let (_, app, _) = inspect(&deployments, &app, &version).await?;
+    let files = app.files.scripts().map(|(path, content)| {
+        // A string in a script can have any bytes, but JSON cannot.
+        json!({ "path": path, "source": String::from_utf8_lossy(content) })
+    });
+    let answer = json!({ "files": files.collect::<Vec<_>>() });
+    Ok(([(CACHE_CONTROL, "no-store")], Json(answer)).into_response())
+}
+
+/// What [`Deployments::inspect`] finds for the texts of a path.
+async fn inspect<S: Store>(
+    deployments: &Deployments<S>,
+    app: &str,
+    version: &str,
+) -> Result<(KeptVersion, App, bool), Refusal> {
+    let name = name_of(app)?;
+    let version = version.parse().ok().and_then(Version::new).ok_or_else(|| {
+        let problem = "a version is a whole number from 1".to_owned();
+        Refusal(StatusCode::BAD_REQUEST, problem)
+    })?;
+    let found = deployments.inspect(&name, version).await;
+    found.map_err(|problem| {
+        let problem_of_store = "the database of the server fails: it cannot give the version now";
+        not_there(problem, &name, Some(version), problem_of_store)
+    })
 }
 
 /// `version` is the one that was asked for, and `problem_of_store` what to say if nobody knows.
@@ -614,18 +644,15 @@ async fn to_its_end<T: Send + 'static>(
 
 #[cfg(test)]
 mod tests {
+    use axum::body::Body;
+    use hyper::service::Service;
+    use hyper_util::service::TowerToHyperService;
     use tokio::{task::yield_now, time::timeout};
 
     use super::*;
     use crate::{
-        app::App,
-        apps::Apps,
-        deployments::{KeptRelease, KeptVersion},
-        feed::Feed,
-        github::Source,
-        kv_store::KvStore,
-        manifest::LONGEST_VAR,
-        policy::Policy,
+        apps::Apps, deployments::KeptRelease, feed::Feed, github::Source, kv_store::KvStore,
+        manifest::LONGEST_VAR, policy::Policy,
     };
 
     /// Each load waits for a permit, and then finds nothing. Access changes ask for no more than that.
@@ -758,5 +785,48 @@ mod tests {
         assert_eq!(taken(), 0);
         // There is a place again. The store does not have the app.
         assert_eq!(refusal("shop", body).await, StatusCode::NOT_FOUND);
+    }
+
+    /// As the server has them, all together.
+    #[tokio::test]
+    async fn everyone_gets_the_console_and_only_the_token_gets_the_api() {
+        let apps = Arc::new(Apps::new(1, 0, None, KvStore::in_memory()));
+        let store = Held(Arc::new(Semaphore::new(0)));
+        let deployments = Arc::new(Deployments::new(apps.clone(), store, None));
+        let router = crate::router(deployments, "token".to_owned(), apps).unwrap();
+        let service = TowerToHyperService::new(router);
+        for (method, path, token, expected) in [
+            ("GET", "/console/", None, 200),
+            ("HEAD", "/console/", None, 200),
+            ("GET", "/console", None, 308),
+            ("GET", "/console/p/shop/logs", None, 200),
+            ("GET", "/console/assets/no.js", None, 404),
+            ("GET", "/console/api/apps", None, 404),
+            ("GET", "/console/api/apps", Some("token"), 404),
+            ("POST", "/console/", Some("token"), 405),
+            ("GET", "/api/apps", None, 401),
+            ("GET", "/api/apps", Some("other"), 401),
+            ("GET", "/api/apps", Some("token"), 200),
+            ("GET", "/api/capabilities", None, 401),
+            ("GET", "/api/apps/shop/deployments/1/code", None, 401),
+            (
+                "GET",
+                "/api/apps/shop/deployments/1/code",
+                Some("token"),
+                404,
+            ),
+            ("GET", "/api/no", None, 401),
+            ("GET", "/", None, 404),
+            ("GET", "/consoles/", None, 404),
+            ("GET", "/apps/console/", None, 404),
+        ] {
+            let mut request = Request::builder().method(method).uri(path);
+            if let Some(token) = token {
+                request = request.header(AUTHORIZATION, format!("Bearer {token}"));
+            }
+            let request = request.body(Body::empty()).unwrap();
+            let status = service.call(request).await.unwrap().status();
+            assert_eq!(status.as_u16(), expected, "{method} {path} {token:?}");
+        }
     }
 }
