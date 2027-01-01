@@ -137,14 +137,29 @@ enum Backend {
 #[derive(Default)]
 struct Memory {
     private: BTreeMap<Name, BTreeMap<String, String>>,
-    /// Only its owner gets here, since no other app is deployed.
     registry: BTreeMap<String, String>,
+    /// With any app. Otherwise only the owner has the registry, since no other app is deployed.
+    shares_registry: bool,
+}
+
+impl Memory {
+    fn may_use_registry(&self, app: &Name) -> bool {
+        self.shares_registry || owns_registry(app)
+    }
 }
 
 impl KvStore {
     /// For `dev`. Ends with the server.
     pub fn in_memory() -> Self {
         Self::new(Backend::Memory(Mutex::default()))
+    }
+
+    /// For the test of one version, which alone uses it. Its registry is shared, whatever the real owner shares, and has only what that version puts there.
+    pub fn for_one_test() -> Self {
+        Self::new(Backend::Memory(Mutex::new(Memory {
+            shares_registry: true,
+            ..Memory::default()
+        })))
     }
 
     /// For `serve`, with the administrator's login. [`crate::postgres::Postgres::new`] has to come before, because it makes the schema and the versions.
@@ -246,7 +261,7 @@ impl KvStore {
         encode_registry_entry(app, key, value)?;
         let is_shared = self.in_turn(app, async {
             match &self.backend {
-                Backend::Memory(_) => Ok(owns_registry(app)),
+                Backend::Memory(memory) => Ok(lock(memory).may_use_registry(app)),
                 Backend::Postgres(pool) => {
                     let mut connection = pool.acquire().await?;
                     may_use_registry(&mut connection, app).await
@@ -264,11 +279,12 @@ impl KvStore {
         let is_shared = self.in_turn(app, async {
             match &self.backend {
                 Backend::Memory(memory) => {
-                    let is_owner = owns_registry(app);
-                    if is_owner {
-                        lock(memory).registry.insert(key.to_owned(), value);
+                    let mut memory = lock(memory);
+                    let is_shared = memory.may_use_registry(app);
+                    if is_shared {
+                        memory.registry.insert(key.to_owned(), value);
                     }
-                    Ok(is_owner)
+                    Ok(is_shared)
                 }
                 Backend::Postgres(pool) => publish(pool, app, &value).await,
             }
@@ -286,13 +302,15 @@ impl KvStore {
         let limit = limit.min(MOST_LISTED);
         let entries = self.in_turn(app, async {
             match &self.backend {
-                Backend::Memory(memory) => Ok(owns_registry(app).then(|| {
+                Backend::Memory(memory) => {
                     let memory = lock(memory);
-                    let entries = memory.registry.iter().take(limit);
-                    entries
-                        .map(|(name, value)| (name.clone(), value.clone()))
-                        .collect::<Vec<_>>()
-                })),
+                    Ok(memory.may_use_registry(app).then(|| {
+                        let entries = memory.registry.iter().take(limit);
+                        entries
+                            .map(|(name, value)| (name.clone(), value.clone()))
+                            .collect::<Vec<_>>()
+                    }))
+                }
                 Backend::Postgres(pool) => published(pool, app, limit).await,
             }
         });
@@ -669,6 +687,21 @@ mod tests {
         assert_eq!(list, Err(KvError::NotShared));
     }
 
+    #[tokio::test]
+    async fn in_a_test_any_app_has_a_registry_for_its_own_entry() {
+        let store = KvStore::for_one_test();
+        let notes = name("notes");
+        let value = json!("me");
+        let valid = store.validate_registry_put(&notes, "notes", &value).await;
+        assert_eq!(valid, Ok(()));
+        assert_eq!(store.registry_list(&notes, 10).await, Ok(Vec::new()));
+        assert_eq!(store.registry_put(&notes, "notes", &value).await, Ok(()));
+        let other = store.registry_put(&notes, "apps", &value).await;
+        assert_eq!(other, Err(KvError::NotOwnKey));
+        let own = vec![("notes".to_owned(), value)];
+        assert_eq!(store.registry_list(&notes, 10).await, Ok(own));
+    }
+
     #[test]
     fn only_all_or_a_name_in_a_list_shares_the_registry() {
         let shares = |share: Value| {
@@ -715,9 +748,11 @@ mod tests {
         use super::{super::postgresql::Server, *};
         use crate::{
             app::{App, AppFiles, MAIN, Version},
-            deployments::Store,
+            deployments::{NotStored, Store},
+            feed::Feed,
+            github::Source,
             policy::Policy,
-            postgres::Postgres,
+            postgres::{CHANGES, Postgres},
         };
 
         async fn start() -> (Server, Postgres, KvStore) {
@@ -727,15 +762,225 @@ mod tests {
             (server, deployed, store)
         }
 
-        async fn deploy(deployed: &Postgres, app: &str, manifest: Option<Value>) -> Version {
+        fn app(app: &str, manifest: Option<Value>) -> App {
             let mut files = BTreeMap::from([(MAIN.to_owned(), Vec::new())]);
             if let Some(manifest) = manifest {
                 files.insert(MANIFEST.to_owned(), manifest.to_string().into_bytes());
             }
-            let app = App::new(name(app), AppFiles::from(files)).unwrap();
-            let policy = Policy::new(app.name.clone());
+            App::new(name(app), AppFiles::from(files)).unwrap()
+        }
+
+        async fn deploy(deployed: &Postgres, of: &str, manifest: Option<Value>) -> Version {
+            let app = app(of, manifest);
+            let policy = deployed.policy(&app.name).await.unwrap();
+            let policy = policy.unwrap_or_else(|| Policy::new(app.name.clone()));
             let version = deployed.save(&app, &policy, None).await;
             version.ok().expect("not stored")
+        }
+
+        fn source() -> Source {
+            Source::new("flying-dice/shop", "shop.tar.gz").unwrap()
+        }
+
+        /// Each change that gets a policy fails for `outdated`, and leaves `shop` as it is.
+        async fn check_outdated(deployed: &Postgres, outdated: &Policy) {
+            let shop = app("shop", None);
+            let record = async || {
+                let policy = deployed.policy(&shop.name).await.unwrap();
+                policy.map(|policy| policy.to_record())
+            };
+            let versions = async || {
+                let versions = deployed.versions(&shop.name).await.unwrap();
+                let versions = versions.into_iter();
+                versions
+                    .map(|kept| (kept.version.number(), kept.live_at))
+                    .collect::<Vec<_>>()
+            };
+            let feed = async || deployed.feed(&shop.name).await.unwrap();
+            let before = (record().await, versions().await, feed().await);
+            let put = deployed.put_policy(&shop.name, &mut outdated.clone()).await;
+            assert!(matches!(put, Err(NotStored::Failed(_))));
+            let source = source();
+            let released = Feed::new(source.clone(), false);
+            // By an operator, which would pause the feed, and from a release, which would replace it.
+            for release in [None, Some((&released, &source, "v1"))] {
+                let saved = deployed.save(&shop, outdated, release).await;
+                assert!(matches!(saved, Err(NotStored::Failed(_))));
+            }
+            let live = deployed.make_live(&shop, Version::FIRST, outdated).await;
+            assert!(matches!(live, Err(NotStored::Failed(_))));
+            let after = (record().await, versions().await, feed().await);
+            assert_eq!(after, before);
+        }
+
+        #[tokio::test]
+        async fn an_outdated_policy_overwrites_nothing() {
+            let (_server, deployed, _store) = start().await;
+            let shop = name("shop");
+            deploy(&deployed, "shop", None).await;
+            let feed = Feed::new(source(), true);
+            assert!(deployed.put_feed(&shop, &feed, None).await.is_ok());
+            let first = deployed.policy(&shop).await.unwrap().unwrap();
+            let mut current = first.clone();
+            // The second one goes on from the first.
+            for value in ["a", "b"] {
+                current.set_plain("MODE", value).unwrap();
+                assert!(deployed.put_policy(&shop, &mut current).await.is_ok());
+            }
+            check_outdated(&deployed, &first).await;
+            // As read while there was none.
+            check_outdated(&deployed, &Policy::new(shop.clone())).await;
+
+            assert!(deployed.remove(&shop).await.is_ok());
+            check_outdated(&deployed, &current).await;
+            let mut none = Policy::new(shop.clone());
+            let put = deployed.put_policy(&shop, &mut none).await;
+            assert!(matches!(put, Err(NotStored::Failed(_))));
+
+            // The new app has the same record as the first one had.
+            deploy(&deployed, "shop", None).await;
+            let again = deployed.policy(&shop).await.unwrap().unwrap();
+            assert_eq!(again.to_record(), first.to_record());
+            check_outdated(&deployed, &first).await;
+        }
+
+        #[tokio::test]
+        async fn a_policy_is_read_after_the_change_before() {
+            let (server, deployed, _store) = start().await;
+            deploy(&deployed, "shop", None).await;
+            let mut connection = PgConnection::connect_with(&server.administrator())
+                .await
+                .unwrap();
+            // With this, a transaction sees only what was there at its first statement.
+            sqlx::raw_sql(
+                "ALTER DATABASE postgres SET default_transaction_isolation = 'repeatable read'",
+            )
+            .execute(&mut connection)
+            .await
+            .unwrap();
+            let deployed = Arc::new(deployed);
+            // One changes the policy, and one makes the first of its app.
+            for (of, change) in [
+                (
+                    "shop",
+                    r#"UPDATE neocloud.policies SET record = replace(record, '"revision":0', '"revision":7')"#,
+                ),
+                (
+                    "blog",
+                    r#"INSERT INTO neocloud.policies (app, record)
+                    VALUES ('blog', '{"app":"blog","revision":7,"grants":null,"settings":{}}')"#,
+                ),
+            ] {
+                let mut transaction = connection.begin().await.unwrap();
+                sqlx::query("SELECT pg_advisory_xact_lock($1)")
+                    .bind(CHANGES)
+                    .execute(&mut *transaction)
+                    .await
+                    .unwrap();
+                sqlx::raw_sql(change)
+                    .execute(&mut *transaction)
+                    .await
+                    .unwrap();
+                let reading = tokio::spawn({
+                    let deployed = deployed.clone();
+                    async move { deployed.policy(&name(of)).await }
+                });
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                assert!(!reading.is_finished(), "{of}");
+                transaction.commit().await.unwrap();
+                let policy = reading.await.unwrap().unwrap();
+                assert_eq!(policy.unwrap().revision(), 7, "{of}");
+            }
+        }
+
+        #[tokio::test]
+        async fn a_feed_is_read_after_the_change_before() {
+            let (server, deployed, _store) = start().await;
+            let shop = name("shop");
+            let feed = Feed::new(source(), true);
+            let mut connection = PgConnection::connect_with(&server.administrator())
+                .await
+                .unwrap();
+            let mut transaction = connection.begin().await.unwrap();
+            sqlx::query("SELECT pg_advisory_xact_lock($1)")
+                .bind(CHANGES)
+                .execute(&mut *transaction)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO neocloud.feeds (app, record) VALUES ($1, $2)")
+                .bind(shop.to_string())
+                .bind(feed.to_json().to_string())
+                .execute(&mut *transaction)
+                .await
+                .unwrap();
+            let reading = tokio::spawn(async move { deployed.feed(&shop).await });
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(!reading.is_finished());
+            transaction.commit().await.unwrap();
+            let kept = reading.await.unwrap().unwrap();
+            assert_eq!(kept, Some((feed, None)));
+        }
+
+        #[tokio::test]
+        async fn a_version_of_an_operator_pauses_the_feed_and_a_release_replaces_it() {
+            let (_server, deployed, _store) = start().await;
+            let shop = app("shop", None);
+            deploy(&deployed, "shop", None).await;
+            let source = source();
+            let feed = Feed::new(source.clone(), true);
+            let is_paused = async || {
+                let (feed, _) = deployed.feed(&shop.name).await.unwrap().unwrap();
+                feed.summary()["paused"].clone()
+            };
+            assert!(deployed.put_feed(&shop.name, &feed, None).await.is_ok());
+            let policy = deployed.policy(&shop.name).await.unwrap().unwrap();
+            let live = deployed.make_live(&shop, Version::FIRST, &policy).await;
+            assert!(live.is_ok());
+            assert_eq!(is_paused().await, true);
+
+            // To make a version live has not written the policy.
+            let release = Some((&feed, &source, "v1"));
+            assert!(deployed.save(&shop, &policy, release).await.is_ok());
+            assert_eq!(is_paused().await, false);
+            deploy(&deployed, "shop", None).await;
+            assert_eq!(is_paused().await, true);
+        }
+
+        #[tokio::test]
+        async fn a_database_from_before_stamps_and_feeds_gets_both() {
+            let (server, deployed, _store) = start().await;
+            let shop = name("shop");
+            deploy(&deployed, "shop", None).await;
+            let before = deployed.policy(&shop).await.unwrap().unwrap();
+            let mut connection = PgConnection::connect_with(&server.administrator())
+                .await
+                .unwrap();
+            sqlx::raw_sql(
+                "ALTER TABLE neocloud.policies DROP COLUMN written;
+                DROP SEQUENCE neocloud.policy_writes;
+                DROP TABLE neocloud.feeds, neocloud.version_releases",
+            )
+            .execute(&mut connection)
+            .await
+            .unwrap();
+
+            // The second start changes nothing.
+            let mut stamps = Vec::new();
+            for _ in 0..2 {
+                let deployed = Postgres::new(server.administrator()).await.unwrap();
+                let policy = deployed.policy(&shop).await.unwrap().unwrap();
+                assert_eq!(policy.to_record(), before.to_record());
+                stamps.push(policy.stamp().unwrap());
+            }
+            assert_eq!(stamps[0], stamps[1]);
+            let mut policy = deployed.policy(&shop).await.unwrap().unwrap();
+            policy.set_plain("MODE", "a").unwrap();
+            assert!(deployed.put_policy(&shop, &mut policy).await.is_ok());
+            assert!(deployed.feed(&shop).await.unwrap().is_none());
+            let feed = Feed::new(source(), true);
+            assert!(deployed.put_feed(&shop, &feed, None).await.is_ok());
+            let kept = deployed.feed(&shop).await.unwrap();
+            assert_eq!(kept, Some((feed, None)));
         }
 
         fn sharing(share: Value) -> Option<Value> {
@@ -795,7 +1040,8 @@ mod tests {
             assert_eq!(put(&chats, json!(5)).await, Ok(()));
             // An older version is live again.
             let owner = deployed.load(&apps, all).await.unwrap().unwrap();
-            assert!(deployed.make_live(&owner, all).await.is_ok());
+            let policy = deployed.policy(&apps).await.unwrap().unwrap();
+            assert!(deployed.make_live(&owner, all, &policy).await.is_ok());
             assert_eq!(put(&notes, json!(6)).await, Ok(()));
             deploy(&deployed, "apps", None).await;
             assert_eq!(put(&notes, json!(7)).await, Err(KvError::NotShared));

@@ -24,7 +24,7 @@ const LONGEST_STEP: Duration = Duration::from_secs(10);
 const LONGEST_CHECK: Duration = Duration::from_secs(3);
 
 /// The lock in PostgreSQL that each change holds until its end. Any number does that nothing else in the database uses.
-const CHANGES: i64 = 0x6e65_6f63_6c6f_7564;
+pub(crate) const CHANGES: i64 = 0x6e65_6f63_6c6f_7564;
 
 /// Of each app, counted by when they were last live.
 const VERSIONS_KEPT: i64 = 20;
@@ -35,6 +35,8 @@ const VERSIONS_KEPT: i64 = 20;
 /// A database from before there were versions has `app_files`, whose apps become version 1. It is changed in place, because a copy of all files could take
 /// longer than a step may. The view takes the name of that table, so that a server from then fails when it starts. It would find no apps otherwise, and
 /// keep new ones where this server does not look. If there are such apps all the same, only the operator knows which ones count, so this server does not start.
+///
+/// `written` is the [`Policy::stamp`]. It is from a sequence, so that it does not come again after an app was removed.
 const TABLES: &str = "
     CREATE SCHEMA IF NOT EXISTS neocloud;
     CREATE TABLE IF NOT EXISTS neocloud.versions (
@@ -78,6 +80,9 @@ const TABLES: &str = "
         app text PRIMARY KEY,
         record text NOT NULL
     );
+    CREATE SEQUENCE IF NOT EXISTS neocloud.policy_writes;
+    ALTER TABLE neocloud.policies
+        ADD COLUMN IF NOT EXISTS written bigint NOT NULL DEFAULT nextval('neocloud.policy_writes');
     CREATE TABLE IF NOT EXISTS neocloud.version_releases (
         app text NOT NULL,
         version bigint NOT NULL,
@@ -132,6 +137,10 @@ async fn begin_change(
     connection: &mut PgConnection,
 ) -> sqlx::Result<Transaction<'_, sqlx::Postgres>> {
     let mut transaction = connection.begin().await?;
+    // Whatever the default of the database is: with a stricter level, all statements would see what was there before the wait.
+    sqlx::raw_sql("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        .execute(&mut *transaction)
+        .await?;
     // A change that did not answer in time can still go on in PostgreSQL. This waits for its end, so that the next statement sees what it did.
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(CHANGES)
@@ -140,21 +149,36 @@ async fn begin_change(
     Ok(transaction)
 }
 
-/// Replaces the one before. `transaction` is one of [`begin_change`].
+/// Replaces the one that `policy` comes from, and gives the new [`Policy::stamp`]. `None` if that one is not there any more, and then this writes nothing. An
+/// app without versions gets no policy, because a later app with its name would have it. `transaction` is one of [`begin_change`].
 async fn write_policy(
     transaction: &mut PgConnection,
     name: &str,
     policy: &Policy,
-) -> sqlx::Result<()> {
-    let upsert = "
-        INSERT INTO neocloud.policies (app, record) VALUES ($1, $2)
-        ON CONFLICT (app) DO UPDATE SET record = excluded.record";
-    sqlx::query(upsert)
+) -> sqlx::Result<Option<i64>> {
+    let record = policy.to_record();
+    let write = match policy.stamp() {
+        Some(stamp) => sqlx::query_scalar(
+            "UPDATE neocloud.policies SET record = $2, written = nextval('neocloud.policy_writes')
+            WHERE app = $1 AND written = $3 RETURNING written",
+        )
         .bind(name)
-        .bind(policy.to_record())
-        .execute(transaction)
-        .await?;
-    Ok(())
+        .bind(record)
+        .bind(stamp),
+        None => sqlx::query_scalar(
+            "INSERT INTO neocloud.policies (app, record)
+            SELECT $1, $2 WHERE EXISTS (SELECT FROM neocloud.versions WHERE app = $1)
+            ON CONFLICT (app) DO NOTHING RETURNING written",
+        )
+        .bind(name)
+        .bind(record),
+    };
+    write.fetch_optional(transaction).await
+}
+
+/// For a decision that was made with a policy that is not the current one.
+fn outdated(name: &Name) -> NotStored {
+    NotStored::Failed(format!("the policy of `{name}` has changed since it was read").into())
 }
 
 /// `None` if there is no such version.
@@ -240,7 +264,10 @@ impl Store for Postgres {
                 .bind(VERSIONS_KEPT)
                 .execute(&mut *transaction)
                 .await?;
-            write_policy(&mut transaction, &name, policy).await?;
+            let written = write_policy(&mut transaction, &name, policy).await?;
+            if written.is_none() {
+                return Ok(None);
+            }
             if let Some((feed, source, tag)) = release {
                 write_release(&mut transaction, &app.name, number, source, tag).await?;
                 // The candidate is live now, so that none is left.
@@ -248,19 +275,33 @@ impl Store for Postgres {
             } else {
                 pause_feed(&mut transaction, app, number).await?;
             }
-            Ok((transaction, number))
+            Ok(Some((transaction, number)))
         };
-        let (transaction, number) = in_time(change).await.map_err(NotStored::Failed)?;
+        let changed = in_time(change).await.map_err(NotStored::Failed)?;
+        let (transaction, number) = changed.ok_or_else(|| outdated(&app.name))?;
         let version = version_of(number).map_err(NotStored::Failed)?;
         commit(transaction).await?;
         Ok(version)
     }
 
-    async fn make_live(&self, app: &App, version: Version) -> Result<(), NotStored> {
+    async fn make_live(
+        &self,
+        app: &App,
+        version: Version,
+        policy: &Policy,
+    ) -> Result<(), NotStored> {
         let number = i64::from(version.number());
         let mut connection = self.connect_to_change().await?;
         let change = async {
             let mut transaction = begin_change(&mut connection).await?;
+            let select = "SELECT written FROM neocloud.policies WHERE app = $1";
+            let current: Option<i64> = sqlx::query_scalar(select)
+                .bind(app.name.to_string())
+                .fetch_optional(&mut *transaction)
+                .await?;
+            if current != policy.stamp() {
+                return Ok(None);
+            }
             let update = "
                 UPDATE neocloud.versions SET live_at = now(),
                     live_order = (SELECT max(live_order) + 1 FROM neocloud.versions WHERE app = $1)
@@ -271,9 +312,10 @@ impl Store for Postgres {
                 .execute(&mut *transaction)
                 .await?;
             pause_feed(&mut transaction, app, number).await?;
-            Ok((transaction, updated.rows_affected()))
+            Ok(Some((transaction, updated.rows_affected())))
         };
-        let (transaction, updated) = in_time(change).await.map_err(NotStored::Failed)?;
+        let changed = in_time(change).await.map_err(NotStored::Failed)?;
+        let (transaction, updated) = changed.ok_or_else(|| outdated(&app.name))?;
         if updated == 0 {
             let problem = format!("version {version} of `{}` is not there", app.name);
             return Err(NotStored::Failed(problem.into()));
@@ -325,27 +367,49 @@ impl Store for Postgres {
 
     async fn policy(&self, name: &Name) -> Outcome<Option<Policy>> {
         let mut connection = self.connect().await?;
-        let record = sqlx::query_scalar("SELECT record FROM neocloud.policies WHERE app = $1")
-            .bind(name.to_string());
-        let record: Option<String> = in_time(record.fetch_optional(&mut connection)).await?;
-        let policy = record.map(|record| Policy::from_record(name.clone(), &record));
-        Ok(policy.transpose()?)
+        // Not a change, but it has to wait for the end of one that did not answer in time.
+        let read = async {
+            let mut transaction = begin_change(&mut connection).await?;
+            let select = "SELECT record, written FROM neocloud.policies WHERE app = $1";
+            let kept: Option<(String, i64)> = sqlx::query_as(select)
+                .bind(name.to_string())
+                .fetch_optional(&mut *transaction)
+                .await?;
+            transaction.commit().await?;
+            Ok(kept)
+        };
+        let Some((record, stamp)) = in_time(read).await? else {
+            return Ok(None);
+        };
+        let mut policy = Policy::from_record(name.clone(), &record)?;
+        policy.set_stamp(stamp);
+        Ok(Some(policy))
     }
 
-    async fn put_policy(&self, name: &Name, policy: &Policy) -> Result<(), NotStored> {
+    async fn put_policy(&self, name: &Name, policy: &mut Policy) -> Result<(), NotStored> {
         let mut connection = self.connect_to_change().await?;
         let change = async {
             let mut transaction = begin_change(&mut connection).await?;
-            write_policy(&mut transaction, &name.to_string(), policy).await?;
-            Ok(transaction)
+            let written = write_policy(&mut transaction, &name.to_string(), policy).await?;
+            Ok(written.map(|stamp| (transaction, stamp)))
         };
-        let transaction = in_time(change).await.map_err(NotStored::Failed)?;
-        commit(transaction).await
+        let changed = in_time(change).await.map_err(NotStored::Failed)?;
+        let (transaction, stamp) = changed.ok_or_else(|| outdated(name))?;
+        commit(transaction).await?;
+        policy.set_stamp(stamp);
+        Ok(())
     }
 
     async fn feed(&self, name: &Name) -> Outcome<Option<(Feed, Option<Vec<u8>>)>> {
         let mut connection = self.connect().await?;
-        in_time(read_feed(&mut connection, name)).await
+        // As for the policy: a change that did not answer in time can have another feed.
+        let read = async {
+            let mut transaction = begin_change(&mut connection).await?;
+            let kept = read_feed(&mut transaction, name).await?;
+            transaction.commit().await?;
+            Ok(kept)
+        };
+        in_time(read).await
     }
 
     async fn put_feed(

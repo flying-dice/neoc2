@@ -48,6 +48,8 @@ pub struct KeptVersion {
 type KeptFeed = (Feed, Option<Vec<u8>>);
 
 /// Where deployed apps are kept, with their versions. Each change is made as a whole or not at all, and none takes for ever.
+///
+/// A change that gets a policy was decided with it. It fails and changes nothing if the app's policy is another one by now: see [`Policy::stamp`].
 pub trait Store: Send + Sync + 'static {
     /// Fails if it does not answer now.
     fn check(&self) -> impl Future<Output = Result<(), AnyError>> + Send;
@@ -65,6 +67,7 @@ pub trait Store: Send + Sync + 'static {
         &self,
         app: &App,
         version: Version,
+        policy: &Policy,
     ) -> impl Future<Output = Result<(), NotStored>> + Send;
     /// The live version of each app.
     fn live(&self) -> impl Future<Output = Result<Vec<(Name, Version)>, AnyError>> + Send;
@@ -79,12 +82,14 @@ pub trait Store: Send + Sync + 'static {
         &self,
         name: &Name,
     ) -> impl Future<Output = Result<Vec<KeptVersion>, AnyError>> + Send;
-    /// `None` if the app has none, as one that was deployed before there were any.
+    /// `None` if the app has none, as one that was deployed before there were any. Waits for a change before that is still going on, even if that was
+    /// [`NotStored::Unsure`].
     fn policy(&self, name: &Name) -> impl Future<Output = Result<Option<Policy>, AnyError>> + Send;
+    /// Of an app that is kept. `policy` is the current one afterwards, so that the next change can go on from it.
     fn put_policy(
         &self,
         name: &Name,
-        policy: &Policy,
+        policy: &mut Policy,
     ) -> impl Future<Output = Result<(), NotStored>> + Send;
     /// Where the releases of an app come from, with the archive of the candidate if there is one. `None` if the app follows none.
     fn feed(&self, name: &Name) -> impl Future<Output = Result<Option<KeptFeed>, AnyError>> + Send;
@@ -129,6 +134,8 @@ pub enum NotTested {
     NotThere(NotThere),
     /// Others are tested now.
     Busy,
+    /// It is the live one, which has not had its turn since the server has started.
+    Starting,
     /// The operator has not granted all that this version requests, or the live one cannot get its settings.
     NotAllowed(PolicyError),
     DoesNotRun {
@@ -319,7 +326,7 @@ impl<S: Store> Deployments<S> {
         let mut policy = Policy::new(live.name.clone());
         let admitted = policy.admit(live, Change::FirstManual);
         admitted.map_err(|problem| NotStored::Failed(problem.into()))?;
-        self.store.put_policy(&live.name, &policy).await?;
+        self.store.put_policy(&live.name, &mut policy).await?;
         Ok(policy)
     }
 
@@ -431,7 +438,7 @@ impl<S: Store> Deployments<S> {
         let (started, revision) = self.start(&app, policy).await?;
         let version = match kept {
             Some(version) => {
-                let made = self.store.make_live(&app, version).await;
+                let made = self.store.make_live(&app, version, policy).await;
                 made.map(|()| version)
             }
             None => self.store.save(&app, policy, release).await,
@@ -470,8 +477,8 @@ impl<S: Store> Deployments<S> {
     }
 
     /// The version that is asked for, or else the live one. If that does not run, it starts beside the live one and gets no requests but those of the
-    /// caller. Nothing becomes live, and it gets none of the app's data: see [`Apps::start_to_test`]. It needs the same grants as if it were live, but
-    /// never gets a value of an operator.
+    /// caller. Nothing becomes live, and it gets none of the app's data: see [`Apps::start_to_test`]. So this refuses a live one that is still to start,
+    /// which will have that data. What starts for a test needs the same grants as if it were live, but never gets a value of an operator.
     pub async fn to_test(
         &self,
         name: &Name,
@@ -534,20 +541,22 @@ impl<S: Store> Deployments<S> {
         Ok(())
     }
 
-    /// The live version, if it is the one that is asked for and runs.
-    fn running(&self, name: &Name, version: Option<Version>) -> Result<Option<Tested>, NotThere> {
+    /// The live version, if it is the one that is asked for and runs. Fails if it is that one and has not started yet.
+    fn running(&self, name: &Name, version: Option<Version>) -> Result<Option<Tested>, NotTested> {
         let live = self.apps.get(name).ok_or(NotThere::NoApp)?;
-        Ok(match live.state {
-            State::Running(app) if version.is_none_or(|version| version == live.version) => {
-                Some(Tested {
-                    version: live.version,
-                    is_live: true,
-                    app,
-                    _place: None,
-                })
-            }
-            _ => None,
-        })
+        if version.is_some_and(|version| version != live.version) {
+            return Ok(None);
+        }
+        match live.state {
+            State::Running(app) => Ok(Some(Tested {
+                version: live.version,
+                is_live: true,
+                app,
+                _place: None,
+            })),
+            State::Starting => Err(NotTested::Starting),
+            State::Failed => Ok(None),
+        }
     }
 
     /// What the live version requests and gets, and whether it could start with that.
@@ -574,7 +583,7 @@ impl<S: Store> Deployments<S> {
             .apply(&mut policy, self.key.as_ref())
             .map_err(NotReviewed::Refused)?;
         if policy.revision() != before.revision() {
-            let put = self.store.put_policy(name, &policy).await;
+            let put = self.store.put_policy(name, &mut policy).await;
             put.map_err(NotReviewed::NotStored)?;
         }
         let mut problem = None;
@@ -649,16 +658,27 @@ mod tests {
     use std::{
         collections::BTreeSet,
         pin::pin,
-        sync::{MutexGuard, PoisonError},
+        sync::{
+            MutexGuard, PoisonError,
+            atomic::{AtomicI64, Ordering},
+        },
         task::{Context, Waker},
+        time::Duration,
     };
 
+    use axum::{
+        body::to_bytes,
+        http::{Request, StatusCode},
+    };
     use flate2::{Compression, write::GzEncoder};
+    use hyper::service::Service;
+    use hyper_util::service::TowerToHyperService;
     use serde_json::{Value, json};
-    use tokio::sync::Notify;
+    use tokio::{sync::Notify, time::timeout};
 
     use super::*;
     use crate::{
+        api,
         app::{AppFiles, MAIN},
         kv_store::KvStore,
         manifest,
@@ -697,6 +717,10 @@ mod tests {
         /// For each version that was kept, with the one that was live in the server then.
         keeping: std::sync::Mutex<Vec<(u32, Option<u32>)>>,
         policies: std::sync::Mutex<BTreeMap<Name, Policy>>,
+        /// The last [`Policy::stamp`].
+        written: AtomicI64,
+        /// Takes the place of the policy that is read next, right after that.
+        late: std::sync::Mutex<Option<Policy>>,
         feeds: std::sync::Mutex<BTreeMap<Name, KeptFeed>>,
         /// Whether versions have a manifest. That of version 3 also requests keys and values.
         has_manifests: bool,
@@ -723,6 +747,20 @@ mod tests {
         fn feeds(&self) -> MutexGuard<'_, BTreeMap<Name, KeptFeed>> {
             self.feeds.lock().unwrap_or_else(PoisonError::into_inner)
         }
+
+        fn check_policy(&self, name: &Name, policy: &Policy) -> Result<(), NotStored> {
+            let current = self.policies().get(name).and_then(Policy::stamp);
+            if current == policy.stamp() {
+                Ok(())
+            } else {
+                Err(NotStored::Failed("the policy has changed".into()))
+            }
+        }
+
+        fn write_policy(&self, name: &Name, policy: &mut Policy) {
+            policy.set_stamp(self.written.fetch_add(1, Ordering::Relaxed) + 1);
+            self.policies().insert(name.clone(), policy.clone());
+        }
     }
 
     impl Store for Kept {
@@ -737,7 +775,7 @@ mod tests {
             release: Option<(&Feed, &Source, &str)>,
         ) -> Result<Version, NotStored> {
             self.keep(&app.name, 2)?;
-            self.put_policy(&app.name, policy).await?;
+            self.put_policy(&app.name, &mut policy.clone()).await?;
             if let Some((feed, source, tag)) = release {
                 assert_eq!(feed.wanted().0, source);
                 assert_eq!(feed.summary()["live"], tag);
@@ -746,7 +784,13 @@ mod tests {
             Ok(version(2))
         }
 
-        async fn make_live(&self, app: &App, kept: Version) -> Result<(), NotStored> {
+        async fn make_live(
+            &self,
+            app: &App,
+            kept: Version,
+            policy: &Policy,
+        ) -> Result<(), NotStored> {
+            self.check_policy(&app.name, policy)?;
             self.keep(&app.name, kept.number())
         }
 
@@ -804,11 +848,17 @@ mod tests {
         }
 
         async fn policy(&self, name: &Name) -> Result<Option<Policy>, AnyError> {
-            Ok(self.policies().get(name).cloned())
+            let policy = self.policies().get(name).cloned();
+            let late = self.late.lock().unwrap().take();
+            if let Some(mut late) = late {
+                self.write_policy(name, &mut late);
+            }
+            Ok(policy)
         }
 
-        async fn put_policy(&self, name: &Name, policy: &Policy) -> Result<(), NotStored> {
-            self.policies().insert(name.clone(), policy.clone());
+        async fn put_policy(&self, name: &Name, policy: &mut Policy) -> Result<(), NotStored> {
+            self.check_policy(name, policy)?;
+            self.write_policy(name, policy);
             Ok(())
         }
 
@@ -1069,6 +1119,45 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_decision_with_an_outdated_policy_changes_nothing() {
+        let deployments = restoring(&["shop"], "").await;
+        answer_of(&deployments, "shop").await;
+        let shop = Name::new("shop").unwrap();
+        for attempt in ["deploy", "roll back", "change"] {
+            let mut late = deployments.store.policies()[&shop].clone();
+            late.set_plain("LATE", attempt).unwrap();
+            let record = late.to_record();
+            *deployments.store.late.lock().unwrap() = Some(late);
+            let problem = match attempt {
+                "deploy" => match try_to_deploy(&deployments, "shop").await {
+                    Err(NotDeployed::NotStored(problem)) => Some(problem),
+                    _ => None,
+                },
+                "roll back" => match roll_back(&deployments, 3).await {
+                    Err(NotRolledBack::NotDeployed(NotDeployed::NotStored(problem))) => {
+                        Some(problem)
+                    }
+                    _ => None,
+                },
+                _ => {
+                    let change = br#"{ "settings": { "MODE": "fast" } }"#;
+                    let change = AccessChange::parse(change).unwrap();
+                    match deployments.change_access(&shop, &change).await {
+                        Err(NotReviewed::NotStored(problem)) => Some(problem),
+                        _ => None,
+                    }
+                }
+            };
+            assert!(matches!(problem, Some(NotStored::Failed(_))), "{attempt}");
+            let kept = deployments.store.policies()[&shop].to_record();
+            assert_eq!(kept, record, "{attempt}");
+            assert_eq!(answer_of(&deployments, "shop").await, b"kept 1");
+        }
+        // The next one reads the current policy.
+        deploy(&deployments, "shop").await;
+    }
+
     /// Of the version of `shop` that is live, once it has started.
     async fn services(deployments: &Deployments<Kept>) -> Arc<Services> {
         let state = state_of(deployments, "shop").await;
@@ -1154,6 +1243,61 @@ mod tests {
         assert!(to_test(&deployments, 3).await.is_ok());
         assert_eq!(live_version(&deployments), Some(1));
         assert!(problem_of(&deployments).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_live_version_runs_in_isolation_only_once_it_has_failed() {
+        // As between the turns of two other apps: nothing holds `changing`.
+        let deployments = with_store(Kept::default());
+        let shop = Name::new("shop").unwrap();
+        let set = |state| deployments.apps.set(shop.clone(), Version::FIRST, state);
+        set(State::Starting);
+        let other = to_test(&deployments, 3).await.ok().unwrap();
+        assert!(!other.is_live);
+        // The one place for tests is taken, but that is not the reason.
+        for wanted in [None, Some(Version::FIRST)] {
+            let tested = deployments.to_test(&shop, wanted).await;
+            assert!(matches!(tested, Err(NotTested::Starting)), "{wanted:?}");
+        }
+        drop(other);
+        // Only for version 3: the live one for what it had before there were policies, and then that version.
+        assert_eq!(loaded(&deployments), ["shop", "shop"]);
+
+        set(State::Failed);
+        for wanted in [None, Some(Version::FIRST)] {
+            let tested = deployments.to_test(&shop, wanted).await.ok().unwrap();
+            assert!(tested.is_live, "{wanted:?}");
+            assert_eq!(answer_from(&tested.app).await, b"kept 1");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_test_request_to_a_live_version_that_has_not_started_gets_503_at_once() {
+        let deployments = restoring(&["first", "shop"], "first").await;
+        let router = api::router(deployments.clone(), "token".to_owned());
+        let service = TowerToHyperService::new(router);
+        for body in ["{}", r#"{"version":1}"#] {
+            let request = Request::post("/api/apps/shop/invoke")
+                .header("authorization", "Bearer token")
+                .body(axum::body::Body::from(body))
+                .unwrap();
+            // The load of `first` holds `changing` all the time.
+            let answer = timeout(Duration::from_secs(5), service.call(request)).await;
+            let answer = answer.expect("it waits for the lock").unwrap();
+            assert_eq!(answer.status(), StatusCode::SERVICE_UNAVAILABLE, "{body}");
+            let answer = to_bytes(answer.into_body(), 1 << 10).await.unwrap();
+            let answer: Value = serde_json::from_slice(&answer).unwrap();
+            let expected = json!({ "error": "the app has not started yet: send it again later" });
+            assert_eq!(answer, expected, "{body}");
+        }
+
+        deployments.store.release.notify_one();
+        let live = services(&deployments).await;
+        let shop = Name::new("shop").unwrap();
+        for wanted in [None, Some(Version::FIRST)] {
+            let tested = deployments.to_test(&shop, wanted).await.ok().unwrap();
+            assert!(tested.is_live && Arc::ptr_eq(&tested.app.services, &live));
+        }
     }
 
     fn problem_of(deployments: &Deployments<Kept>) -> Option<Value> {
@@ -1411,6 +1555,46 @@ mod tests {
         assert_eq!(seen["candidate"]["held_for"], json!(["more_grants"]));
         assert_eq!(seen["candidate"]["new_grants"], json!(["legacy"]));
         assert_eq!(keeping(&deployments).len(), 1);
+        let promoted = promote(&deployments, &seen, &[Capability::Legacy]).await;
+        assert_eq!(promoted.ok().unwrap()["live"], "v2");
+        assert_eq!(answer_of(&deployments, "shop").await, b"two");
+    }
+
+    #[tokio::test]
+    async fn a_release_with_an_outdated_policy_stays_a_candidate() {
+        let deployments = following().await;
+        let shop = Name::new("shop").unwrap();
+        let seen = push(&deployments, "v1", &script("one")).await;
+        let promoted = promote(&deployments, &seen, &[Capability::Legacy]).await;
+        assert!(promoted.is_ok());
+        for attempt in ["push", "promote"] {
+            // Before the late change, because this reads the policy too.
+            let seen = deployments.source(&shop).await.ok().unwrap();
+            let mut late = deployments.store.policies()[&shop].clone();
+            late.set_plain("LATE", attempt).unwrap();
+            let record = late.to_record();
+            *deployments.store.late.lock().unwrap() = Some(late);
+            let result = if attempt == "push" {
+                let source = Source::new("flying-dice/shop", "shop.tar.gz").unwrap();
+                let archive = archive_of(&script("two"));
+                let pushed = deployments.push(&shop, source, "v2".to_owned(), archive);
+                pushed.await
+            } else {
+                promote(&deployments, &seen, &[Capability::Legacy]).await
+            };
+            let Err(NotReleased::NotDeployed(NotDeployed::NotStored(problem))) = result else {
+                panic!("{attempt}: the store takes it");
+            };
+            assert!(matches!(problem, NotStored::Failed(_)), "{attempt}");
+            let kept = deployments.store.policies()[&shop].to_record();
+            assert_eq!(kept, record, "{attempt}");
+            let seen = deployments.source(&shop).await.ok().unwrap();
+            assert_eq!(seen["live"], "v1", "{attempt}");
+            assert_eq!(seen["candidate"]["tag"], "v2", "{attempt}");
+            assert_eq!(answer_of(&deployments, "shop").await, b"one");
+        }
+        // The next one reads the current policy.
+        let seen = deployments.source(&shop).await.ok().unwrap();
         let promoted = promote(&deployments, &seen, &[Capability::Legacy]).await;
         assert_eq!(promoted.ok().unwrap()["live"], "v2");
         assert_eq!(answer_of(&deployments, "shop").await, b"two");

@@ -31,8 +31,8 @@ Feature: Find out why a release fails
   Limits:
   - Logs are in the memory of the server: 50 changes and 50 reports for each app, for the 1,024 apps that changed last. They end with the server and with the app. A deployment that fails
     gets no version, so only the logs have it.
-  - A test of the live version is like any other request: what it changes stays.
-  - A version that is not live starts for the test in one VM, and ends with it. It has no database, its keys and values are empty and its own, and it publishes nothing. So one that needs SQL
+  - A test of the live version is like any other request: what it changes stays, also if the client goes away before the answer. While that version is still starting, a test of it gets 503.
+  - A version that is not live starts for the test in one VM, and ends with it. It has no database, its keys and values and its registry are empty and its own, and it publishes nothing outside of them. So one that needs SQL
     to start does not start in a test, although it can go live. One is tested at a time, and its errors are only on the output of the server.
   - A test request has up to 1 MiB, and 256 KiB of the answer are shown. The body of an answer is shown as the app gives it. The values of `set-cookie` are left out.
     If the live version gets [settings or secrets of an operator](042-decide-what-an-app-may-use.feature), only the status of its answer is shown. A version that is not live gets
@@ -187,7 +187,7 @@ Feature: Find out why a release fails
       """
     And I deploy the folder `desktop` as `apps`
     When I send `POST /api/apps/apps/invoke` with the token and the body `{"version":1}`
-    Then the API answers 200 with `{"binary":false,"body":"one shows nothing and has one","headers":{"content-type":"text/plain; charset=utf-8"},"live":false,"outcome":"answered","status":200,"truncated":false,"version":1}`
+    Then the API answers 200 with `{"binary":false,"body":"one shows one and has one","headers":{"content-type":"text/plain; charset=utf-8"},"live":false,"outcome":"answered","status":200,"truncated":false,"version":1}`
     And `GET /apps/apps/` answers 200 with "two shows two and has two"
     And the versions of `apps` are `2 (live), 1`
 
@@ -237,6 +237,26 @@ Feature: Find out why a release fails
     When I send `POST /api/apps/shop/invoke` with the token and the body `{}`
     Then the API answers 200 with `{"live":true,"outcome":"no_answer","problem":{"message":"the app gave an answer that is not HTTP"},"status":500,"version":1}`
 
+  Scenario Outline: A test shows no body that a client would not get
+    Given a file `bare/neocloud.json` containing:
+      """
+      { "apis": ["neocloud:http"] }
+      """
+    And a file `bare/main.luau` containing:
+      """
+      local http = require("neocloud:http")
+      http.on_request(function() return http.response(<status>, string.rep("x", 512 * 1024)) end)
+      """
+    And I deploy the folder `bare` as `shop`
+    When I send `POST /api/apps/shop/invoke` with the token and the body `{"method":"<method>"}`
+    Then the API answers 200 with `{"binary":false,"body":"","headers":{"content-type":"text/plain; charset=utf-8"},"live":true,"outcome":"answered","status":<status>,"truncated":false,"version":1}`
+
+    Examples:
+      | method | status |
+      | HEAD   | 200    |
+      | GET    | 204    |
+      | GET    | 304    |
+
   Scenario: Large tests have a limit
     Given a file `large/main.luau` containing:
       """
@@ -262,7 +282,9 @@ Feature: Find out why a release fails
       | {"headers":{"Cookie":"a=b"}}               | a test request cannot have the header `cookie`                                                                                             |
       | {"method":"CONNECT"}                       | `method` has to be one of `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`                                                       |
       | {"version":0}                              | `version` has to be a whole number from 1                                                                                                  |
-      | []                                         | the body has to be a JSON object                                                                                                           |
+      | {"version":null}                           | `version` has to be a whole number from 1                                                                                                  |
+      | {"url":null}                               | a test request has no `url`, only `version`, `method`, `path`, `headers` and `body`                                                        |
+      | []                                         | the body has to be a JSON object                                                                                                          |
 
   Scenario Outline: What is not there is told apart from what is no name
     Given I deploy the folder `good` as `shop`

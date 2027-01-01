@@ -7,7 +7,7 @@ use std::{borrow::Cow, future::poll_fn, pin::Pin};
 
 use axum::{
     body::{self, HttpBody},
-    http::{HeaderMap, HeaderName, HeaderValue, Method, header, uri::PathAndQuery},
+    http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header, uri::PathAndQuery},
     response::Response,
 };
 use serde_json::{Map, Value, json};
@@ -93,9 +93,6 @@ impl TestRequest {
             body: String::new(),
         };
         for (name, value) in fields {
-            if value.is_null() {
-                continue;
-            }
             match name.as_str() {
                 "version" => {
                     let version = version_of(&value);
@@ -125,7 +122,7 @@ impl TestRequest {
     /// What a client at the URL of the app would get, if this version were live, or why there is no answer of the app. Only the status of it if the app knows
     /// values of an operator, which could be anywhere else.
     pub async fn send(self, app: &RunningApp) -> Value {
-        let is_head = self.method == Method::HEAD;
+        let method = self.method.clone();
         let answer = self.answer_from(app).await;
         if app.app.hides_messages() {
             let (outcome, status) = match &answer {
@@ -137,10 +134,10 @@ impl TestRequest {
         match answer {
             Ok(response) => {
                 let (parts, body) = response.into_parts();
-                let (start, is_cut) = if is_head {
-                    (Vec::new(), false)
-                } else {
+                let (start, is_cut) = if can_have_body(&method, parts.status) {
                     start_of(body).await
+                } else {
+                    (Vec::new(), false)
                 };
                 let (body, is_binary) = text_of(&start, is_cut);
                 json!({
@@ -250,6 +247,11 @@ fn view_of(headers: &HeaderMap) -> Value {
         view.insert(name.to_string(), value.into());
     }
     Value::Object(view)
+}
+
+/// Whether HTTP sends the body of such an answer. The server leaves out any other, whatever the app gives.
+fn can_have_body(method: &Method, status: StatusCode) -> bool {
+    *method != Method::HEAD && !matches!(status, StatusCode::NO_CONTENT | StatusCode::NOT_MODIFIED)
 }
 
 /// At most [`LARGEST_ANSWER`] of it, and whether there is more.
@@ -403,6 +405,29 @@ mod tests {
         refusal(&json!({ "headers": many }));
         let large = "a".repeat(LARGEST_HEADERS);
         refusal(&json!({ "headers": { "x": large } }));
+    }
+
+    #[test]
+    fn null_is_no_way_to_leave_a_field_out() {
+        for name in ["version", "method", "path", "headers", "body", "url"] {
+            let problem = refusal(&json!({ name: null }));
+            assert!(problem.contains(&format!("`{name}`")), "{problem}");
+        }
+    }
+
+    #[test]
+    fn only_what_http_sends_has_a_body() {
+        for (method, status, expected) in [
+            (Method::GET, StatusCode::OK, true),
+            (Method::GET, StatusCode::NOT_FOUND, true),
+            (Method::HEAD, StatusCode::OK, false),
+            (Method::GET, StatusCode::NO_CONTENT, false),
+            (Method::POST, StatusCode::NO_CONTENT, false),
+            (Method::GET, StatusCode::NOT_MODIFIED, false),
+        ] {
+            let found = can_have_body(&method, status);
+            assert_eq!(found, expected, "{method} {status}");
+        }
     }
 
     #[tokio::test]

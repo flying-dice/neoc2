@@ -49,6 +49,8 @@ pub struct Settings {
     volume: Mutex<Volume>,
     /// Of the server, for operators.
     logs: Arc<Logs>,
+    /// See [`Logs::lifetime`].
+    lifetime: Arc<()>,
 }
 
 impl Settings {
@@ -60,6 +62,7 @@ impl Settings {
         logs: Arc<Logs>,
     ) -> Self {
         Self {
+            lifetime: logs.lifetime(&app),
             app,
             version,
             deployment: OnceLock::new(),
@@ -81,7 +84,8 @@ impl Settings {
     /// Tells operators what the app does, without any text of it.
     pub fn report(&self, event: Event, failure: Option<Failure>) {
         let version = self.deployment.get().copied();
-        self.logs.report(&self.app, version, event, failure);
+        self.logs
+            .report(&self.app, &self.lifetime, version, event, failure);
     }
 
     /// For when the app is kept, which is after its start. Until then, lines have `"pending"`. Only the first call counts.

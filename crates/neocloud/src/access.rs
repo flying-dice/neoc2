@@ -4,7 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
-use crate::policy::{Capability, Policy, PolicyError, Report, SecretKey, SettingKind};
+use crate::{
+    manifest::{LONGEST_VAR, MOST_VARS, is_var_name},
+    policy::{Capability, Policy, PolicyError, Report, SecretKey, SettingKind},
+};
 
 /// What an operator sends. All of it is made, or nothing.
 #[derive(Default)]
@@ -44,6 +47,28 @@ impl AccessChange {
             return Err("`settings` and `secrets` have a name in common".to_owned());
         }
         Ok(change)
+    }
+
+    /// Finds what no policy can take, so that such a change need not wait for its turn. [`Self::apply`] can still fail after this.
+    pub fn check(&self) -> Result<(), PolicyError> {
+        let (mut set, mut removed) = (0, 0);
+        for (name, value) in self.settings.iter().chain(&self.secrets) {
+            if !is_var_name(name) {
+                return Err(PolicyError::InvalidName);
+            }
+            match value {
+                Some(value) if value.len() > LONGEST_VAR => {
+                    return Err(PolicyError::TooLong(name.clone()));
+                }
+                Some(_) => set += 1,
+                None => removed += 1,
+            }
+        }
+        // Apart, because a change can replace all that an app has.
+        if set > MOST_VARS || removed > MOST_VARS {
+            return Err(PolicyError::TooMany);
+        }
+        Ok(())
     }
 
     /// An error can leave a part of the change in `policy`, which the caller then drops.
@@ -151,6 +176,44 @@ mod tests {
             let problem = problem.unwrap_or_else(|| panic!("{body} is taken"));
             assert!(!problem.contains("pears"), "{problem}");
         }
+    }
+
+    #[test]
+    fn what_no_policy_can_take_is_found_without_one() {
+        let check = |settings: Value, secrets: Value| {
+            let body = json!({ "settings": settings, "secrets": secrets }).to_string();
+            AccessChange::parse(body.as_bytes()).unwrap().check()
+        };
+        let many = |prefix: &str, count: usize, value: Value| {
+            let values = (0..count).map(|number| (format!("{prefix}{number}"), value.clone()));
+            Value::Object(values.collect())
+        };
+        // In bytes, not in characters.
+        let longest = "ü".repeat(LONGEST_VAR / 2);
+        let too_long = format!("{longest}a");
+        assert_eq!(
+            check(json!({ "A": longest }), json!({ "B": longest })),
+            Ok(())
+        );
+        let expected = Err(PolicyError::TooLong("A".to_owned()));
+        assert_eq!(check(json!({ "A": too_long }), json!({})), expected);
+        assert_eq!(check(json!({}), json!({ "A": too_long })), expected);
+        for value in [json!("a"), Value::Null] {
+            let invalid = check(json!({ "A-B": value }), json!({}));
+            assert_eq!(invalid, Err(PolicyError::InvalidName));
+            // Settings and secrets count together.
+            let half = many("A", MOST_VARS / 2, value.clone());
+            let rest = MOST_VARS - MOST_VARS / 2;
+            let most = check(half.clone(), many("B", rest, value.clone()));
+            assert_eq!(most, Ok(()));
+            let more = check(half, many("B", rest + 1, value));
+            assert_eq!(more, Err(PolicyError::TooMany));
+        }
+        let all_replaced = check(
+            many("OLD", MOST_VARS, Value::Null),
+            many("NEW", MOST_VARS, json!("a")),
+        );
+        assert_eq!(all_replaced, Ok(()));
     }
 
     #[test]
