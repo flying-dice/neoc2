@@ -29,29 +29,24 @@ pub struct Require {
     pub path: Option<String>,
 }
 
-/// Every place where the file has the word `require`, in their order. Unlike [`required_names`], this hides nothing: what it
-/// cannot read is there without a path, and a mistake is an error with its line.
-///
-/// Limit: a member with this name is taken for another function, as in `shop.require`. So `getfenv().require` is not found.
-pub fn requires(file: &str) -> Result<Vec<Require>, String> {
+/// What `require` gets at each of these places, which Luau's parser has found: the sorted offsets of the word in the file. Unlike
+/// [`required_names`], this hides nothing: what it cannot read is there without a path, and a mistake is an error with its line.
+pub fn requires(file: &str, places: &[usize]) -> Result<Vec<Require>, String> {
     let lines_in = |part: &str| part.bytes().filter(|byte| *byte == b'\n').count();
     let mut search = Search::new(file);
     let mut found = Vec::new();
     // Each place is counted from the one before, because a file can have very many.
     let (mut counted, mut line) = (0, 1);
-    loop {
-        match search.next() {
-            Ok(Some((at, path))) => {
-                line += lines_in(&file[counted..at]);
-                counted = at;
-                found.push(Require { line, path });
-            }
-            Ok(None) => return Ok(found),
-            Err(Mistake { at, what }) => {
-                return Err(format!("line {}: {what}", lines_in(&file[..at]) + 1));
-            }
-        }
+    for &at in places {
+        line += lines_in(&file[counted..at]);
+        counted = at;
+        search.reader.at = at + "require".len();
+        let path = search.argument().map_err(|Mistake { at, what }| {
+            format!("line {}: {what}", lines_in(&file[..at]) + 1)
+        })?;
+        found.push(Require { line, path });
     }
+    Ok(found)
 }
 
 /// What a `{` belongs to.
@@ -172,11 +167,13 @@ mod tests {
 
     #[test]
     fn says_what_it_cannot_read() {
+        let places = |file: &str| Vec::from_iter(file.match_indices("require").map(|(at, _)| at));
         let found = |file| {
-            let found = requires(file).unwrap().into_iter();
+            let found = requires(file, &places(file)).unwrap().into_iter();
             Vec::from_iter(found.map(|Require { line, path }| (line, path)))
         };
-        let file = "--[[\nrequire]] local a = require('./a')\nlocal b = pcall(require, './b')\nreturn require(name)";
+        let file =
+            "\nlocal a = require('./a')\nlocal b = pcall(require, './b')\nreturn require(name)";
         assert_eq!(
             found(file),
             [(2, Some("./a".to_owned())), (3, None), (4, None)]
@@ -190,15 +187,10 @@ mod tests {
         ] {
             assert_eq!(found(file), [(1, None)], "{file}");
         }
-        for file in [
-            "shop.require('./a')",
-            "print('require')",
-            "required('./a')",
-            "",
-        ] {
-            assert!(found(file).is_empty(), "{file}");
-        }
-        let error = requires("require('./a')\nlocal b = 'b").unwrap_err();
+        // Only the given places count.
+        assert_eq!(requires("require('./a')", &[]), Ok(Vec::new()));
+        let file = "require('./a')\nrequire('./b";
+        let error = requires(file, &places(file)).unwrap_err();
         assert_eq!(error, "line 2: a text has no end");
     }
 

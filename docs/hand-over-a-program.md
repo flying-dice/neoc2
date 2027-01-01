@@ -29,7 +29,10 @@ commands say so, and make no file.
 
   This only works in a bundle or a built program. Run from its folder, the same script does not find `./data/fruits.json`, so bundle it to try it.
 - **Luau files that you name with `--include`**, for a `require` whose name only the running program knows, as in `require(name)` and `pcall(require, "./plugin")`. Without
-  the flag, that is an error. With it, you get a note for each such place: `neoc` cannot tell whether you have named all.
+  the flag, that is an error. With it, you get a note for each such place: `neoc` cannot tell whether you have named all. The name can also have an alias, as in `"@plugin"`:
+  the `.luaurc` or `.config.luau` with it gets in too.
+
+Write `./-name` for a file whose name starts with `-`, also behind a flag such as `--output`. Otherwise it counts as a flag.
 
 The command lists what got in. Nothing is taken from the environment, and no path outside of the program is written down. What starts with a dot in a folder of data, such as `.env`, is left out with a note.
 **A bundle is not encrypted**: whoever has the file can read all of it, so put no passwords into it.
@@ -47,6 +50,7 @@ Before anything is written, each `require` is followed twice with the `require` 
 - more than 10,000 files, 32 MiB in one file, or 256 MiB in all
 
 A file that is already there stays, unless you say `--force`. A file of the program itself always stays.
+Without `--force`, the folder of the result must be on a file system with hard links, which FAT and exFAT do not have. There, use `--force`, or write the file elsewhere and copy it.
 
 `neoc` does not find each way to load something: `getfenv().require("./price")` is one that it misses. That `require` fails when the program runs.
 

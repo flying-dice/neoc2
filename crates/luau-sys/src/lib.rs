@@ -369,6 +369,16 @@ unsafe extern "C-unwind" {
 }
 
 unsafe extern "C" {
+    /// From `global_requires.cpp`: writes 1 to `marks` at each byte where the global `require` begins. Returns null, or what is wrong, as a text that
+    /// is there for ever.
+    ///
+    /// # Safety
+    /// `source` must have `size` bytes, and `marks` as many that can be written.
+    pub fn find_global_requires(
+        source: *const c_char,
+        size: usize,
+        marks: *mut c_uchar,
+    ) -> *const c_char;
     /// From `stdout.cpp`: writes out what C still holds of what Luau printed.
     pub fn flush_stdout();
     /// From C, for what `luau_compile` and `realloc` return.

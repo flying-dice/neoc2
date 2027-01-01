@@ -207,6 +207,7 @@ CHECK(lute_push_require_with_bare_packages, int (*)(lua_State*, luarequire_Confi
 CHECK(lute_push_require_with_schemes, int (*)(lua_State*, luarequire_Configuration_init, void*));
 CHECK(lute_resolve_module, int (*)(lua_State*, luarequire_Configuration_init, void*, bool, bool));
 CHECK(lute_type_of_module, int (*)(lua_State*, lute_ModuleFiles, lute_NativeMemory, double));
+CHECK(find_global_requires, const char* (*)(const char*, size_t, unsigned char*));
 
 // These return void, which Rust calls `!`: `[[noreturn]]` is not part of the type everywhere.
 static_assert(std::is_void_v<decltype(lua_error(nullptr))>);

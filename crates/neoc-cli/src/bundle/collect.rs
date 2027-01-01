@@ -16,7 +16,7 @@ use neoc_packages::{
 use super::{
     Bundle, BundleFiles, File, Kind, MAX_FILE_SIZE, MAX_FILES, MAX_SIZE, SUFFIX_OF_ASSET,
     check_path, name_of,
-    resolver::{ProjectFiles, Resolver},
+    resolver::{ProjectFiles, Resolver, expect_not_native},
 };
 
 /// What is to come into a bundle. The paths are as the user has written them.
@@ -83,6 +83,16 @@ pub fn collect(program: &Program) -> Result<Collected, String> {
         disk: Disk::new(start_directory, NativeOrigins::default()).with_bare_packages(),
         assets: assets.iter().map(|asset| module_of(asset)).collect(),
     };
+    let mut waiting = VecDeque::from([script.clone()]);
+    let mut problems = Vec::new();
+    for include in &program.includes {
+        let file = located_source(include)?;
+        // No `require` leads here that would find this out.
+        match expect_not_native(&files, &file) {
+            Ok(()) => waiting.push_back(file),
+            Err(problem) => problems.push(failed(include, problem)),
+        }
+    }
     let mut collector = Collector {
         root,
         resolver: Resolver::new(files)?,
@@ -91,15 +101,12 @@ pub fn collect(program: &Program) -> Result<Collected, String> {
         inputs: BTreeSet::new(),
         size: 0,
         links: Vec::new(),
-        waiting: VecDeque::from([script.clone()]),
+        waiting,
         unknown: Vec::new(),
-        problems: Vec::new(),
+        problems,
     };
     for asset in &assets {
         collector.add_asset(asset)?;
-    }
-    for include in &program.includes {
-        collector.waiting.push_back(located_source(include)?);
     }
     while let Some(file) = collector.waiting.pop_front() {
         collector.add_source(&file)?;
@@ -156,7 +163,8 @@ impl Collector {
         if self.sources.contains_key(&path) {
             return Ok(());
         }
-        let source = self.read(file)?;
+        let mut source = self.read(file)?;
+        remove_line_for_unix(&mut source);
         if let Err(problem) = self.follow(file, &path, &source) {
             self.problems.push(problem);
         }
@@ -167,7 +175,16 @@ impl Collector {
     fn follow(&mut self, file: &Path, path: &str, source: &[u8]) -> Result<(), String> {
         self.resolver.check(path, source)?;
         let text = str::from_utf8(source).map_err(|_| format!("{path}: it is not UTF-8"))?;
-        let requires = requires(text).map_err(|problem| format!("{path}: {problem}"))?;
+        let requires = luau_vm::global_requires(text)
+            .and_then(|places| requires(text, &places))
+            .map_err(|problem| format!("{path}: {problem}"))?;
+        // What is computed can be any alias.
+        if requires.iter().any(|require| require.path.is_none()) {
+            let found = self.resolver.configurations(file, &self.root);
+            found
+                .and_then(|found| self.add_configurations(found))
+                .map_err(|problem| format!("{path}: {problem}"))?;
+        }
         for Require {
             line,
             path: required,
@@ -196,14 +213,7 @@ impl Collector {
     /// The path in the bundle of the module that the file gets.
     fn follow_require(&mut self, file: &Path, required: &str) -> Result<String, String> {
         let found = self.resolver.resolve(file, required)?;
-        for (file, content) in found.configurations {
-            let path = self.path_in_bundle(&file)?;
-            if !self.sources.contains_key(&path) {
-                self.count(&path, content.len())?;
-                self.sources.insert(path, content);
-                self.inputs.insert(file);
-            }
-        }
+        self.add_configurations(found.configurations)?;
         let to = self.path_in_bundle(&found.file)?;
         let is_asset = to
             .strip_suffix(SUFFIX_OF_ASSET)
@@ -212,6 +222,18 @@ impl Collector {
             self.waiting.push_back(found.file);
         }
         Ok(to)
+    }
+
+    fn add_configurations(&mut self, found: BTreeMap<PathBuf, Vec<u8>>) -> Result<(), String> {
+        for (file, content) in found {
+            let path = self.path_in_bundle(&file)?;
+            if !self.sources.contains_key(&path) {
+                self.count(&path, content.len())?;
+                self.sources.insert(path, content);
+                self.inputs.insert(file);
+            }
+        }
+        Ok(())
     }
 
     fn path_in_bundle(&self, file: &Path) -> Result<String, String> {
@@ -312,6 +334,15 @@ fn module_of(asset: &Path) -> PathBuf {
     let mut module = asset.as_os_str().to_owned();
     module.push(SUFFIX_OF_ASSET);
     module.into()
+}
+
+/// A line such as `#!/usr/bin/env lute` is for the system, and Luau cannot compile it. It does not come into the bundle, but its end stays, so
+/// that all others keep their numbers.
+fn remove_line_for_unix(source: &mut Vec<u8>) {
+    if source.starts_with(b"#!") {
+        let end = source.iter().position(|byte| *byte == b'\n');
+        source.drain(..end.unwrap_or(source.len()));
+    }
 }
 
 fn failed(file: &Path, error: impl std::fmt::Display) -> String {
@@ -481,6 +512,29 @@ mod tests {
     }
 
     #[test]
+    fn only_the_global_require_counts() {
+        let main = "do
+    local function require(name) return name end
+    require('./gone')
+    pcall(require, './gone')
+end
+local shop = { require = print }
+shop.require('./gone')
+local function call(require) return require('./gone') end
+assert(require('./a') == 1)
+";
+        let folder = folder(&[("main.luau", main), ("a.luau", "return 1")]);
+        let collected = collect(&program(&folder)).unwrap();
+        assert_eq!(collected.bundle.lines().len(), 2);
+        assert!(collected.bundle.get("a.luau").is_some());
+        let main = format!("{main}pcall(require, './a')");
+        fs::write(folder.path().join("main.luau"), main).unwrap();
+        let problem = problem(&program(&folder));
+        assert!(problem.starts_with("main.luau:10: only"), "{problem}");
+        assert_eq!(problem.lines().count(), 1, "{problem}");
+    }
+
+    #[test]
     fn a_name_that_is_computed_needs_includes() {
         let folder = folder(&[
             ("main.luau", "pcall(require, './plugin')"),
@@ -495,6 +549,75 @@ mod tests {
         assert!(collected.notes[0].starts_with("main.luau:1: "));
         program.includes.push(folder.path().join("data.json"));
         assert!(problem(&program).contains("--asset"));
+    }
+
+    /// Runs it where only the bundle is in reach.
+    fn run(bundle: &Bundle) -> Result<(), String> {
+        let mut vm = luau_vm::Vm::new()?;
+        let files = BundleFiles::new(bundle.clone());
+        vm.add_require(files, &[], luau_vm::Everything)?;
+        let name = std::ffi::CString::new(format!("@{}", bundle.name_of_main())).unwrap();
+        vm.run(&name, bundle.source_of_main())
+    }
+
+    #[test]
+    fn a_name_that_is_computed_can_be_an_alias() {
+        let folder = folder(&[
+            (".luaurc", r#"{ "aliases": { "outside": "./outside" } }"#),
+            (
+                "shop/src/main.luau",
+                "local name = '@plugin' assert(require(name) == 1)",
+            ),
+            ("shop/.luaurc", r#"{ "aliases": { "plugin": "./plugin" } }"#),
+            ("shop/plugin.luau", "return 1"),
+            ("shop/other/.luaurc", "{}"),
+        ]);
+        let program = Program {
+            script: folder.path().join("shop/src/main.luau"),
+            root: Some(folder.path().join("shop")),
+            includes: vec![folder.path().join("shop/plugin.luau")],
+            ..Program::default()
+        };
+        let bundle = collect(&program).unwrap().bundle;
+        assert_eq!(run(&bundle), Ok(()));
+        // Only the configuration that the script can reach, and none from outside of the program.
+        assert!(bundle.get(".luaurc").is_some());
+        assert_eq!(bundle.lines().len(), 3);
+    }
+
+    #[test]
+    fn a_first_line_for_unix_is_left_out() {
+        let folder = folder(&[
+            (
+                "main.luau",
+                "#!/usr/bin/env lute\nassert(require('./a') == 2)",
+            ),
+            // The quote would be a text without an end.
+            ("a.luau", "#!/home/o'neil/lute\nreturn debug.info(1, 'l')"),
+        ]);
+        let collected = collect(&program(&folder)).unwrap();
+        assert_eq!(run(&collected.bundle), Ok(()));
+        fs::write(folder.path().join("a.luau"), "#!/bin/lute\nlocal = 1").unwrap();
+        let problem = problem(&program(&folder));
+        assert!(problem.contains("a.luau:2: "), "{problem}");
+    }
+
+    #[test]
+    fn a_native_module_cannot_be_included() {
+        let folder = folder(&[
+            ("main.luau", "pcall(require, './pears/native')"),
+            ("pears/native.luau", "return nil"),
+        ]);
+        let mut program = program(&folder);
+        program
+            .includes
+            .push(folder.path().join("pears/native.luau"));
+        // Without a library it is a file as any other.
+        assert!(collect(&program).is_ok());
+        let library = neoc_module::files::library();
+        fs::write(folder.path().join("pears").join(library), "").unwrap();
+        let problem = problem(&program);
+        assert!(problem.contains("`pears` is a native module"), "{problem}");
     }
 
     #[test]
