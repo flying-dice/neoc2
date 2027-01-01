@@ -73,11 +73,11 @@ fn run_examples_with_path(world: &mut World, path: &OsStr) {
 }
 
 /// The times are of now, so their digits become 0.
-fn without_times(printed: &str) -> String {
+pub fn without_times(printed: &str) -> String {
     let mut parts: Vec<String> = printed.split('"').map(str::to_owned).collect();
     // Such as `"live_at":"2026-12-29T04:47:06Z"`.
     for value in 2..parts.len() {
-        if ["deployed_at", "live_at"].contains(&parts[value - 2].as_str()) {
+        if ["at", "deployed_at", "live_at"].contains(&parts[value - 2].as_str()) {
             parts[value] = parts[value].replace(|digit: char| digit.is_ascii_digit(), "0");
         }
     }

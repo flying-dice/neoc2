@@ -16,6 +16,7 @@ use serde_json::{Map, Value, json};
 use crate::{
     app::{Name, Version},
     library::module,
+    logs::{Event, Failure, Logs},
 };
 
 /// `get(key)` gives the text of a variable that the app has declared, or `nil`.
@@ -45,18 +46,32 @@ pub struct Settings {
     deployment: OnceLock<Version>,
     vars: BTreeMap<String, String>,
     volume: Mutex<Volume>,
+    /// Of the server, for operators.
+    logs: Arc<Logs>,
 }
 
 impl Settings {
     /// `version` is the one that the app declares. Scripts can read all of `vars`, so no secret may be in there.
-    pub fn new(app: Name, version: Option<String>, vars: BTreeMap<String, String>) -> Self {
+    pub fn new(
+        app: Name,
+        version: Option<String>,
+        vars: BTreeMap<String, String>,
+        logs: Arc<Logs>,
+    ) -> Self {
         Self {
             app,
             version,
             deployment: OnceLock::new(),
             vars,
             volume: Mutex::default(),
+            logs,
         }
+    }
+
+    /// Tells operators what the app does, without any text of it.
+    pub fn report(&self, event: Event, failure: Option<Failure>) {
+        let version = self.deployment.get().copied();
+        self.logs.report(&self.app, version, event, failure);
     }
 
     /// For when the app is kept, which is after its start. Until then, lines have `"pending"`. Only the first call counts.
@@ -187,7 +202,9 @@ fn get(key: &str) -> Result<Option<String>, TextError> {
 }
 
 fn warn(message: &[u8], fields: Option<Vec<&[u8]>>) -> Result<(), TextError> {
-    if let Some(mut line) = settings()?.line(message, fields.as_deref(), Instant::now()) {
+    let settings = settings()?;
+    if let Some(mut line) = settings.line(message, fields.as_deref(), Instant::now()) {
+        settings.report(Event::Warned, None);
         line.push('\n');
         // In one piece, so that lines of several VMs do not mix. Goes on if nobody can read it.
         let _ = io::stderr().lock().write_all(line.as_bytes());
@@ -234,7 +251,8 @@ mod tests {
     fn pages() -> Arc<Settings> {
         let vars = [("NAMESPACE".to_owned(), "main".to_owned())];
         let name = Name::new("pages").unwrap();
-        Arc::new(Settings::new(name, Some("1.2.0".to_owned()), vars.into()))
+        let version = Some("1.2.0".to_owned());
+        Arc::new(Settings::new(name, version, vars.into(), Arc::default()))
     }
 
     fn run(script: &str) -> Result<(), String> {

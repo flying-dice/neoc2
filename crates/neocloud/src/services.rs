@@ -24,6 +24,7 @@ use tokio::{
 use crate::{
     app::{App, Name, Version},
     kv_store::{KvError, KvStore, LONGEST_OPERATION, REGISTRY_OWNER, check_key, end_by},
+    logs::{Event, Failure, Logs},
     settings::{self, Settings},
 };
 
@@ -53,8 +54,14 @@ enum Entry {
 }
 
 impl Services {
-    /// For one start of the app. This must be called in the server's runtime.
+    /// With logs that nobody reads.
+    #[cfg(test)]
     pub fn new(app: &App, store: Arc<KvStore>) -> Self {
+        Self::with_logs(app, store, Arc::default())
+    }
+
+    /// For one start of the app. This must be called in the server's runtime.
+    pub fn with_logs(app: &App, store: Arc<KvStore>, logs: Arc<Logs>) -> Self {
         let manifest = app.manifest.as_ref();
         let version = manifest.and_then(|manifest| manifest.version.clone());
         let vars = manifest.map(|manifest| manifest.vars.clone());
@@ -65,6 +72,7 @@ impl Services {
                 app.name.clone(),
                 version,
                 vars.unwrap_or_default(),
+                logs,
             )),
             has_kv: manifest.is_some_and(|manifest| manifest.grants("@neocloud/kv")),
             // The name of the app is not always in the manifest.
@@ -92,6 +100,16 @@ impl Services {
     #[cfg(test)]
     pub fn has_registry(&self) -> bool {
         self.has_registry
+    }
+
+    /// For a version that is kept and starts without going live. Its warnings then name it.
+    pub fn set_version(&self, version: Version) {
+        self.settings.set_deployment(version);
+    }
+
+    /// Tells operators that the app has failed while it ran.
+    pub fn report_failure(&self, failure: Failure) {
+        self.settings.report(Event::AppFailed, Some(failure));
     }
 
     /// Once this version is kept, and the server answers with it. What it has published while it started is only now in the registry. A problem with that

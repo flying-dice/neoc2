@@ -9,13 +9,14 @@ use std::{
 use axum::{
     Extension, Json, Router,
     extract::{Path, Request, State},
+    handler::Handler,
     http::{
         Method, StatusCode, Uri,
         header::{AUTHORIZATION, WWW_AUTHENTICATE},
     },
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{any, delete, get, post},
+    routing::{MethodFilter, MethodRouter, any, on},
 };
 use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
@@ -24,8 +25,10 @@ use tokio::sync::Semaphore;
 use crate::{
     app::{Name, Version},
     apps::{self, AnyError},
-    deployments::{Deployments, NotDeployed, NotRolledBack, NotStored, Store},
-    http::{path_of, read_body},
+    deployments::{Deployments, NotDeployed, NotRolledBack, NotStored, NotTested, NotThere, Store},
+    http::{LARGEST_BODY, path_of, read_body},
+    invoke::{LARGEST_ANSWER, LARGEST_REQUEST, TestRequest, version_of},
+    logs,
 };
 
 /// More than a request to an app has, because only operators send these.
@@ -34,19 +37,61 @@ const LONGEST_UPLOAD: Duration = Duration::from_secs(300);
 const ROOM_FOR_UPLOADS: usize = 64 << 20;
 const NO_ROOM: &str = "the server has no room for the upload now";
 
+/// A method and a path, with what answers them.
+type Operation<S> = (Method, &'static str, MethodRouter<Arc<Deployments<S>>>);
+
+fn operation<S: Store, H, T>(method: Method, path: &'static str, handler: H) -> Operation<S>
+where
+    H: Handler<T, Arc<Deployments<S>>>,
+    T: 'static,
+{
+    let filter = MethodFilter::try_from(method.clone()).expect("axum knows the method");
+    (method, path, on(filter, handler))
+}
+
+/// All that this server can do. Both its routes and what it says about itself come from here, so that they are the same.
+fn operations<S: Store>() -> [Operation<S>; 11] {
+    const APP: &str = "/api/apps/{app}";
+    const DEPLOYMENTS: &str = "/api/apps/{app}/deployments";
+    [
+        operation(Method::GET, "/api/health", health::<S>),
+        operation(Method::GET, "/api/capabilities", capabilities),
+        operation(Method::GET, "/api/apps", list::<S>),
+        operation(Method::GET, APP, look_at::<S>),
+        operation(Method::DELETE, APP, remove::<S>),
+        operation(Method::GET, DEPLOYMENTS, versions::<S>),
+        operation(Method::POST, DEPLOYMENTS, deploy::<S>),
+        operation(
+            Method::GET,
+            "/api/apps/{app}/deployments/{version}",
+            look_at_version::<S>,
+        ),
+        operation(Method::POST, "/api/apps/{app}/rollback", roll_back::<S>),
+        operation(Method::GET, "/api/apps/{app}/logs", read_logs::<S>),
+        operation(Method::POST, "/api/apps/{app}/invoke", invoke::<S>),
+    ]
+}
+
+/// The names of [`operations`], such as `GET /api/apps`.
+#[derive(Clone)]
+struct Names(Arc<[String]>);
+
 pub fn router<S: Store>(deployments: Arc<Deployments<S>>, token: String) -> Router {
     let room_for_uploads = Arc::new(Semaphore::new(ROOM_FOR_UPLOADS));
-    Router::new()
-        .route("/api/apps", get(list))
-        .route("/api/apps/{app}", delete(remove))
-        .route("/api/apps/{app}/deployments", get(versions).post(deploy))
-        .route("/api/apps/{app}/rollback", post(roll_back))
+    let mut names = Vec::new();
+    let mut router = Router::new();
+    for (method, path, answer) in operations() {
+        names.push(format!("{method} {path}"));
+        router = router.route(path, answer);
+    }
+    router
         // Otherwise the apps would answer for these.
         .route("/api/", any(no_such_path))
         .route("/api/{*rest}", any(no_such_path))
         // Before the layers, so that they are around it too.
         .method_not_allowed_fallback(no_such_method)
         .layer(Extension(room_for_uploads))
+        .layer(Extension(Names(names.into())))
         .route_layer(middleware::from_fn_with_state(token.into(), check_token))
         .with_state(deployments)
 }
@@ -141,18 +186,200 @@ fn view(name: &Name, state: &str, version: Version) -> Value {
 }
 
 const RUNNING: &str = "running";
+const STARTING: &str = "starting";
+const FAILED: &str = "failed";
+
+fn name_of_state(state: &apps::State) -> &'static str {
+    match state {
+        apps::State::Starting => STARTING,
+        apps::State::Running(_) => RUNNING,
+        apps::State::Failed => FAILED,
+    }
+}
+
+fn no_version(name: &Name, version: Version) -> Refusal {
+    let problem = format!("there is no version {version} of `{name}`");
+    Refusal(StatusCode::NOT_FOUND, problem)
+}
+
+/// Always 200, since the server can answer. An app that has failed is no problem of the server.
+async fn health<S: Store>(State(deployments): State<Arc<Deployments<S>>>) -> Json<Value> {
+    let checked = deployments.check_store().await;
+    let (status, database) = match checked {
+        Ok(()) => ("ok", "ok"),
+        Err(error) => {
+            // Goes on if nobody can read it.
+            let _ = writeln!(io::stderr(), "database: {error}");
+            ("degraded", "failed")
+        }
+    };
+    let apps = deployments.apps.list();
+    let count = |wanted: &str| {
+        let states = apps.iter().map(|(_, live)| name_of_state(&live.state));
+        states.filter(|state| *state == wanted).count()
+    };
+    Json(json!({
+        "status": status,
+        "database": database,
+        "apps": { RUNNING: count(RUNNING), STARTING: count(STARTING), FAILED: count(FAILED) },
+    }))
+}
+
+/// A client hides what is not in here.
+async fn capabilities(Extension(Names(operations)): Extension<Names>) -> Json<Value> {
+    Json(json!({
+        "operations": *operations,
+        "server_version": env!("CARGO_PKG_VERSION"),
+        "limits": {
+            "upload_bytes": LARGEST_BODY,
+            "log_entries": logs::MOST_ENTRIES,
+            "test_request_bytes": LARGEST_REQUEST,
+            "test_answer_bytes": LARGEST_ANSWER,
+        },
+    }))
+}
 
 async fn list<S: Store>(State(deployments): State<Arc<Deployments<S>>>) -> Json<Value> {
     let apps = deployments.apps.list();
-    let apps = apps.iter().map(|(name, live)| {
-        let state = match live.state {
-            apps::State::Starting => "starting",
-            apps::State::Running(_) => RUNNING,
-            apps::State::Failed => "failed",
-        };
-        view(name, state, live.version)
-    });
+    let apps = apps
+        .iter()
+        .map(|(name, live)| view(name, name_of_state(&live.state), live.version));
     Json(json!({ "apps": apps.collect::<Vec<_>>() }))
+}
+
+/// Waits for no change and for no database, so that it also answers while one of them hangs.
+async fn look_at<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+) -> Result<Json<Value>, Refusal> {
+    let name = name_of(&app)?;
+    let live = deployments.apps.get(&name).ok_or_else(|| no_app(&name))?;
+    let mut answer = view(&name, name_of_state(&live.state), live.version);
+    let problem = deployments.apps.logs.problem(&name);
+    answer["problem"] = problem.map_or(Value::Null, |problem| problem.view());
+    Ok(Json(answer))
+}
+
+/// Of its files only the paths and sizes, and of its manifest neither `vars` nor anything else that is a text of the app.
+async fn look_at_version<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path((app, version)): Path<(String, String)>,
+) -> Result<Json<Value>, Refusal> {
+    let name = name_of(&app)?;
+    let version = version.parse().ok().and_then(Version::new).ok_or_else(|| {
+        let problem = "a version is a whole number from 1".to_owned();
+        Refusal(StatusCode::BAD_REQUEST, problem)
+    })?;
+    let found = deployments.inspect(&name, version).await;
+    let (kept, app, is_live) = found.map_err(|problem| {
+        let problem_of_store = "the database of the server fails: it cannot give the version now";
+        not_there(problem, &name, Some(version), problem_of_store)
+    })?;
+    let files = app.files.iter();
+    let files = files.map(|(path, content)| json!({ "path": path, "bytes": content.len() }));
+    let apis = app.manifest.as_ref().map(|manifest| manifest.apis());
+    Ok(Json(json!({
+        "version": version.number(),
+        "live": is_live,
+        "deployed_at": kept.deployed_at,
+        "live_at": kept.live_at,
+        "entry": app.entry(),
+        "apis": apis,
+        "files": files.collect::<Vec<_>>(),
+    })))
+}
+
+/// `version` is the one that was asked for, and `problem_of_store` what to say if nobody knows.
+fn not_there(
+    problem: NotThere,
+    name: &Name,
+    version: Option<Version>,
+    problem_of_store: &str,
+) -> Refusal {
+    match (problem, version) {
+        (NotThere::Unknown(error), _) => database_failed(&error, problem_of_store),
+        (NotThere::NoVersion, Some(version)) => no_version(name, version),
+        // Without its live version, the app is being removed.
+        (NotThere::NoVersion, None) | (NotThere::NoApp, _) => no_app(name),
+    }
+}
+
+/// Also of an app that is not there because its first deployment has failed.
+async fn read_logs<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+    uri: Uri,
+) -> Result<Json<Value>, Refusal> {
+    let name = name_of(&app)?;
+    let limit = limit_in(uri.query().unwrap_or_default()).ok_or_else(|| {
+        let most = logs::MOST_ENTRIES;
+        let problem = format!("`limit` has to be a whole number from 1 to {most}");
+        Refusal(StatusCode::BAD_REQUEST, problem)
+    })?;
+    let entries = deployments.apps.logs.read(&name, limit);
+    if entries.is_none() && deployments.apps.get(&name).is_none() {
+        return Err(no_app(&name));
+    }
+    let entries = entries.unwrap_or_default();
+    let entries = entries.iter().map(logs::Entry::view);
+    Ok(Json(json!({ "logs": entries.collect::<Vec<_>>() })))
+}
+
+/// How many entries a query asks for, such as `limit=10`. All of them without it.
+fn limit_in(query: &str) -> Option<usize> {
+    let mut fields = url::form_urlencoded::parse(query.as_bytes());
+    let Some((_, limit)) = fields.find(|(name, _)| name == "limit") else {
+        return Some(logs::MOST_ENTRIES);
+    };
+    let limit = limit.parse::<usize>().ok()?;
+    (1..=logs::MOST_ENTRIES).contains(&limit).then_some(limit)
+}
+
+/// The answer is 200 whenever the test was made, and has what came of it. If the client goes away, the test ends.
+async fn invoke<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+    Extension(room): Extension<Arc<Semaphore>>,
+    request: Request,
+) -> Result<Json<Value>, Refusal> {
+    let name = name_of(&app)?;
+    let body = read_body(request.into_body(), LONGEST_UPLOAD, room, NO_ROOM).await?;
+    if body.content.len() > LARGEST_REQUEST {
+        let size = LARGEST_REQUEST >> 20;
+        let problem = format!("a test request has more than {size} MiB");
+        return Err(Refusal(StatusCode::PAYLOAD_TOO_LARGE, problem));
+    }
+    let request = TestRequest::parse(body.as_ref());
+    let request = request.map_err(|problem| Refusal(StatusCode::BAD_REQUEST, problem))?;
+    drop(body);
+    let wanted = request.version;
+    let (mut answer, version, is_live) = match deployments.to_test(&name, wanted).await {
+        Ok(tested) => (
+            request.send(&tested.app).await,
+            tested.version,
+            tested.is_live,
+        ),
+        Err(NotTested::DoesNotRun {
+            version,
+            is_live,
+            failure,
+        }) => {
+            let answer = json!({ "outcome": "not_started", "problem": failure.view() });
+            (answer, version, is_live)
+        }
+        Err(NotTested::Busy) => {
+            let problem = "another version is tested now".to_owned();
+            return Err(Refusal(StatusCode::SERVICE_UNAVAILABLE, problem));
+        }
+        Err(NotTested::NotThere(problem)) => {
+            let problem_of_store =
+                "the database of the server fails: it cannot start the version now";
+            return Err(not_there(problem, &name, wanted, problem_of_store));
+        }
+    };
+    answer["version"] = json!(version.number());
+    answer["live"] = json!(is_live);
+    Ok(Json(answer))
 }
 
 async fn deploy<S: Store>(
@@ -193,8 +420,7 @@ async fn versions<S: Store>(
 /// The `version` of a body such as `{"version":3}`.
 fn version_in(body: &[u8]) -> Option<Version> {
     let body: Value = serde_json::from_slice(body).ok()?;
-    let number = body.get("version")?.as_u64()?;
-    Version::new(u32::try_from(number).ok()?)
+    version_of(body.get("version")?)
 }
 
 async fn roll_back<S: Store>(
@@ -214,10 +440,7 @@ async fn roll_back<S: Store>(
         let rolled_back = deployments.roll_back(&name, version).await;
         rolled_back.map_err(|problem| match problem {
             NotRolledBack::NoApp => no_app(&name),
-            NotRolledBack::NoVersion => {
-                let problem = format!("there is no version {version} of `{name}`");
-                Refusal(StatusCode::NOT_FOUND, problem)
-            }
+            NotRolledBack::NoVersion => no_version(&name, version),
             NotRolledBack::NotDeployed(problem) => problem.into(),
         })
     })

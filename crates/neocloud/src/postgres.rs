@@ -14,6 +14,8 @@ type Outcome<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
 /// For each step of a change, whatever holds it up: a lock in the database, or a connection on which nothing comes any more.
 const LONGEST_STEP: Duration = Duration::from_secs(10);
+/// Whoever asks whether the server is well does not wait for long.
+const LONGEST_CHECK: Duration = Duration::from_secs(3);
 
 /// The lock in PostgreSQL that each change holds until its end. Any number does that nothing else in the database uses.
 const CHANGES: i64 = 0x6e65_6f63_6c6f_7564;
@@ -133,6 +135,16 @@ fn version_of(number: i64) -> Outcome<Version> {
 }
 
 impl Store for Postgres {
+    async fn check(&self) -> Outcome<()> {
+        let check = async {
+            let mut connection = self.connect().await?;
+            in_time(sqlx::raw_sql("SELECT 1").execute(&mut connection)).await?;
+            Outcome::Ok(())
+        };
+        let checked = timeout(LONGEST_CHECK, check).await;
+        checked.map_err(|_| "PostgreSQL does not answer")?
+    }
+
     async fn save(&self, app: &App) -> Result<Version, NotStored> {
         let name = app.name.to_string();
         let (paths, contents): (Vec<_>, Vec<_>) = app.files.iter().unzip();
