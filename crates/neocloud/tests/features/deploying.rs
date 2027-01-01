@@ -4,6 +4,7 @@ use std::process::Command;
 
 use cucumber::{given, then, when};
 use flate2::{Compression, write::GzEncoder};
+use serde_json::Value;
 use sqlx::{Connection, PgConnection};
 
 use crate::{
@@ -77,6 +78,25 @@ fn deploy(world: &mut World, folder: String, name: String) {
     let archive = archive_of(world, &folder);
     let path = format!("POST /api/apps/{name}/deployments");
     world.change(&path, &archive);
+}
+
+#[given(regex = "^I have seen the revision of `(.+)`$")]
+fn has_seen_revision(world: &mut World, name: String) {
+    let header = format!("{}\r\nX-NeoCloud-Revisions: 1", with_token());
+    let response = call(&world.server().address(), "GET /api/apps", &header, b"");
+    assert_eq!(response.status, 200, "{response:?}");
+    let body: Value = serde_json::from_str(&response.body).unwrap();
+    let mut apps = body["apps"].as_array().unwrap().iter();
+    let app = apps.find(|app| app["name"] == name.as_str()).unwrap();
+    world.seen_revision = app["revision"].as_str().unwrap().to_owned();
+}
+
+#[when(regex = "^I replace that revision of `(.+)` with the folder `(.+)`$")]
+fn replace(world: &mut World, name: String, folder: String) {
+    let archive = archive_of(world, &folder);
+    let revision = &world.seen_revision;
+    let header = format!("{}\r\nX-NeoCloud-Revision: {revision}", with_token());
+    world.send(&format!("POST /api/apps/{name}/replace"), &header, &archive);
 }
 
 /// The `.tar.gz` of a folder.

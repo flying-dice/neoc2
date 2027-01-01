@@ -1,5 +1,6 @@
 //! What operators reach with the server's token.
 
+mod guarded;
 mod releases;
 
 use std::{
@@ -13,8 +14,8 @@ use axum::{
     extract::{Path, Request, State},
     handler::Handler,
     http::{
-        Method, StatusCode, Uri,
-        header::{AUTHORIZATION, WWW_AUTHENTICATE},
+        HeaderMap, Method, StatusCode, Uri,
+        header::{AUTHORIZATION, CACHE_CONTROL, WWW_AUTHENTICATE},
     },
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -22,15 +23,16 @@ use axum::{
 };
 use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::{
     access::{self, AccessChange},
-    app::{Name, Version},
-    apps::{self, AnyError},
+    app::{App, Name, Version},
+    apps::{self, AnyError, Revision},
+    body::Body,
     deployments::{
-        Deployments, NotDeployed, NotReviewed, NotRolledBack, NotStored, NotTested, NotThere,
-        Review, Store,
+        Deployments, KeptVersion, NotCreated, NotDeployed, NotReplaced, NotReviewed, NotRolledBack,
+        NotStored, NotTested, NotThere, Review, Store, Tested,
     },
     feed,
     http::{LARGEST_BODY, path_of, read_body},
@@ -48,6 +50,10 @@ const ROOM_FOR_UPLOADS: usize = 64 << 20;
 const NO_ROOM: &str = "the server has no room for the upload now";
 /// So many wait or are made at the same time. Together they take no more than half of [`ROOM_FOR_UPLOADS`].
 const MOST_ACCESS_CHANGES: usize = 16;
+/// A header. With `1`, what reads the apps, or the access or the source of one, also gives the revision.
+const WANTS_REVISIONS: &str = "x-neocloud-revisions";
+/// A header, with the revision of the app that [`replace`] takes the place of, or that something in [`guarded`] is for.
+const REVISION: &str = "x-neocloud-revision";
 
 /// With one permit for each of [`MOST_ACCESS_CHANGES`].
 #[derive(Clone)]
@@ -72,7 +78,7 @@ where
 }
 
 /// All that this server can do. Both its routes and what it says about itself come from here, so that they are the same.
-fn operations<S: Store>() -> [Operation<S>; 18] {
+fn operations<S: Store>() -> [Operation<S>; 29] {
     const APP: &str = "/api/apps/{app}";
     const ACCESS: &str = "/api/apps/{app}/access";
     const DEPLOYMENTS: &str = "/api/apps/{app}/deployments";
@@ -85,14 +91,26 @@ fn operations<S: Store>() -> [Operation<S>; 18] {
         operation(Method::DELETE, APP, remove::<S>),
         operation(Method::GET, DEPLOYMENTS, versions::<S>),
         operation(Method::POST, DEPLOYMENTS, deploy::<S>),
+        operation(Method::POST, "/api/apps/{app}/create", create::<S>),
+        operation(Method::POST, "/api/apps/{app}/replace", replace::<S>),
         operation(
             Method::GET,
             "/api/apps/{app}/deployments/{version}",
             look_at_version::<S>,
         ),
+        operation(
+            Method::GET,
+            "/api/apps/{app}/deployments/{version}/code",
+            read_code::<S>,
+        ),
         operation(Method::POST, "/api/apps/{app}/rollback", roll_back::<S>),
         operation(Method::GET, "/api/apps/{app}/logs", read_logs::<S>),
         operation(Method::POST, "/api/apps/{app}/invoke", invoke::<S>),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/invoke-isolated",
+            invoke_isolated::<S>,
+        ),
         operation(Method::GET, ACCESS, review_access::<S>),
         operation(Method::POST, ACCESS, change_access::<S>),
         operation(Method::GET, SOURCE, releases::get_source::<S>),
@@ -107,6 +125,41 @@ fn operations<S: Store>() -> [Operation<S>; 18] {
             Method::POST,
             "/api/apps/{app}/promote",
             releases::promote::<S>,
+        ),
+        operation(
+            Method::DELETE,
+            "/api/apps/{app}/guarded",
+            guarded::remove::<S>,
+        ),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/guarded/access",
+            guarded::change_access::<S>,
+        ),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/guarded/source",
+            releases::set_source_seen::<S>,
+        ),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/guarded/sync",
+            releases::sync_seen::<S>,
+        ),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/guarded/promote",
+            releases::promote_seen::<S>,
+        ),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/guarded/rollback",
+            guarded::roll_back::<S>,
+        ),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/guarded/invoke",
+            guarded::invoke::<S>,
         ),
     ]
 }
@@ -294,11 +347,31 @@ async fn capabilities(Extension(Names(operations)): Extension<Names>) -> Json<Va
     }))
 }
 
-async fn list<S: Store>(State(deployments): State<Arc<Deployments<S>>>) -> Json<Value> {
+fn wants_revisions(headers: &HeaderMap) -> bool {
+    let wanted = headers.get(WANTS_REVISIONS);
+    wanted.is_some_and(|wanted| wanted == "1")
+}
+
+/// `null` for an app that has no version yet.
+fn with_revision(mut view: Value, revision: Option<Revision>) -> Json<Value> {
+    view["revision"] = revision.map(|revision| revision.to_string()).into();
+    Json(view)
+}
+
+/// The revisions only for who asks for them, so that the answer to others stays as it was.
+async fn list<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    headers: HeaderMap,
+) -> Json<Value> {
+    let has_revisions = wants_revisions(&headers);
     let apps = deployments.apps.list();
-    let apps = apps
-        .iter()
-        .map(|(name, live)| view(name, name_of_state(&live.state), live.version));
+    let apps = apps.iter().map(|(name, live)| {
+        let mut view = view(name, name_of_state(&live.state), live.version);
+        if has_revisions {
+            view["revision"] = live.revision.to_string().into();
+        }
+        view
+    });
     Json(json!({ "apps": apps.collect::<Vec<_>>() }))
 }
 
@@ -320,16 +393,8 @@ async fn look_at_version<S: Store>(
     State(deployments): State<Arc<Deployments<S>>>,
     Path((app, version)): Path<(String, String)>,
 ) -> Result<Json<Value>, Refusal> {
-    let name = name_of(&app)?;
-    let version = version.parse().ok().and_then(Version::new).ok_or_else(|| {
-        let problem = "a version is a whole number from 1".to_owned();
-        Refusal(StatusCode::BAD_REQUEST, problem)
-    })?;
-    let found = deployments.inspect(&name, version).await;
-    let (kept, app, is_live) = found.map_err(|problem| {
-        let problem_of_store = "the database of the server fails: it cannot give the version now";
-        not_there(problem, &name, Some(version), problem_of_store)
-    })?;
+    let (kept, app, is_live) = inspect(&deployments, &app, &version).await?;
+    let version = kept.version;
     let files = app.files.iter();
     let files = files.map(|(path, content)| json!({ "path": path, "bytes": content.len() }));
     let apis = app.manifest.as_ref().map(|manifest| manifest.apis());
@@ -342,6 +407,39 @@ async fn look_at_version<S: Store>(
         "apis": apis,
         "files": files.collect::<Vec<_>>(),
     })))
+}
+
+/// The scripts of a version as they were deployed, and no other file. So no value of an operator is in them, and the `vars` of the manifest stay here.
+/// Together they are no larger than an app may be. Nothing on the way may keep them.
+async fn read_code<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path((app, version)): Path<(String, String)>,
+) -> Result<Response, Refusal> {
+    let (_, app, _) = inspect(&deployments, &app, &version).await?;
+    let files = app.files.scripts().map(|(path, content)| {
+        // A string in a script can have any bytes, but JSON cannot.
+        json!({ "path": path, "source": String::from_utf8_lossy(content) })
+    });
+    let answer = json!({ "files": files.collect::<Vec<_>>() });
+    Ok(([(CACHE_CONTROL, "no-store")], Json(answer)).into_response())
+}
+
+/// What [`Deployments::inspect`] finds for the texts of a path.
+async fn inspect<S: Store>(
+    deployments: &Deployments<S>,
+    app: &str,
+    version: &str,
+) -> Result<(KeptVersion, App, bool), Refusal> {
+    let name = name_of(app)?;
+    let version = version.parse().ok().and_then(Version::new).ok_or_else(|| {
+        let problem = "a version is a whole number from 1".to_owned();
+        Refusal(StatusCode::BAD_REQUEST, problem)
+    })?;
+    let found = deployments.inspect(&name, version).await;
+    found.map_err(|problem| {
+        let problem_of_store = "the database of the server fails: it cannot give the version now";
+        not_there(problem, &name, Some(version), problem_of_store)
+    })
 }
 
 /// `version` is the one that was asked for, and `problem_of_store` what to say if nobody knows.
@@ -398,17 +496,50 @@ async fn invoke<S: Store>(
     request: Request,
 ) -> Result<Json<Value>, Refusal> {
     let name = name_of(&app)?;
+    let request = read_test(&name, room, request).await?;
+    let tested = deployments.to_test(&name, request.version).await;
+    answer_to_test(&name, request, tested).await
+}
+
+/// Like [`invoke`], but only to an instance that runs for this test alone. So its version has to be named, and must not be the live one.
+async fn invoke_isolated<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+    Extension(room): Extension<Arc<Semaphore>>,
+    request: Request,
+) -> Result<Json<Value>, Refusal> {
+    let name = name_of(&app)?;
+    let request = read_test(&name, room, request).await?;
+    let version = request.version.ok_or_else(|| {
+        let problem = "an isolated test has to name its `version`".to_owned();
+        Refusal(StatusCode::BAD_REQUEST, problem)
+    })?;
+    let tested = deployments.to_test_apart(&name, version).await;
+    answer_to_test(&name, request, tested).await
+}
+
+async fn read_test(
+    name: &Name,
+    room: Arc<Semaphore>,
+    request: Request,
+) -> Result<TestRequest, Refusal> {
     let body = read_body(request.into_body(), LONGEST_UPLOAD, room, NO_ROOM).await?;
     if body.content.len() > LARGEST_REQUEST {
         let size = LARGEST_REQUEST >> 20;
         let problem = format!("a test request has more than {size} MiB");
         return Err(Refusal(StatusCode::PAYLOAD_TOO_LARGE, problem));
     }
-    let request = TestRequest::parse(&name, body.as_ref());
-    let request = request.map_err(|problem| Refusal(StatusCode::BAD_REQUEST, problem))?;
-    drop(body);
+    let request = TestRequest::parse(name, body.as_ref());
+    request.map_err(|problem| Refusal(StatusCode::BAD_REQUEST, problem))
+}
+
+async fn answer_to_test(
+    name: &Name,
+    request: TestRequest,
+    tested: Result<Tested, NotTested>,
+) -> Result<Json<Value>, Refusal> {
     let wanted = request.version;
-    let (mut answer, version, is_live) = match deployments.to_test(&name, wanted).await {
+    let (mut answer, version, is_live) = match tested {
         Ok(tested) => (
             request.send(&tested.app).await,
             tested.version,
@@ -430,11 +561,19 @@ async fn invoke<S: Store>(
             let problem = "the app has not started yet: send it again later".to_owned();
             return Err(Refusal(StatusCode::SERVICE_UNAVAILABLE, problem));
         }
+        Err(NotTested::Live) => {
+            let problem = "this version is live, so it cannot be tested in isolation".to_owned();
+            return Err(Refusal(StatusCode::CONFLICT, problem));
+        }
+        Err(NotTested::NotLive) => {
+            let problem = "this tests only the live version: leave out `version`".to_owned();
+            return Err(Refusal(StatusCode::BAD_REQUEST, problem));
+        }
         Err(NotTested::NotAllowed(problem)) => return Err(NotDeployed::NotAllowed(problem).into()),
         Err(NotTested::NotThere(problem)) => {
             let problem_of_store =
                 "the database of the server fails: it cannot start the version now";
-            return Err(not_there(problem, &name, wanted, problem_of_store));
+            return Err(not_there(problem, name, wanted, problem_of_store));
         }
     };
     answer["version"] = json!(version.number());
@@ -454,6 +593,71 @@ async fn deploy<S: Store>(
     let version = to_its_end(async move { Ok(deployments.deploy(deployed, archive).await?) });
     let answer = view(&name, RUNNING, version.await?);
     Ok((StatusCode::CREATED, Json(answer)).into_response())
+}
+
+/// Like [`deploy`], but never in place of something that is there.
+async fn create<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+    Extension(room): Extension<Arc<Semaphore>>,
+    request: Request,
+) -> Result<Response, Refusal> {
+    let name = name_of(&app)?;
+    let archive = read_body(request.into_body(), LONGEST_UPLOAD, room, NO_ROOM).await?;
+    let created = name.clone();
+    let version = to_its_end(async move {
+        let version = deployments.create(created.clone(), archive).await;
+        version.map_err(|problem| match problem {
+            NotCreated::Taken => {
+                let problem = format!("the name `{created}` is taken: nothing has changed");
+                Refusal(StatusCode::CONFLICT, problem)
+            }
+            NotCreated::NotDeployed(problem) => problem.into(),
+        })
+    });
+    let answer = view(&name, RUNNING, version.await?);
+    Ok((StatusCode::CREATED, Json(answer)).into_response())
+}
+
+/// Like [`deploy`], but only in place of the app as the client has seen it.
+async fn replace<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+    Extension(room): Extension<Arc<Semaphore>>,
+    request: Request,
+) -> Result<Response, Refusal> {
+    let name = name_of(&app)?;
+    let seen = seen_in(request.headers())?;
+    let archive = read_body(request.into_body(), LONGEST_UPLOAD, room, NO_ROOM).await?;
+    let replaced = name.clone();
+    let version = to_its_end(async move {
+        let version = deployments.replace(replaced.clone(), seen, archive).await;
+        version.map_err(|problem| match problem {
+            NotReplaced::Changed => {
+                let problem =
+                    format!("`{replaced}` is not the app that was seen: nothing has changed");
+                Refusal(StatusCode::CONFLICT, problem)
+            }
+            NotReplaced::NotDeployed(problem) => problem.into(),
+        })
+    });
+    let answer = view(&name, RUNNING, version.await?);
+    Ok((StatusCode::CREATED, Json(answer)).into_response())
+}
+
+/// The revision that a request has to name.
+fn seen_in(headers: &HeaderMap) -> Result<Revision, Refusal> {
+    revision_in(headers).ok_or_else(|| {
+        let problem = "the header `X-NeoCloud-Revision` has to be the `revision` of the app";
+        Refusal(StatusCode::BAD_REQUEST, problem.to_owned())
+    })
+}
+
+/// `None` also if there is more than one.
+fn revision_in(headers: &HeaderMap) -> Option<Revision> {
+    let mut sent = headers.get_all(REVISION).iter();
+    let revision = Revision::parse(sent.next()?.as_bytes())?;
+    sent.next().is_none().then_some(revision)
 }
 
 async fn versions<S: Store>(
@@ -483,6 +687,23 @@ fn version_in(body: &[u8]) -> Option<Version> {
     version_of(body.get("version")?)
 }
 
+/// The version that a rollback is to.
+async fn read_version(room: Arc<Semaphore>, request: Request) -> Result<Version, Refusal> {
+    let body = read_body(request.into_body(), LONGEST_UPLOAD, room, NO_ROOM).await?;
+    version_in(body.as_ref()).ok_or_else(|| {
+        let problem = r#"the body has to name a version, such as `{"version":3}`"#;
+        Refusal(StatusCode::BAD_REQUEST, problem.to_owned())
+    })
+}
+
+fn not_rolled_back(name: &Name, version: Version, problem: NotRolledBack) -> Refusal {
+    match problem {
+        NotRolledBack::NoApp => no_app(name),
+        NotRolledBack::NoVersion => no_version(name, version),
+        NotRolledBack::NotDeployed(problem) => problem.into(),
+    }
+}
+
 async fn roll_back<S: Store>(
     State(deployments): State<Arc<Deployments<S>>>,
     Path(app): Path<String>,
@@ -490,19 +711,11 @@ async fn roll_back<S: Store>(
     request: Request,
 ) -> Result<Json<Value>, Refusal> {
     let name = name_of(&app)?;
-    let body = read_body(request.into_body(), LONGEST_UPLOAD, room, NO_ROOM).await?;
-    let version = version_in(body.as_ref()).ok_or_else(|| {
-        let problem = r#"the body has to name a version, such as `{"version":3}`"#;
-        Refusal(StatusCode::BAD_REQUEST, problem.to_owned())
-    })?;
+    let version = read_version(room, request).await?;
     let answer = view(&name, RUNNING, version);
     to_its_end(async move {
         let rolled_back = deployments.roll_back(&name, version).await;
-        rolled_back.map_err(|problem| match problem {
-            NotRolledBack::NoApp => no_app(&name),
-            NotRolledBack::NoVersion => no_version(&name, version),
-            NotRolledBack::NotDeployed(problem) => problem.into(),
-        })
+        rolled_back.map_err(|problem| not_rolled_back(&name, version, problem))
     })
     .await?;
     Ok(Json(answer))
@@ -536,15 +749,43 @@ fn not_reviewed(name: &Name, problem: NotReviewed) -> Refusal {
 async fn review_access<S: Store>(
     State(deployments): State<Arc<Deployments<S>>>,
     Path(app): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Json<Value>, Refusal> {
     let name = name_of(&app)?;
+    let has_revision = wants_revisions(&headers);
     // It can keep the first policy of an app from before there were any.
     to_its_end(async move {
         let review = deployments.review_access(&name).await;
         let review = review.map_err(|problem| not_reviewed(&name, problem))?;
-        Ok(Json(view_of_access(&name, &review)))
+        let view = view_of_access(&name, &review);
+        if has_revision {
+            return Ok(with_revision(view, Some(review.revision)));
+        }
+        Ok(Json(view))
     })
     .await
+}
+
+/// With the body, whose room is taken for as long as the change is there.
+async fn read_access_change(
+    room: Arc<Semaphore>,
+    request: Request,
+) -> Result<(Body, AccessChange), Refusal> {
+    let body = read_body(request.into_body(), LONGEST_ACCESS_CHANGE, room, NO_ROOM).await?;
+    if body.content.len() > LARGEST_ACCESS_CHANGE {
+        let problem = format!("the body has more than {} MiB", LARGEST_ACCESS_CHANGE >> 20);
+        return Err(Refusal(StatusCode::PAYLOAD_TOO_LARGE, problem));
+    }
+    let change = AccessChange::parse(body.as_ref());
+    let change = change.map_err(|problem| Refusal(StatusCode::BAD_REQUEST, problem))?;
+    Ok((body, change))
+}
+
+fn place_of(AccessChanges(places): AccessChanges) -> Result<OwnedSemaphorePermit, Refusal> {
+    places.try_acquire_owned().map_err(|_| {
+        let problem = "too many access changes wait: send it again later".to_owned();
+        Refusal(StatusCode::SERVICE_UNAVAILABLE, problem)
+    })
 }
 
 /// Also succeeds if the app does not run with the change, which is kept. The `state` and the `problem` of the answer say so.
@@ -552,17 +793,11 @@ async fn change_access<S: Store>(
     State(deployments): State<Arc<Deployments<S>>>,
     Path(app): Path<String>,
     Extension(room): Extension<Arc<Semaphore>>,
-    Extension(AccessChanges(places)): Extension<AccessChanges>,
+    Extension(places): Extension<AccessChanges>,
     request: Request,
 ) -> Result<Json<Value>, Refusal> {
     let name = name_of(&app)?;
-    let mut body = read_body(request.into_body(), LONGEST_ACCESS_CHANGE, room, NO_ROOM).await?;
-    if body.content.len() > LARGEST_ACCESS_CHANGE {
-        let problem = format!("the body has more than {} MiB", LARGEST_ACCESS_CHANGE >> 20);
-        return Err(Refusal(StatusCode::PAYLOAD_TOO_LARGE, problem));
-    }
-    let change = AccessChange::parse(body.as_ref());
-    let change = change.map_err(|problem| Refusal(StatusCode::BAD_REQUEST, problem))?;
+    let (mut body, change) = read_access_change(room, request).await?;
     if let Err(problem) = change.check() {
         let problem = match deployments.apps.get(&name) {
             Some(_) => NotReviewed::Refused(problem),
@@ -570,10 +805,7 @@ async fn change_access<S: Store>(
         };
         return Err(not_reviewed(&name, problem));
     }
-    let place = places.try_acquire_owned().map_err(|_| {
-        let problem = "too many access changes wait: send it again later".to_owned();
-        Refusal(StatusCode::SERVICE_UNAVAILABLE, problem)
-    })?;
+    let place = place_of(places)?;
     // `change` has copies of its texts, which take up the room of the body from here on.
     body.content = Vec::new();
     to_its_end(async move {
@@ -614,18 +846,17 @@ async fn to_its_end<T: Send + 'static>(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
+    use axum::body::{Body, to_bytes};
+    use hyper::service::Service;
+    use hyper_util::service::TowerToHyperService;
     use tokio::{task::yield_now, time::timeout};
 
     use super::*;
     use crate::{
-        app::App,
-        apps::Apps,
-        deployments::{KeptRelease, KeptVersion},
-        feed::Feed,
-        github::Source,
-        kv_store::KvStore,
-        manifest::LONGEST_VAR,
-        policy::Policy,
+        apps::Apps, deployments::KeptRelease, feed::Feed, github::Source, kv_store::KvStore,
+        manifest::LONGEST_VAR, policy::Policy,
     };
 
     /// Each load waits for a permit, and then finds nothing. Access changes ask for no more than that.
@@ -758,5 +989,90 @@ mod tests {
         assert_eq!(taken(), 0);
         // There is a place again. The store does not have the app.
         assert_eq!(refusal("shop", body).await, StatusCode::NOT_FOUND);
+    }
+
+    /// Clients offer the conditional operations only if they are named here.
+    #[tokio::test]
+    async fn the_capabilities_name_each_operation_once() {
+        let apps = Arc::new(Apps::new(1, 0, None, KvStore::in_memory()));
+        let store = Held(Arc::new(Semaphore::new(0)));
+        let deployments = Arc::new(Deployments::new(apps, store, None));
+        let service = TowerToHyperService::new(router(deployments, "token".to_owned()));
+        let request = Request::get("/api/capabilities")
+            .header(AUTHORIZATION, "Bearer token")
+            .body(Body::empty())
+            .unwrap();
+        let answer = service.call(request).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+        let answer = to_bytes(answer.into_body(), 1 << 14).await.unwrap();
+        let answer: Value = serde_json::from_slice(&answer).unwrap();
+        let names = answer["operations"].as_array().unwrap();
+        let names: BTreeSet<_> = names.iter().map(|name| name.as_str().unwrap()).collect();
+        assert_eq!(names.len(), 29);
+        for name in [
+            "POST /api/apps/{app}/deployments",
+            "POST /api/apps/{app}/create",
+            "POST /api/apps/{app}/replace",
+            "POST /api/apps/{app}/invoke",
+            "POST /api/apps/{app}/invoke-isolated",
+            "DELETE /api/apps/{app}/guarded",
+            "POST /api/apps/{app}/guarded/access",
+            "POST /api/apps/{app}/guarded/source",
+            "POST /api/apps/{app}/guarded/sync",
+            "POST /api/apps/{app}/guarded/promote",
+            "POST /api/apps/{app}/guarded/rollback",
+            "POST /api/apps/{app}/guarded/invoke",
+        ] {
+            assert!(names.contains(name), "{name}");
+        }
+    }
+
+    /// As the server has them, all together.
+    #[tokio::test]
+    async fn everyone_gets_the_console_and_only_the_token_gets_the_api() {
+        let apps = Arc::new(Apps::new(1, 0, None, KvStore::in_memory()));
+        let store = Held(Arc::new(Semaphore::new(0)));
+        let deployments = Arc::new(Deployments::new(apps.clone(), store, None));
+        let router = crate::router(deployments, "token".to_owned(), apps).unwrap();
+        let service = TowerToHyperService::new(router);
+        for (method, path, token, expected) in [
+            ("GET", "/console/", None, 200),
+            ("HEAD", "/console/", None, 200),
+            ("GET", "/console", None, 308),
+            ("GET", "/console/p/shop/logs", None, 200),
+            ("GET", "/console/assets/no.js", None, 404),
+            ("GET", "/console/api/apps", None, 404),
+            ("GET", "/console/api/apps", Some("token"), 404),
+            ("POST", "/console/", Some("token"), 405),
+            ("GET", "/api/apps", None, 401),
+            ("GET", "/api/apps", Some("other"), 401),
+            ("GET", "/api/apps", Some("token"), 200),
+            ("GET", "/api/capabilities", None, 401),
+            ("GET", "/api/apps/shop/deployments/1/code", None, 401),
+            ("POST", "/api/apps/shop/create", None, 401),
+            ("POST", "/api/apps/shop/replace", None, 401),
+            ("POST", "/api/apps/shop/invoke-isolated", None, 401),
+            ("DELETE", "/api/apps/shop/guarded", None, 401),
+            ("DELETE", "/api/apps/shop/guarded", Some("token"), 400),
+            ("POST", "/api/apps/shop/guarded/access", None, 401),
+            (
+                "GET",
+                "/api/apps/shop/deployments/1/code",
+                Some("token"),
+                404,
+            ),
+            ("GET", "/api/no", None, 401),
+            ("GET", "/", None, 404),
+            ("GET", "/consoles/", None, 404),
+            ("GET", "/apps/console/", None, 404),
+        ] {
+            let mut request = Request::builder().method(method).uri(path);
+            if let Some(token) = token {
+                request = request.header(AUTHORIZATION, format!("Bearer {token}"));
+            }
+            let request = request.body(Body::empty()).unwrap();
+            let status = service.call(request).await.unwrap().status();
+            assert_eq!(status.as_u16(), expected, "{method} {path} {token:?}");
+        }
     }
 }

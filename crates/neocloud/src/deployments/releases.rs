@@ -13,10 +13,10 @@ use std::{
 use serde_json::Value;
 use tokio::{sync::Semaphore, task::spawn_blocking};
 
-use super::{Deployments, NotDeployed, NotStored, Revisions, Store};
+use super::{Deployments, NotDeployed, NotMade, NotStored, Revisions, Store};
 use crate::{
     app::{App, Name, Version},
-    apps::NotStarted,
+    apps::{NotStarted, Revision},
     body::Body,
     feed::{Feed, Grants, Problem, Refusal},
     github::{Release, Source},
@@ -107,8 +107,11 @@ impl Kept {
     }
 }
 
+/// What operators see of a feed, with the revision that the app has with it. `None` if the app has no version yet.
+pub type SeenFeed = (Value, Option<Revision>);
+
 /// A release whose archive is an app.
-struct Arrived {
+pub(super) struct Arrived {
     app: App,
     release: Release,
 }
@@ -120,6 +123,14 @@ impl<S: Store> Deployments<S> {
         self.summary_of(name, &feed).await
     }
 
+    /// Like [`Self::source`]. No change comes between the two that this gives.
+    pub async fn source_with_revision(&self, name: &Name) -> Result<SeenFeed, NotReleased> {
+        let _changing = self.changing.lock().await;
+        let feed = self.kept(name).await?.feed;
+        let summary = self.summary_of(name, &feed).await?;
+        Ok((summary, self.revision(name)))
+    }
+
     /// Deploys nothing: a candidate that may take over now does so with the next notification of it, because there can be a newer one.
     pub async fn set_source(
         &self,
@@ -127,8 +138,41 @@ impl<S: Store> Deployments<S> {
         change: SourceChange,
     ) -> Result<Value, NotReleased> {
         let _changing = self.changing.lock().await;
+        self.set_source_now(name, change).await
+    }
+
+    /// Like [`Self::set_source`], but only if the app has the revision `seen` once it is the turn of this change. So it never takes a name that is free.
+    pub async fn set_source_seen(
+        &self,
+        name: &Name,
+        seen: Revision,
+        change: SourceChange,
+    ) -> Result<SeenFeed, NotMade<NotReleased>> {
+        let _changing = self.changing.lock().await;
+        if !self.is_seen(name, seen) {
+            return Err(NotMade::Changed);
+        }
+        let policy = self.policy_before(name).await.map_err(NotReleased::from)?;
+        // Then only the store has removed the app, and has not confirmed that.
+        if policy.is_none() {
+            return Err(NotMade::Changed);
+        }
+        let summary = self.set_source_now(name, change).await?;
+        Ok((summary, self.revision(name)))
+    }
+
+    /// The caller holds `changing`.
+    async fn set_source_now(
+        &self,
+        name: &Name,
+        change: SourceChange,
+    ) -> Result<Value, NotReleased> {
+        let mut before = None;
         let (mut feed, archive) = match self.kept(name).await {
-            Ok(kept) => (kept.feed, kept.archive),
+            Ok(kept) => {
+                before = Some(kept.feed.clone());
+                (kept.feed, kept.archive)
+            }
             Err(NotReleased::NoSource) => {
                 let mut feed = Feed::new(change.source.clone(), change.automatic);
                 if let Some(grants) = self.live_grants(name).await? {
@@ -149,9 +193,27 @@ impl<S: Store> Deployments<S> {
             feed.resume();
         }
         let archive = archive.filter(|_| feed.candidate().is_some());
-        let put = self.store.put_feed(name, &feed, archive.as_deref());
+        let put = self.put_feed(name, before.as_ref(), &feed, archive.as_deref());
         put.await?;
         self.summary_of(name, &feed).await
+    }
+
+    /// Like [`Store::put_feed`]. The app gets another revision unless the feed is still as `before`, so that nobody goes on from what they have seen of it.
+    /// The caller holds `changing`.
+    async fn put_feed(
+        &self,
+        name: &Name,
+        before: Option<&Feed>,
+        feed: &Feed,
+        archive: Option<&[u8]>,
+    ) -> Result<(), NotStored> {
+        let put = self.store.put_feed(name, feed, archive).await;
+        // If the store is not sure, it can have the new one.
+        let may_be_there = !matches!(put, Err(NotStored::Failed(_)));
+        if may_be_there && before != Some(feed) {
+            self.apps.renew_revision(name);
+        }
+        put
     }
 
     /// Fetches the release that the feed wants. If that fails, only the `problem` of the feed says so.
@@ -182,6 +244,51 @@ impl<S: Store> Deployments<S> {
         let (source, _) = before.wanted();
         self.note_problem(name, kept, source, Problem::SyncFailed)
             .await
+    }
+
+    /// Like [`Self::sync`], but only if the app has the revision `seen` before and after the release is fetched. So it fetches only once: what would make
+    /// another attempt worthwhile is a change.
+    pub async fn sync_seen(
+        &self,
+        name: &Name,
+        seen: Revision,
+    ) -> Result<SeenFeed, NotMade<NotReleased>> {
+        // It is never closed.
+        let _turn = FETCHES.acquire().await;
+        if !self.is_seen(name, seen) {
+            return Err(NotMade::Changed);
+        }
+        let before = self.kept(name).await?.feed;
+        let arrived = fetch(name, &before).await;
+        self.receive_seen(name, seen, &before, arrived).await
+    }
+
+    /// Takes what was fetched for the feed `before`, if nothing has changed since.
+    pub(super) async fn receive_seen(
+        &self,
+        name: &Name,
+        seen: Revision,
+        before: &Feed,
+        arrived: Result<Arrived, Problem>,
+    ) -> Result<SeenFeed, NotMade<NotReleased>> {
+        let mut revisions = self.changing.lock().await;
+        if !self.is_seen(name, seen) {
+            return Err(NotMade::Changed);
+        }
+        let kept = self.kept(name).await?;
+        // Each change of the feed here makes another revision, but the store can have one that it did not confirm.
+        if has_moved(before, &kept.feed) {
+            return Err(NotMade::Changed);
+        }
+        let (source, _) = before.wanted();
+        let summary = match arrived {
+            Ok(arrived) => {
+                self.receive(&mut revisions, name, kept, source, arrived)
+                    .await?
+            }
+            Err(problem) => self.note_problem(name, kept, source, problem).await?,
+        };
+        Ok((summary, self.revision(name)))
     }
 
     /// Takes a release that was sent, as from CI. `archive` holds its room until this ends.
@@ -250,13 +357,38 @@ impl<S: Store> Deployments<S> {
     /// Makes the candidate live, if it is the one that the operator has seen, with all that it asks for. Only this grants anything, and only once the
     /// candidate is live.
     pub async fn promote(&self, name: &Name, promotion: Promotion) -> Result<Value, NotReleased> {
+        let mut revisions = self.changing.lock().await;
+        self.promote_now(&mut revisions, name, promotion).await
+    }
+
+    /// Like [`Self::promote`], but only if the app has the revision `seen` once it is the turn of this change. So it is never the first version of an app.
+    pub async fn promote_seen(
+        &self,
+        name: &Name,
+        seen: Revision,
+        promotion: Promotion,
+    ) -> Result<SeenFeed, NotMade<NotReleased>> {
+        let mut revisions = self.changing.lock().await;
+        if !self.is_seen(name, seen) {
+            return Err(NotMade::Changed);
+        }
+        let summary = self.promote_now(&mut revisions, name, promotion).await?;
+        Ok((summary, self.revision(name)))
+    }
+
+    /// The caller holds `changing`, which has `revisions`.
+    async fn promote_now(
+        &self,
+        revisions: &mut Revisions,
+        name: &Name,
+        promotion: Promotion,
+    ) -> Result<Value, NotReleased> {
         let Promotion {
             source,
             tag,
             sha256,
             grant,
         } = promotion;
-        let mut revisions = self.changing.lock().await;
         let mut kept = self.kept(name).await?;
         if source != *kept.feed.wanted().0 {
             return Err(Refusal::OtherSource.into());
@@ -279,7 +411,7 @@ impl<S: Store> Deployments<S> {
         policy.approve(&grant);
         let archive = Some(release.archive.as_slice());
         let feed = self
-            .go_live(&mut revisions, name, &kept.feed, archive, app, &policy)
+            .go_live(revisions, name, &kept.feed, archive, app, &policy)
             .await?;
         // It is gone once it is live.
         if feed.candidate().is_some() {
@@ -358,11 +490,11 @@ impl<S: Store> Deployments<S> {
         source: &Source,
         problem: Problem,
     ) -> Result<Value, NotReleased> {
+        let before = kept.feed.clone();
         kept.feed.failed(source, problem);
-        let put = self
-            .store
-            .put_feed(name, &kept.feed, kept.archive.as_deref());
-        put.await?;
+        let archive = kept.archive.as_deref();
+        self.put_feed(name, Some(&before), &kept.feed, archive)
+            .await?;
         self.summary_of(name, &kept.feed).await
     }
 
@@ -383,7 +515,7 @@ impl<S: Store> Deployments<S> {
         let grants = grants_of(&requested).map_err(|_| unusable(BAD_ARCHIVE))?;
         if let Err(refusal) = feed.stage(source, &release, grants) {
             if feed != before {
-                let put = self.store.put_feed(name, &feed, archive.as_deref());
+                let put = self.put_feed(name, Some(&before), &feed, archive.as_deref());
                 put.await?;
             }
             return Err(refusal.into());
@@ -404,7 +536,7 @@ impl<S: Store> Deployments<S> {
         });
         let Some(allowing) = allowing else {
             if feed != before {
-                let put = self.store.put_feed(name, &feed, archive.as_deref());
+                let put = self.put_feed(name, Some(&before), &feed, archive.as_deref());
                 put.await?;
             }
             return Ok(summary(&feed, policy.as_ref()));
@@ -422,7 +554,7 @@ impl<S: Store> Deployments<S> {
                     NotReleased::NotDeployed(NotDeployed::NotStored(NotStored::Unsure(_)))
                 );
                 if !is_unsure {
-                    let put = self.store.put_feed(name, &feed, archive.as_deref());
+                    let put = self.put_feed(name, Some(&before), &feed, archive.as_deref());
                     // The first problem says more than that this fails too.
                     let _ = put.await;
                 }
@@ -458,7 +590,8 @@ impl<S: Store> Deployments<S> {
         log(&problem.describe(name));
         let mut failed = feed.clone();
         failed.did_not_start(tag)?;
-        self.store.put_feed(name, &failed, archive).await?;
+        // The store can have neither `feed` nor this one yet.
+        self.put_feed(name, None, &failed, archive).await?;
         Ok(failed)
     }
 }

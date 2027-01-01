@@ -19,7 +19,7 @@ pub use releases::{NotReleased, Promotion, SourceChange};
 use crate::{
     access::AccessChange,
     app::{App, Name, Version},
-    apps::{AnyError, Apps, Live, NotStarted, State},
+    apps::{AnyError, Apps, Live, NotStarted, Revision, State},
     body::Body,
     feed::{self, Feed},
     github::Source,
@@ -159,6 +159,10 @@ pub enum NotTested {
     Busy,
     /// It is the live one, which has not had its turn since the server has started.
     Starting,
+    /// It is the live one, which [`Deployments::to_test_apart`] never takes.
+    Live,
+    /// It is not the live one, which is all that [`Deployments::to_test_seen`] takes.
+    NotLive,
     /// The operator has not granted all that this version requests, or the live one cannot get its settings.
     NotAllowed(PolicyError),
     DoesNotRun {
@@ -219,10 +223,52 @@ impl NotDeployed {
     }
 }
 
+pub enum NotCreated {
+    /// Something is kept under this name. Nothing has changed.
+    Taken,
+    NotDeployed(NotDeployed),
+}
+
+pub enum NotReplaced {
+    /// The app is gone, or is not as it was seen any more. Nothing has changed.
+    Changed,
+    NotDeployed(NotDeployed),
+}
+
+impl From<NotDeployed> for NotReplaced {
+    fn from(problem: NotDeployed) -> Self {
+        Self::NotDeployed(problem)
+    }
+}
+
+/// Why nothing came of what was only for the app as it was seen.
+pub enum NotMade<E> {
+    /// The app is gone, or is not as it was seen any more. Nothing has changed.
+    Changed,
+    Failed(E),
+}
+
+impl<E> NotMade<E> {
+    pub fn map<F>(self, map: impl FnOnce(E) -> F) -> NotMade<F> {
+        match self {
+            Self::Changed => NotMade::Changed,
+            Self::Failed(problem) => NotMade::Failed(map(problem)),
+        }
+    }
+}
+
+impl<E> From<E> for NotMade<E> {
+    fn from(problem: E) -> Self {
+        Self::Failed(problem)
+    }
+}
+
 /// What the live version of an app requests and gets.
 pub struct Review {
     pub version: Version,
     pub state: State,
+    /// Of the app as it is with this.
+    pub revision: Revision,
     pub report: Report,
     /// Why the app does not run, or would not start again.
     pub problem: Option<NotDeployed>,
@@ -254,6 +300,23 @@ impl<S: Store> Deployments<S> {
         }
     }
 
+    /// `None` if there is no such app. It stays only while the caller holds `changing`.
+    fn revision(&self, name: &Name) -> Option<Revision> {
+        self.apps.get(name).map(|live| live.revision)
+    }
+
+    /// Whether the app is there and still has the revision `seen`. A change that depends on this needs it while it holds `changing`.
+    pub fn is_seen(&self, name: &Name, seen: Revision) -> bool {
+        self.revision(name) == Some(seen)
+    }
+
+    /// The store can have made the change then, so that what was seen before may be old.
+    fn renew_if_unsure(&self, name: &Name, problem: &NotStored) {
+        if matches!(problem, NotStored::Unsure(_)) {
+            self.apps.renew_revision(name);
+        }
+    }
+
     /// Fails if the store does not answer now.
     pub async fn check_store(&self) -> Result<(), AnyError> {
         self.store.check().await
@@ -281,6 +344,7 @@ impl<S: Store> Deployments<S> {
         let Some(Live {
             version,
             state: State::Starting,
+            ..
         }) = self.apps.get(&name)
         else {
             // An operator was faster.
@@ -378,7 +442,83 @@ impl<S: Store> Deployments<S> {
     pub async fn deploy(&self, name: Name, archive: Body) -> Result<Version, NotDeployed> {
         // While others wait here, they hold no more than their archives, which have a limit.
         let mut revisions = self.changing.lock().await;
-        let deployed = self.unpack_and_deploy(&mut revisions, name.clone(), archive);
+        self.deploy_now(&mut revisions, name, archive).await
+    }
+
+    /// Like [`Self::deploy`], but only if nothing has this name once it is the turn of this change. So it never replaces an app, and never gets the grants,
+    /// settings or source of another one.
+    pub async fn create(&self, name: Name, archive: Body) -> Result<Version, NotCreated> {
+        // Held from the check to the end, so that no other change can take the name in between.
+        let mut revisions = self.changing.lock().await;
+        match self.is_taken(&name).await {
+            Ok(false) => {}
+            // The logs are those of the app that has the name, which has no problem.
+            Ok(true) => return Err(NotCreated::Taken),
+            Err(error) => {
+                let problem = NotDeployed::NotStored(NotStored::Failed(error));
+                self.note_failure(&name, None, problem.failure());
+                return Err(NotCreated::NotDeployed(problem));
+            }
+        }
+        let deployed = self.deploy_now(&mut revisions, name, archive).await;
+        deployed.map_err(NotCreated::NotDeployed)
+    }
+
+    /// Like [`Self::deploy`], but only in place of the live version that has the revision `seen` once it is the turn of this change. So it is never the first
+    /// deployment of an app, which would get all that it requests.
+    pub async fn replace(
+        &self,
+        name: Name,
+        seen: Revision,
+        archive: Body,
+    ) -> Result<Version, NotReplaced> {
+        // Held from the check to the end, so that no other change can come in between.
+        let mut revisions = self.changing.lock().await;
+        let live = self.apps.get(&name);
+        if live.is_none_or(|live| live.revision != seen) {
+            return Err(NotReplaced::Changed);
+        }
+        let replaced = self.unpack_and_replace(&mut revisions, name.clone(), archive);
+        let replaced = replaced.await;
+        // That it has changed is no problem of the app that has the name.
+        if let Err(NotReplaced::NotDeployed(problem)) = &replaced {
+            self.note_failure(&name, None, problem.failure());
+        }
+        replaced
+    }
+
+    /// The caller holds `changing`, which has `revisions`.
+    async fn unpack_and_replace(
+        &self,
+        revisions: &mut Revisions,
+        name: Name,
+        archive: Body,
+    ) -> Result<Version, NotReplaced> {
+        let app = unpack(name, archive).await?;
+        let policy = self.policy_before(&app.name).await;
+        let policy = policy.map_err(NotDeployed::NotStored)?;
+        // Without one, the store has removed the app and not confirmed that, so this server still has it. What it was granted is gone.
+        let policy = policy.ok_or(NotReplaced::Changed)?;
+        let replaced = self.take_over(revisions, app, &policy, None, None).await;
+        replaced.map_err(NotReplaced::NotDeployed)
+    }
+
+    /// Also by an app that only has a source, and by one that only the store has after [`NotStored::Unsure`]: each version there has a policy. The caller
+    /// holds `changing`.
+    async fn is_taken(&self, name: &Name) -> Result<bool, AnyError> {
+        Ok(self.apps.get(name).is_some()
+            || self.store.policy(name).await?.is_some()
+            || self.store.feed(name).await?.is_some())
+    }
+
+    /// The caller holds `changing`, which has `revisions`.
+    async fn deploy_now(
+        &self,
+        revisions: &mut Revisions,
+        name: Name,
+        archive: Body,
+    ) -> Result<Version, NotDeployed> {
+        let deployed = self.unpack_and_deploy(revisions, name.clone(), archive);
         let deployed = deployed.await;
         if let Err(problem) = &deployed {
             self.note_failure(&name, None, problem.failure());
@@ -392,12 +532,7 @@ impl<S: Store> Deployments<S> {
         name: Name,
         archive: Body,
     ) -> Result<Version, NotDeployed> {
-        let unpacked = spawn_blocking(move || App::from_archive(name, archive.as_ref())).await;
-        let app = unpacked.unwrap_or_else(|error| Err(error.to_string()));
-        let app = app.map_err(|problem| {
-            let failure = Reason::InvalidApp.into();
-            NotDeployed::DoesNotRun(NotServing { problem, failure })
-        })?;
+        let app = unpack(name, archive).await?;
         let policy = self.policy_before(&app.name).await;
         let policy = match policy.map_err(NotDeployed::NotStored)? {
             Some(policy) => policy,
@@ -423,7 +558,32 @@ impl<S: Store> Deployments<S> {
     /// Like [`Self::deploy`], with a version that is kept.
     pub async fn roll_back(&self, name: &Name, version: Version) -> Result<(), NotRolledBack> {
         let mut revisions = self.changing.lock().await;
-        let rolled_back = self.load_and_roll_back(&mut revisions, name, version).await;
+        self.roll_back_now(&mut revisions, name, version).await
+    }
+
+    /// Like [`Self::roll_back`], but only if the app has the revision `seen` once it is the turn of this change.
+    pub async fn roll_back_seen(
+        &self,
+        name: &Name,
+        seen: Revision,
+        version: Version,
+    ) -> Result<(), NotMade<NotRolledBack>> {
+        let mut revisions = self.changing.lock().await;
+        if !self.is_seen(name, seen) {
+            return Err(NotMade::Changed);
+        }
+        let rolled_back = self.roll_back_now(&mut revisions, name, version).await;
+        rolled_back.map_err(NotMade::Failed)
+    }
+
+    /// The caller holds `changing`, which has `revisions`.
+    async fn roll_back_now(
+        &self,
+        revisions: &mut Revisions,
+        name: &Name,
+        version: Version,
+    ) -> Result<(), NotRolledBack> {
+        let rolled_back = self.load_and_roll_back(revisions, name, version).await;
         if let Err(NotRolledBack::NotDeployed(problem)) = &rolled_back {
             self.note_failure(name, Some(version), problem.failure());
         }
@@ -475,7 +635,10 @@ impl<S: Store> Deployments<S> {
             }
             None => self.store.save(&app, policy, release).await,
         };
-        let version = version.map_err(NotDeployed::NotStored)?;
+        let version = version.map_err(|problem| {
+            self.renew_if_unsure(&app.name, &problem);
+            NotDeployed::NotStored(problem)
+        })?;
         // Every return before this drops what the new version has published.
         let name = app.name.clone();
         revisions.insert(name.clone(), revision);
@@ -529,7 +692,78 @@ impl<S: Store> Deployments<S> {
         }
         let live = self.apps.get(name).ok_or(NotThere::NoApp)?.version;
         let version = version.unwrap_or(live);
-        let is_live = version == live;
+        self.start_apart(name, version, version == live, place)
+            .await
+    }
+
+    /// Like [`Self::to_test`], but only with the live version, and only if the app has the revision `seen`. `version` can name that version too.
+    pub async fn to_test_seen(
+        &self,
+        name: &Name,
+        seen: Revision,
+        version: Option<Version>,
+    ) -> Result<Tested, NotMade<NotTested>> {
+        if let Some(tested) = self.running_seen(name, seen, version)? {
+            return Ok(tested);
+        }
+        let place = self.tests.clone().try_acquire_owned();
+        let place = place.map_err(|_| NotTested::Busy)?;
+        let _changing = self.changing.lock().await;
+        // It can have changed meanwhile.
+        if let Some(tested) = self.running_seen(name, seen, version)? {
+            return Ok(tested);
+        }
+        let Some(Live { version, .. }) = self.apps.get(name) else {
+            return Err(NotMade::Changed);
+        };
+        Ok(self.start_apart(name, version, true, place).await?)
+    }
+
+    /// Like [`Self::running`]. The revision and the app that runs are of the same moment, so this needs no lock.
+    fn running_seen(
+        &self,
+        name: &Name,
+        seen: Revision,
+        version: Option<Version>,
+    ) -> Result<Option<Tested>, NotMade<NotTested>> {
+        let live = self.apps.get(name).filter(|live| live.revision == seen);
+        let Some(live) = live else {
+            return Err(NotMade::Changed);
+        };
+        if version.is_some_and(|version| version != live.version) {
+            return Err(NotMade::Failed(NotTested::NotLive));
+        }
+        Ok(running_of(live)?)
+    }
+
+    /// Like [`Self::to_test`], but never with the live version, whatever its state is. What it gives is an instance of its own, which stays apart from the
+    /// data of the app even if that version goes live during the test.
+    pub async fn to_test_apart(&self, name: &Name, version: Version) -> Result<Tested, NotTested> {
+        self.refuse_live(name, version)?;
+        let place = self.tests.clone().try_acquire_owned();
+        let place = place.map_err(|_| NotTested::Busy)?;
+        let _changing = self.changing.lock().await;
+        // It can have gone live meanwhile.
+        self.refuse_live(name, version)?;
+        self.start_apart(name, version, false, place).await
+    }
+
+    fn refuse_live(&self, name: &Name, version: Version) -> Result<(), NotTested> {
+        let live = self.apps.get(name).ok_or(NotThere::NoApp)?;
+        if live.version == version {
+            return Err(NotTested::Live);
+        }
+        Ok(())
+    }
+
+    /// Starts a version beside the live one, only for a test. The caller holds `changing`.
+    async fn start_apart(
+        &self,
+        name: &Name,
+        version: Version,
+        is_live: bool,
+        place: OwnedSemaphorePermit,
+    ) -> Result<Tested, NotTested> {
         let policy = self.policy_before(name).await.map_err(|problem| {
             let (NotStored::Failed(error) | NotStored::Unsure(error)) = problem;
             NotThere::Unknown(error)
@@ -579,16 +813,7 @@ impl<S: Store> Deployments<S> {
         if version.is_some_and(|version| version != live.version) {
             return Ok(None);
         }
-        match live.state {
-            State::Running(app) => Ok(Some(Tested {
-                version: live.version,
-                is_live: true,
-                app,
-                _place: None,
-            })),
-            State::Starting => Err(NotTested::Starting),
-            State::Failed => Ok(None),
-        }
+        running_of(live)
     }
 
     /// What the live version requests and gets, and whether it could start with that.
@@ -609,6 +834,35 @@ impl<S: Store> Deployments<S> {
         change: &AccessChange,
     ) -> Result<Review, NotReviewed> {
         let mut revisions = self.changing.lock().await;
+        self.change_access_now(&mut revisions, name, change).await
+    }
+
+    /// Like [`Self::change_access`], but only if the app has the revision `seen` once it is the turn of this change.
+    pub async fn change_access_seen(
+        &self,
+        name: &Name,
+        seen: Revision,
+        change: &AccessChange,
+    ) -> Result<Review, NotMade<NotReviewed>> {
+        let mut revisions = self.changing.lock().await;
+        if !self.is_seen(name, seen) {
+            return Err(NotMade::Changed);
+        }
+        let review = self.change_access_now(&mut revisions, name, change).await;
+        review.map_err(|problem| match problem {
+            // Only the store has removed it, and has not confirmed that.
+            NotReviewed::NoApp => NotMade::Changed,
+            problem => NotMade::Failed(problem),
+        })
+    }
+
+    /// The caller holds `changing`, which has `revisions`.
+    async fn change_access_now(
+        &self,
+        revisions: &mut Revisions,
+        name: &Name,
+        change: &AccessChange,
+    ) -> Result<Review, NotReviewed> {
         let (app, before) = self.load_live(name).await?;
         let mut policy = before.clone();
         change
@@ -616,16 +870,19 @@ impl<S: Store> Deployments<S> {
             .map_err(NotReviewed::Refused)?;
         if policy.revision() != before.revision() {
             let put = self.store.put_policy(name, &mut policy).await;
-            put.map_err(NotReviewed::NotStored)?;
+            put.map_err(|problem| {
+                self.renew_if_unsure(name, &problem);
+                NotReviewed::NotStored(problem)
+            })?;
         }
         let mut problem = None;
         // Only an app that runs has a revision. If it has this one already, there is nothing new for it.
         if revisions.get(name) != Some(&policy.revision()) {
             let version = self.apps.get(name).ok_or(NotReviewed::NoApp)?.version;
             let started = self.start(&app, &policy).await;
-            problem = self.restarted(&mut revisions, name, version, started).await;
+            problem = self.restarted(revisions, name, version, started).await;
         }
-        let mut review = self.review(&revisions, &app, &policy)?;
+        let mut review = self.review(revisions, &app, &policy)?;
         review.problem = problem;
         Ok(review)
     }
@@ -646,11 +903,12 @@ impl<S: Store> Deployments<S> {
         app: &App,
         policy: &Policy,
     ) -> Result<Review, NotReviewed> {
-        let Live { version, state } = self.apps.get(&app.name).ok_or(NotReviewed::NoApp)?;
+        let live = self.apps.get(&app.name).ok_or(NotReviewed::NoApp)?;
         let report = policy.report(app, revisions.get(&app.name).copied());
         Ok(Review {
-            version,
-            state,
+            version: live.version,
+            state: live.state,
+            revision: live.revision,
             report: report.map_err(NotReviewed::Refused)?,
             problem: None,
         })
@@ -675,6 +933,21 @@ impl<S: Store> Deployments<S> {
     /// `false` if there is none. An app that only has a source, and no version yet, is there too.
     pub async fn remove(&self, name: &Name) -> Result<bool, NotStored> {
         let mut revisions = self.changing.lock().await;
+        self.remove_now(&mut revisions, name).await
+    }
+
+    /// Like [`Self::remove`], but only if the app has the revision `seen` once it is the turn of this change.
+    pub async fn remove_seen(&self, name: &Name, seen: Revision) -> Result<(), NotMade<NotStored>> {
+        let mut revisions = self.changing.lock().await;
+        if !self.is_seen(name, seen) {
+            return Err(NotMade::Changed);
+        }
+        self.remove_now(&mut revisions, name).await?;
+        Ok(())
+    }
+
+    /// The caller holds `changing`, which has `revisions`.
+    async fn remove_now(&self, revisions: &mut Revisions, name: &Name) -> Result<bool, NotStored> {
         let had_feed = self.store.remove(name).await?;
         revisions.remove(name);
         let was_there = self.apps.remove(name).await || had_feed;
@@ -685,11 +958,34 @@ impl<S: Store> Deployments<S> {
     }
 }
 
+/// `None` if it has failed. Fails if it has not started yet.
+fn running_of(live: Live) -> Result<Option<Tested>, NotTested> {
+    match live.state {
+        State::Running(app) => Ok(Some(Tested {
+            version: live.version,
+            is_live: true,
+            app,
+            _place: None,
+        })),
+        State::Starting => Err(NotTested::Starting),
+        State::Failed => Ok(None),
+    }
+}
+
+async fn unpack(name: Name, archive: Body) -> Result<App, NotDeployed> {
+    let unpacked = spawn_blocking(move || App::from_archive(name, archive.as_ref())).await;
+    let app = unpacked.unwrap_or_else(|error| Err(error.to_string()));
+    app.map_err(|problem| {
+        let failure = Reason::InvalidApp.into();
+        NotDeployed::DoesNotRun(NotServing { problem, failure })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::{
         collections::BTreeSet,
-        pin::pin,
+        pin::{Pin, pin},
         sync::{
             MutexGuard, PoisonError,
             atomic::{AtomicI64, Ordering},
@@ -1358,6 +1654,397 @@ mod tests {
         }
     }
 
+    /// Lets `change` ask for its turn while something else holds `changing`.
+    fn assert_waits<F: Future>(change: Pin<&mut F>) {
+        let first = change.poll(&mut Context::from_waker(Waker::noop()));
+        assert!(first.is_pending(), "it does not wait for its turn");
+    }
+
+    async fn create(deployments: &Deployments<Kept>, answer: &str) -> Result<Version, NotCreated> {
+        let name = Name::new("shop").unwrap();
+        deployments.create(name, archive_of(&script(answer))).await
+    }
+
+    #[tokio::test]
+    async fn only_the_first_of_two_creations_at_once_gets_the_name() {
+        let deployments = with_store(Kept::default());
+        let changing = deployments.changing.lock().await;
+        // Both are sent while the name is free, and get their turns in this order.
+        let mut first = pin!(create(&deployments, "first"));
+        let mut second = pin!(create(&deployments, "second"));
+        assert_waits(first.as_mut());
+        assert_waits(second.as_mut());
+        drop(changing);
+        let (first, second) = tokio::join!(first, second);
+        assert!(first.is_ok_and(|created| created == version(2)));
+        assert!(matches!(second, Err(NotCreated::Taken)));
+        assert_eq!(keeping(&deployments), [(2, None)]);
+        assert_eq!(answer_of(&deployments, "shop").await, b"first");
+        // The refusal is no problem of the app that has the name.
+        assert!(problem_of(&deployments).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_creation_does_not_replace_an_app_that_is_still_starting() {
+        let deployments = restoring(&["shop"], "shop").await;
+        let created = during_a_load(&deployments, create(&deployments, "created")).await;
+        assert!(matches!(created, Err(NotCreated::Taken)));
+        assert_eq!(answer_of(&deployments, "shop").await, b"kept 1");
+        assert_eq!(keeping(&deployments), []);
+    }
+
+    #[tokio::test]
+    async fn a_name_is_taken_by_all_that_is_kept_for_it() {
+        let shop = Name::new("shop").unwrap();
+        for kept in ["source", "policy"] {
+            let deployments = with_store(Kept::default());
+            if kept == "source" {
+                let source = Source::new("flying-dice/shop", "shop.tar.gz").unwrap();
+                let feed = (Feed::new(source, false), None);
+                deployments.store.feeds().insert(shop.clone(), feed);
+            } else {
+                // As after a deployment that the store has made without an answer.
+                let policy = Policy::new(shop.clone());
+                deployments.store.policies().insert(shop.clone(), policy);
+            }
+            let created = create(&deployments, "created").await;
+            assert!(matches!(created, Err(NotCreated::Taken)), "{kept}");
+            assert_eq!(keeping(&deployments), [], "{kept}");
+            assert!(deployments.remove(&shop).await.is_ok());
+            assert!(create(&deployments, "created").await.is_ok(), "{kept}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_creation_that_fails_leaves_the_name_free() {
+        let deployments = with_store(Kept::default());
+        let shop = Name::new("shop").unwrap();
+        let broken = deployments.create(shop, archive_of(br#"error("no")"#));
+        assert!(matches!(
+            broken.await,
+            Err(NotCreated::NotDeployed(NotDeployed::DoesNotRun(_)))
+        ));
+        let problem = problem_of(&deployments).unwrap();
+        assert_eq!(problem["event"], "deployment_failed");
+        assert!(create(&deployments, "created").await.is_ok());
+        assert!(problem_of(&deployments).is_none());
+    }
+
+    fn revision_of(deployments: &Deployments<Kept>) -> Revision {
+        let live = deployments.apps.get(&Name::new("shop").unwrap());
+        live.expect("there is no such app").revision
+    }
+
+    async fn replace(
+        deployments: &Deployments<Kept>,
+        seen: Revision,
+        answer: &str,
+    ) -> Result<Version, NotReplaced> {
+        let name = Name::new("shop").unwrap();
+        let archive = archive_of(&script(answer));
+        deployments.replace(name, seen, archive).await
+    }
+
+    #[tokio::test]
+    async fn only_the_first_of_two_replacements_at_once_is_made() {
+        let deployments = with_store(Kept::default());
+        deploy(&deployments, "shop").await;
+        let seen = revision_of(&deployments);
+        let changing = deployments.changing.lock().await;
+        let mut first = pin!(replace(&deployments, seen, "first"));
+        let mut second = pin!(replace(&deployments, seen, "second"));
+        assert_waits(first.as_mut());
+        assert_waits(second.as_mut());
+        drop(changing);
+        let (first, second) = tokio::join!(first, second);
+        assert!(first.is_ok());
+        assert!(matches!(second, Err(NotReplaced::Changed)));
+        assert_eq!(answer_of(&deployments, "shop").await, b"first");
+        assert!(problem_of(&deployments).is_none());
+        // Whoever has seen the first one can replace it.
+        let seen = revision_of(&deployments);
+        assert!(replace(&deployments, seen, "third").await.is_ok());
+        assert_eq!(answer_of(&deployments, "shop").await, b"third");
+    }
+
+    #[tokio::test]
+    async fn a_replacement_does_not_bring_back_an_app_removed_before_its_turn() {
+        let deployments = with_store(Kept::default());
+        deploy(&deployments, "shop").await;
+        let seen = revision_of(&deployments);
+        let before = keeping(&deployments);
+        let changing = deployments.changing.lock().await;
+        let mut removed = pin!(remove(&deployments, "shop"));
+        let mut replaced = pin!(replace(&deployments, seen, "replaced"));
+        assert_waits(removed.as_mut());
+        assert_waits(replaced.as_mut());
+        drop(changing);
+        let ((), replaced) = tokio::join!(removed, replaced);
+        assert!(matches!(replaced, Err(NotReplaced::Changed)));
+        assert_eq!(live_version(&deployments), None);
+        assert_eq!(keeping(&deployments), before);
+        assert!(deployments.store.policies().is_empty());
+        // Nor does it leave logs of an app that is not there.
+        let shop = Name::new("shop").unwrap();
+        assert!(deployments.apps.logs.read(&shop, 1).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_replacement_does_not_take_an_app_created_again_before_its_turn() {
+        let deployments = with_store(Kept::default());
+        deploy(&deployments, "shop").await;
+        let seen = revision_of(&deployments);
+        let changing = deployments.changing.lock().await;
+        let mut removed = pin!(remove(&deployments, "shop"));
+        let mut created = pin!(create(&deployments, "created"));
+        let mut replaced = pin!(replace(&deployments, seen, "replaced"));
+        assert_waits(removed.as_mut());
+        assert_waits(created.as_mut());
+        assert_waits(replaced.as_mut());
+        drop(changing);
+        let ((), created, replaced) = tokio::join!(removed, created, replaced);
+        // With the same version as the one that was seen.
+        assert!(created.is_ok_and(|created| created == version(2)));
+        assert!(matches!(replaced, Err(NotReplaced::Changed)));
+        assert_eq!(answer_of(&deployments, "shop").await, b"created");
+    }
+
+    #[tokio::test]
+    async fn a_replacement_does_not_take_an_app_that_has_started_since() {
+        let deployments = restoring(&["shop"], "shop").await;
+        let seen = revision_of(&deployments);
+        let replaced = during_a_load(&deployments, replace(&deployments, seen, "replaced")).await;
+        assert!(matches!(replaced, Err(NotReplaced::Changed)));
+        assert_eq!(answer_of(&deployments, "shop").await, b"kept 1");
+    }
+
+    #[tokio::test]
+    async fn a_rollback_and_an_access_change_make_another_revision() {
+        let deployments = restoring(&["shop"], "").await;
+        answer_of(&deployments, "shop").await;
+        for attempt in ["roll back", "change"] {
+            let seen = revision_of(&deployments);
+            if attempt == "roll back" {
+                // To the version that is live.
+                assert!(roll_back(&deployments, 1).await.is_ok());
+            } else {
+                change(&deployments, "shop", r#"{ "grant": ["@neocloud/kv"] }"#).await;
+            }
+            assert_eq!(live_version(&deployments), Some(1));
+            let replaced = replace(&deployments, seen, "replaced").await;
+            assert!(matches!(replaced, Err(NotReplaced::Changed)), "{attempt}");
+            assert_eq!(answer_of(&deployments, "shop").await, b"kept 1");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_replacement_that_fails_leaves_the_app_and_its_revision() {
+        let deployments = with_store(Kept::default());
+        deploy(&deployments, "shop").await;
+        let seen = revision_of(&deployments);
+        let shop = Name::new("shop").unwrap();
+        let broken = deployments.replace(shop, seen, archive_of(br#"error("no")"#));
+        assert!(matches!(
+            broken.await,
+            Err(NotReplaced::NotDeployed(NotDeployed::DoesNotRun(_)))
+        ));
+        let problem = problem_of(&deployments).unwrap();
+        assert_eq!(problem["event"], "deployment_failed");
+        assert_eq!(answer_of(&deployments, "shop").await, b"deployed");
+        assert_eq!(revision_of(&deployments), seen);
+        assert!(replace(&deployments, seen, "replaced").await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_replacement_gets_no_more_than_was_granted() {
+        let deployments = with_manifests(BTreeMap::new()).await;
+        let seen = revision_of(&deployments);
+        // Without a manifest, it asks for more.
+        let refused = replace(&deployments, seen, "replaced").await;
+        assert!(matches!(
+            refused,
+            Err(NotReplaced::NotDeployed(NotDeployed::NotAllowed(
+                PolicyError::NotGranted(_)
+            )))
+        ));
+        assert_eq!(keeping(&deployments), []);
+        assert_eq!(answer_of(&deployments, "shop").await, b"none");
+    }
+
+    #[tokio::test]
+    async fn a_replacement_is_no_first_deployment_if_the_store_has_removed_the_app() {
+        // As after a removal that the store has made without an answer: only the server still has the app.
+        let deployments = with_store(Kept::default());
+        let gone = Name::new("gone").unwrap();
+        let apps = &deployments.apps;
+        apps.set(gone.clone(), Version::FIRST, State::Failed);
+        let seen = apps.get(&gone).unwrap().revision;
+        let archive = archive_of(&script("replaced"));
+        let replaced = deployments.replace(gone.clone(), seen, archive).await;
+        assert!(matches!(replaced, Err(NotReplaced::Changed)));
+        assert_eq!(keeping(&deployments), []);
+        assert!(deployments.store.policies().is_empty());
+        assert!(apps.logs.problem(&gone).is_none());
+    }
+
+    #[tokio::test]
+    async fn clients_replace_what_they_have_seen_and_others_see_no_revision() {
+        const WANTS: &str = "X-NeoCloud-Revisions";
+        const REVISION: &str = "X-NeoCloud-Revision";
+
+        let deployments = with_store(Kept::default());
+        let router = api::router(deployments.clone(), "token".to_owned());
+        let service = TowerToHyperService::new(router);
+        let send = async |sent: &str, headers: &[(&str, &str)], body: Vec<u8>| {
+            let (method, path) = sent.split_once(' ').unwrap();
+            let mut request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("authorization", "Bearer token");
+            for (name, value) in headers {
+                request = request.header(*name, *value);
+            }
+            let request = request.body(axum::body::Body::from(body)).unwrap();
+            let answer = service.call(request).await.unwrap();
+            let status = answer.status().as_u16();
+            let answer = to_bytes(answer.into_body(), 1 << 10).await.unwrap();
+            (status, serde_json::from_slice::<Value>(&answer).unwrap())
+        };
+        let list = "GET /api/apps";
+        let replace = "POST /api/apps/shop/replace";
+        let archive = || archive_of(&script("replaced")).content;
+        deploy(&deployments, "shop").await;
+
+        let running =
+            json!({ "name": "shop", "path": "/apps/shop/", "state": "running", "version": 2 });
+        let plain = json!({ "apps": [running.clone()] });
+        assert_eq!(send(list, &[], Vec::new()).await, (200, plain.clone()));
+        let other = send(list, &[(WANTS, "2")], Vec::new()).await;
+        assert_eq!(other, (200, plain));
+        let seen = revision_of(&deployments).to_string();
+        let mut with_revision = running.clone();
+        with_revision["revision"] = json!(seen);
+        let listed = send(list, &[(WANTS, "1")], Vec::new()).await;
+        assert_eq!(listed, (200, json!({ "apps": [with_revision] })));
+
+        let seen = seen.as_str();
+        let quoted = format!("\"{seen}\"");
+        let upper = "A".repeat(32);
+        let wrong: [&[(&str, &str)]; 6] = [
+            &[],
+            &[(REVISION, "")],
+            &[(REVISION, "2")],
+            &[(REVISION, quoted.as_str())],
+            &[(REVISION, upper.as_str())],
+            &[(REVISION, seen), (REVISION, seen)],
+        ];
+        for headers in wrong {
+            let (status, _) = send(replace, headers, archive()).await;
+            assert_eq!(status, 400, "{headers:?}");
+        }
+        assert_eq!(answer_of(&deployments, "shop").await, b"deployed");
+
+        let replaced = send(replace, &[(REVISION, seen)], archive()).await;
+        assert_eq!(replaced, (201, running));
+        assert_eq!(answer_of(&deployments, "shop").await, b"replaced");
+        // The one has changed, and the other was never there.
+        for sent in [replace, "POST /api/apps/blog/replace"] {
+            let (status, refusal) = send(sent, &[(REVISION, seen)], archive()).await;
+            assert_eq!(status, 409, "{sent}");
+            assert!(refusal["error"].is_string());
+        }
+        let blog = Name::new("blog").unwrap();
+        assert!(deployments.apps.get(&blog).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_version_that_goes_live_before_its_isolated_test_is_refused() {
+        let deployments = restoring(&["shop"], "").await;
+        answer_of(&deployments, "shop").await;
+        let shop = Name::new("shop").unwrap();
+        let changing = deployments.changing.lock().await;
+        let mut rolled_back = pin!(roll_back(&deployments, 3));
+        let mut tested = pin!(deployments.to_test_apart(&shop, version(3)));
+        assert_waits(rolled_back.as_mut());
+        // Version 3 is not live yet, so this gets past the first check.
+        assert_waits(tested.as_mut());
+        drop(changing);
+        let (rolled_back, tested) = tokio::join!(rolled_back, tested);
+        assert!(rolled_back.is_ok());
+        assert!(matches!(tested, Err(NotTested::Live)));
+
+        // The refusal keeps no place, and the version before can be tested now.
+        let tested = deployments.to_test_apart(&shop, Version::FIRST).await;
+        assert!(tested.is_ok_and(|tested| !tested.is_live));
+        // A test that may go to the live version still does.
+        let live = services(&deployments).await;
+        let tested = to_test(&deployments, 3).await.ok().unwrap();
+        assert!(tested.is_live && Arc::ptr_eq(&tested.app.services, &live));
+    }
+
+    #[tokio::test]
+    async fn an_isolated_test_never_takes_the_live_version() {
+        let deployments = with_store(Kept::default());
+        let shop = Name::new("shop").unwrap();
+        let test = |number| deployments.to_test_apart(&shop, version(number));
+        assert!(matches!(
+            test(1).await,
+            Err(NotTested::NotThere(NotThere::NoApp))
+        ));
+        for state in [State::Starting, State::Failed] {
+            deployments.apps.set(shop.clone(), Version::FIRST, state);
+            assert!(matches!(test(1).await, Err(NotTested::Live)));
+        }
+        let tested = test(3).await.ok().unwrap();
+        assert!(!tested.is_live);
+        assert_eq!(answer_from(&tested.app).await, b"kept 3");
+        assert!(matches!(test(4).await, Err(NotTested::Busy)));
+        // Waiting for the place would not help.
+        assert!(matches!(test(1).await, Err(NotTested::Live)));
+        drop(tested);
+        assert!(matches!(
+            test(MISSING).await,
+            Err(NotTested::NotThere(NotThere::NoVersion))
+        ));
+    }
+
+    #[tokio::test]
+    async fn conditional_requests_answer_409_and_the_others_stay_as_they_are() {
+        let deployments = with_store(Kept::default());
+        let router = api::router(deployments.clone(), "token".to_owned());
+        let service = TowerToHyperService::new(router);
+        let send = async |operation: &str, body: Vec<u8>| {
+            let request = Request::post(format!("/api/apps/shop/{operation}"))
+                .header("authorization", "Bearer token")
+                .body(axum::body::Body::from(body))
+                .unwrap();
+            let answer = service.call(request).await.unwrap();
+            let status = answer.status().as_u16();
+            let answer = to_bytes(answer.into_body(), 1 << 10).await.unwrap();
+            (status, serde_json::from_slice::<Value>(&answer).unwrap())
+        };
+        let archive = || archive_of(&script("deployed")).content;
+        let running =
+            json!({ "name": "shop", "path": "/apps/shop/", "state": "running", "version": 2 });
+        assert_eq!(send("create", archive()).await, (201, running.clone()));
+        let (status, refusal) = send("create", archive()).await;
+        assert_eq!(status, 409);
+        assert!(refusal["error"].as_str().unwrap().contains("`shop`"));
+        assert_eq!(send("deployments", archive()).await, (201, running));
+
+        let (status, _) = send("invoke-isolated", b"{}".to_vec()).await;
+        assert_eq!(status, 400);
+        let live = br#"{"version":2}"#.to_vec();
+        let (status, _) = send("invoke-isolated", live.clone()).await;
+        assert_eq!(status, 409);
+        let (status, answer) = send("invoke", live).await;
+        assert_eq!((status, &answer["live"]), (200, &json!(true)));
+        let (status, answer) = send("invoke-isolated", br#"{"version":3}"#.to_vec()).await;
+        assert_eq!((status, &answer["live"]), (200, &json!(false)));
+        assert_eq!(answer["version"], 3);
+        assert_eq!(answer["body"], "kept 3");
+    }
+
     fn problem_of(deployments: &Deployments<Kept>) -> Option<Value> {
         let problem = deployments.apps.logs.problem(&Name::new("shop").unwrap());
         problem.map(|problem| problem.view())
@@ -1865,6 +2552,375 @@ mod tests {
             assert_eq!(seen["live"], "v1");
             assert_eq!(seen["candidate"].is_object(), is_visible);
             assert_eq!(live_version(&deployments), None);
+        }
+    }
+
+    /// With `shop` live, and a release of its new source that waits. Also gives what the operator sees of that.
+    async fn with_candidate() -> (Arc<Deployments<Kept>>, Value) {
+        let deployments = with_store(Kept::default());
+        deploy(&deployments, "shop").await;
+        follow(&deployments, "flying-dice/shop").await;
+        let seen = push(&deployments, "v1", &script("one")).await;
+        assert_eq!(seen["candidate"]["tag"], "v1");
+        (deployments, seen)
+    }
+
+    fn promotion_of(seen: &Value) -> Value {
+        json!({
+            "repository": seen["repository"], "asset": seen["asset"],
+            "tag": seen["candidate"]["tag"], "sha256": seen["candidate"]["sha256"],
+            "grant": ["legacy"],
+        })
+    }
+
+    /// Gives the status and the body, which is `null` if it is empty. `sent` is such as `GET /api/apps`.
+    async fn send(
+        deployments: &Arc<Deployments<Kept>>,
+        sent: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> (u16, Value) {
+        let router = api::router(deployments.clone(), "token".to_owned());
+        let service = TowerToHyperService::new(router);
+        let (method, path) = sent.split_once(' ').unwrap();
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", "Bearer token");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let body = axum::body::Body::from(body.to_owned());
+        let answer = service.call(request.body(body).unwrap()).await.unwrap();
+        let status = answer.status().as_u16();
+        let answer = to_bytes(answer.into_body(), 1 << 14).await.unwrap();
+        (status, serde_json::from_slice(&answer).unwrap_or_default())
+    }
+
+    const SEEN: &str = "X-NeoCloud-Revision";
+    const WANTS: &str = "X-NeoCloud-Revisions";
+    const SOURCE: &str = r#"{"repository":"flying-dice/other","asset":"shop.tar.gz"}"#;
+    const SETTING: &str = r#"{"settings":{"MODE":"fast"}}"#;
+
+    fn guarded(promotion: &str) -> [(&'static str, String); 7] {
+        [
+            ("DELETE /api/apps/shop/guarded", String::new()),
+            ("POST /api/apps/shop/guarded/access", SETTING.to_owned()),
+            ("POST /api/apps/shop/guarded/source", SOURCE.to_owned()),
+            ("POST /api/apps/shop/guarded/sync", String::new()),
+            ("POST /api/apps/shop/guarded/promote", promotion.to_owned()),
+            (
+                "POST /api/apps/shop/guarded/rollback",
+                r#"{"version":3}"#.to_owned(),
+            ),
+            ("POST /api/apps/shop/guarded/invoke", "{}".to_owned()),
+        ]
+    }
+
+    #[tokio::test]
+    async fn guarded_requests_need_the_revision_and_do_nothing_with_an_old_one() {
+        let (deployments, candidate) = with_candidate().await;
+        let promotion = promotion_of(&candidate).to_string();
+        let old = revision_of(&deployments).to_string();
+        let old = old.as_str();
+        // A client that names no revision changes what the other one has seen.
+        change(&deployments, "shop", r#"{"settings":{"A":"pears"}}"#).await;
+        let now = revision_of(&deployments);
+        let feeds = deployments.store.feeds().clone();
+        let policy = || {
+            let policies = deployments.store.policies();
+            policies[&Name::new("shop").unwrap()].to_record()
+        };
+        let before = policy();
+        let kept = keeping(&deployments);
+        for is_removed in [false, true] {
+            if is_removed {
+                remove(&deployments, "shop").await;
+            }
+            for (sent, body) in guarded(&promotion) {
+                let wrong: [&[(&str, &str)]; 3] =
+                    [&[], &[(SEEN, "2")], &[(SEEN, old), (SEEN, old)]];
+                for headers in wrong {
+                    let (status, refusal) = send(&deployments, sent, headers, &body).await;
+                    assert_eq!(status, 400, "{sent} {headers:?}");
+                    assert!(refusal["error"].is_string());
+                }
+                let (status, refusal) = send(&deployments, sent, &[(SEEN, old)], &body).await;
+                assert_eq!(status, 409, "{sent}");
+                assert_eq!(refusal["code"], "stale_revision", "{sent}");
+                assert!(refusal["error"].is_string(), "{sent}");
+            }
+            assert_eq!(keeping(&deployments), kept);
+            if is_removed {
+                // Not even the name is taken.
+                assert!(deployments.store.feeds().is_empty());
+                assert!(deployments.store.policies().is_empty());
+                assert_eq!(live_version(&deployments), None);
+            } else {
+                assert_eq!(revision_of(&deployments), now);
+                assert_eq!(*deployments.store.feeds(), feeds);
+                assert_eq!(policy(), before);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn guarded_requests_go_on_from_the_revision_that_each_answer_has() {
+        let (deployments, _) = with_candidate().await;
+        let mut seen = revision_of(&deployments).to_string();
+        let path = "POST /api/apps/shop/guarded";
+        for (operation, body) in [("access", SETTING), ("source", SOURCE)] {
+            let sent = format!("{path}/{operation}");
+            let (status, answer) = send(&deployments, &sent, &[(SEEN, seen.as_str())], body).await;
+            assert_eq!(status, 200, "{operation}: {answer}");
+            let next = revision_of(&deployments).to_string();
+            assert_eq!(answer["revision"], next, "{operation}");
+            assert_ne!(next, seen, "{operation}");
+            seen = next;
+        }
+        follow(&deployments, "flying-dice/shop").await;
+        let candidate = push(&deployments, "v2", &script("two")).await;
+        seen = revision_of(&deployments).to_string();
+        let promotion = promotion_of(&candidate).to_string();
+        let sent = format!("{path}/promote");
+        let (status, answer) =
+            send(&deployments, &sent, &[(SEEN, seen.as_str())], &promotion).await;
+        assert_eq!((status, &answer["live"]), (200, &json!("v2")));
+        assert_eq!(answer["revision"], revision_of(&deployments).to_string());
+        assert_eq!(answer_of(&deployments, "shop").await, b"two");
+
+        seen = revision_of(&deployments).to_string();
+        let sent = format!("{path}/invoke");
+        let (status, answer) = send(&deployments, &sent, &[(SEEN, seen.as_str())], "{}").await;
+        assert_eq!((status, &answer["live"]), (200, &json!(true)));
+        // Another version is for `invoke-isolated`.
+        let other = r#"{"version":3}"#;
+        let (status, _) = send(&deployments, &sent, &[(SEEN, seen.as_str())], other).await;
+        assert_eq!(status, 400);
+
+        let sent = format!("{path}/rollback");
+        let (status, answer) = send(&deployments, &sent, &[(SEEN, seen.as_str())], other).await;
+        assert_eq!((status, &answer["version"]), (200, &json!(3)));
+        seen = revision_of(&deployments).to_string();
+        let sent = "DELETE /api/apps/shop/guarded";
+        let removed = send(&deployments, sent, &[(SEEN, seen.as_str())], "").await;
+        assert_eq!(removed, (204, Value::Null));
+        assert_eq!(live_version(&deployments), None);
+    }
+
+    #[tokio::test]
+    async fn a_guarded_sync_takes_no_archive() {
+        let (deployments, _) = with_candidate().await;
+        let seen = revision_of(&deployments).to_string();
+        let feeds = deployments.store.feeds().clone();
+        let query = "?repository=flying-dice%2Fshop&asset=shop.tar.gz&tag=v2";
+        for (query, body) in [("", "archive"), (query, "archive"), (query, "")] {
+            let sent = format!("POST /api/apps/shop/guarded/sync{query}");
+            let headers = [(SEEN, seen.as_str())];
+            let (status, _) = send(&deployments, &sent, &headers, body).await;
+            assert_eq!(status, 400, "{query} {body}");
+        }
+        assert_eq!(*deployments.store.feeds(), feeds);
+        assert_eq!(revision_of(&deployments).to_string(), seen);
+    }
+
+    #[tokio::test]
+    async fn access_and_source_have_a_revision_only_for_who_asks() {
+        let (deployments, _) = with_candidate().await;
+        for operation in ["access", "source"] {
+            let sent = format!("GET /api/apps/shop/{operation}");
+            let (status, plain) = send(&deployments, &sent, &[], "").await;
+            assert_eq!(status, 200, "{operation}");
+            assert!(plain.get("revision").is_none(), "{operation}");
+            let other = send(&deployments, &sent, &[(WANTS, "2")], "").await;
+            assert_eq!(other, (200, plain.clone()), "{operation}");
+            let (_, mut asked) = send(&deployments, &sent, &[(WANTS, "1")], "").await;
+            let revision = asked.as_object_mut().unwrap().remove("revision");
+            let expected = json!(revision_of(&deployments).to_string());
+            assert_eq!(revision, Some(expected), "{operation}");
+            assert_eq!(asked, plain, "{operation}");
+        }
+        // Changes that name no revision answer as before, also to who asks.
+        for (operation, body) in [("access", SETTING), ("source", SOURCE)] {
+            let sent = format!("POST /api/apps/shop/{operation}");
+            let (status, answer) = send(&deployments, &sent, &[(WANTS, "1")], body).await;
+            assert_eq!(status, 200, "{operation}");
+            assert!(answer.get("revision").is_none(), "{operation}");
+        }
+
+        // A source can still come before the first version.
+        let sent = "POST /api/apps/blog/source";
+        assert_eq!(send(&deployments, sent, &[], SOURCE).await.0, 200);
+        let sent = "GET /api/apps/blog/source";
+        let (status, blog) = send(&deployments, sent, &[(WANTS, "1")], "").await;
+        assert_eq!((status, blog.get("revision")), (200, Some(&Value::Null)));
+        let sent = "DELETE /api/apps/blog";
+        assert_eq!(send(&deployments, sent, &[], "").await.0, 204);
+        let sent = "DELETE /api/apps/shop";
+        assert_eq!(send(&deployments, sent, &[], "").await.0, 204);
+        assert_eq!(send(&deployments, sent, &[], "").await.0, 404);
+    }
+
+    #[tokio::test]
+    async fn each_change_of_a_feed_makes_another_revision_of_the_same_app() {
+        let deployments = with_store(Kept::default());
+        deploy(&deployments, "shop").await;
+        let running = services(&deployments).await;
+        let mut seen = vec![revision_of(&deployments)];
+        for step in ["source", "push", "other source"] {
+            match step {
+                "source" => follow(&deployments, "flying-dice/shop").await,
+                "push" => {
+                    push(&deployments, "v1", &script("one")).await;
+                }
+                _ => follow(&deployments, "flying-dice/other").await,
+            }
+            let revision = revision_of(&deployments);
+            assert!(!seen.contains(&revision), "{step}");
+            seen.push(revision);
+        }
+        // Nothing is new in this.
+        follow(&deployments, "flying-dice/other").await;
+        assert_eq!(seen.last(), Some(&revision_of(&deployments)));
+        assert!(Arc::ptr_eq(&running, &services(&deployments).await));
+    }
+
+    #[tokio::test]
+    async fn guarded_changes_do_not_reach_an_app_created_again_before_their_turn() {
+        let (deployments, _) = with_candidate().await;
+        let shop = Name::new("shop").unwrap();
+        let seen = revision_of(&deployments);
+        let access = AccessChange::parse(SETTING.as_bytes()).unwrap();
+        let source = SourceChange {
+            source: Source::new("flying-dice/shop", "shop.tar.gz").unwrap(),
+            automatic: true,
+            pinned: None,
+            resume: false,
+        };
+        let changing = deployments.changing.lock().await;
+        let mut removed = pin!(remove(&deployments, "shop"));
+        let mut created = pin!(create(&deployments, "created"));
+        let mut changed = pin!(deployments.change_access_seen(&shop, seen, &access));
+        let mut followed = pin!(deployments.set_source_seen(&shop, seen, source));
+        let mut removed_again = pin!(deployments.remove_seen(&shop, seen));
+        assert_waits(removed.as_mut());
+        assert_waits(created.as_mut());
+        assert_waits(changed.as_mut());
+        assert_waits(followed.as_mut());
+        assert_waits(removed_again.as_mut());
+        drop(changing);
+        let ((), created, changed, followed, removed_again) =
+            tokio::join!(removed, created, changed, followed, removed_again);
+        assert!(created.is_ok());
+        assert!(matches!(changed, Err(NotMade::Changed)));
+        assert!(matches!(followed, Err(NotMade::Changed)));
+        assert!(matches!(removed_again, Err(NotMade::Changed)));
+        assert_eq!(answer_of(&deployments, "shop").await, b"created");
+        assert!(deployments.store.feeds().is_empty());
+    }
+
+    #[tokio::test]
+    async fn only_the_first_of_two_guarded_access_changes_at_once_is_made() {
+        let deployments = with_manifests(BTreeMap::new()).await;
+        let shop = Name::new("shop").unwrap();
+        let seen = revision_of(&deployments);
+        let [fast, slow] = ["fast", "slow"].map(|mode| {
+            let change = json!({ "settings": { "MODE": mode } }).to_string();
+            AccessChange::parse(change.as_bytes()).unwrap()
+        });
+        let changing = deployments.changing.lock().await;
+        let mut first = pin!(deployments.change_access_seen(&shop, seen, &fast));
+        let mut second = pin!(deployments.change_access_seen(&shop, seen, &slow));
+        assert_waits(first.as_mut());
+        assert_waits(second.as_mut());
+        drop(changing);
+        let (first, second) = tokio::join!(first, second);
+        let first = first.ok().expect("the first change is refused");
+        assert_eq!(first.revision, revision_of(&deployments));
+        assert!(matches!(second, Err(NotMade::Changed)));
+        assert_eq!(answer_of(&deployments, "shop").await, b"fast");
+    }
+
+    #[tokio::test]
+    async fn a_release_is_not_promoted_or_noted_after_another_change() {
+        let (deployments, candidate) = with_candidate().await;
+        let shop = Name::new("shop").unwrap();
+        let text = |value: &Value| value.as_str().unwrap().to_owned();
+        let promotion = Promotion {
+            source: Source::new("flying-dice/shop", "shop.tar.gz").unwrap(),
+            tag: text(&candidate["candidate"]["tag"]),
+            sha256: text(&candidate["candidate"]["sha256"]),
+            grant: BTreeSet::from([Capability::Legacy]),
+        };
+        let seen = revision_of(&deployments);
+        let before = deployments.store.feeds()[&shop].0.clone();
+        let kept = keeping(&deployments);
+        let withdrawal = AccessChange::parse(br#"{"withdraw":["legacy"]}"#).unwrap();
+        let changing = deployments.changing.lock().await;
+        let mut changed = pin!(deployments.change_access(&shop, &withdrawal));
+        let mut promoted = pin!(deployments.promote_seen(&shop, seen, promotion));
+        // As after a fetch during which the access has changed.
+        let fetched = Err(feed::Problem::SyncFailed);
+        let mut synced = pin!(deployments.receive_seen(&shop, seen, &before, fetched));
+        assert_waits(changed.as_mut());
+        assert_waits(promoted.as_mut());
+        assert_waits(synced.as_mut());
+        drop(changing);
+        let (changed, promoted, synced) = tokio::join!(changed, promoted, synced);
+        assert!(changed.is_ok());
+        assert!(matches!(promoted, Err(NotMade::Changed)));
+        assert!(matches!(synced, Err(NotMade::Changed)));
+        assert_eq!(keeping(&deployments), kept);
+        assert_eq!(deployments.store.feeds()[&shop].0, before);
+
+        // With the current one it is noted, and that is a change too.
+        let seen = revision_of(&deployments);
+        let fetched = Err(feed::Problem::SyncFailed);
+        let synced = deployments.receive_seen(&shop, seen, &before, fetched);
+        let (summary, revision) = synced.await.ok().expect("nothing is noted");
+        assert_eq!(summary["problem"], "sync_failed");
+        assert_eq!(revision, Some(revision_of(&deployments)));
+        assert_ne!(revision, Some(seen));
+    }
+
+    #[tokio::test]
+    async fn a_guarded_source_is_not_for_an_app_that_only_the_server_still_has() {
+        // As after a removal that the store has made without an answer.
+        let deployments = with_store(Kept::default());
+        let gone = Name::new("gone").unwrap();
+        let apps = &deployments.apps;
+        apps.set(gone.clone(), Version::FIRST, State::Failed);
+        let seen = apps.get(&gone).unwrap().revision;
+        let source = SourceChange {
+            source: Source::new("flying-dice/shop", "shop.tar.gz").unwrap(),
+            automatic: false,
+            pinned: None,
+            resume: false,
+        };
+        let followed = deployments.set_source_seen(&gone, seen, source).await;
+        assert!(matches!(followed, Err(NotMade::Changed)));
+        assert!(deployments.store.feeds().is_empty());
+        let access = AccessChange::parse(SETTING.as_bytes()).unwrap();
+        let changed = deployments.change_access_seen(&gone, seen, &access).await;
+        assert!(matches!(changed, Err(NotMade::Changed)));
+    }
+
+    #[tokio::test]
+    async fn a_change_that_the_store_may_have_made_makes_another_revision() {
+        for (failure, is_renewed) in [
+            (NotStored::Failed as fn(AnyError) -> NotStored, false),
+            (NotStored::Unsure, true),
+        ] {
+            let deployments = with_store(Kept {
+                names: Some(&["shop"]),
+                failure: Some(failure),
+                ..Kept::default()
+            });
+            assert!(deployments.restore().await.is_ok());
+            answer_of(&deployments, "shop").await;
+            let seen = revision_of(&deployments);
+            assert!(roll_back(&deployments, 3).await.is_err());
+            assert_eq!(revision_of(&deployments) != seen, is_renewed);
         }
     }
 

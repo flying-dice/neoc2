@@ -7,13 +7,17 @@ use std::{collections::BTreeSet, sync::Arc};
 use axum::{
     Extension, Json,
     extract::{Path, Request, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
 };
 use serde_json::{Map, Value};
 use tokio::sync::Semaphore;
 use url::form_urlencoded;
 
-use super::{LONGEST_UPLOAD, NO_ROOM, Refusal, to_its_end};
+use super::{
+    LONGEST_UPLOAD, NO_ROOM, Refusal,
+    guarded::{NotDone, done_to_its_end},
+    seen_in, to_its_end, wants_revisions, with_revision,
+};
 use crate::{
     app::Name,
     body::Body,
@@ -137,9 +141,69 @@ fn pushed(query: &str) -> Result<Option<(Source, String)>, Refusal> {
 pub(super) async fn get_source<S: Store>(
     State(deployments): State<Arc<Deployments<S>>>,
     Path(app): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Json<Value>, Refusal> {
     let name = name_of(&app)?;
+    if wants_revisions(&headers) {
+        let (summary, revision) = deployments.source_with_revision(&name).await?;
+        return Ok(with_revision(summary, revision));
+    }
     Ok(Json(deployments.source(&name).await?))
+}
+
+/// Like [`set_source`], but only for the app as the client has seen it. So it gives no source to an app that is not there.
+pub(super) async fn set_source_seen<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+    Extension(room): Extension<Arc<Semaphore>>,
+    request: Request,
+) -> Result<Json<Value>, NotDone> {
+    let name = name_of(&app)?;
+    let seen = seen_in(request.headers())?;
+    let change = source_change(read(request, room).await?.as_ref())?;
+    done_to_its_end(async move {
+        let (summary, revision) = deployments.set_source_seen(&name, seen, change).await?;
+        Ok(with_revision(summary, revision))
+    })
+    .await
+}
+
+/// Like [`sync`], but only for the app as the client has seen it, and only for a release that the server fetches. It takes no archive.
+pub(super) async fn sync_seen<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+    Extension(room): Extension<Arc<Semaphore>>,
+    request: Request,
+) -> Result<Json<Value>, NotDone> {
+    let name = name_of(&app)?;
+    let seen = seen_in(request.headers())?;
+    let has_query = request.uri().query().is_some_and(|query| !query.is_empty());
+    if has_query || !read(request, room).await?.content.is_empty() {
+        let problem = "this takes neither a query nor a body: the server fetches the release";
+        return Err(bad(problem).into());
+    }
+    done_to_its_end(async move {
+        let (summary, revision) = deployments.sync_seen(&name, seen).await?;
+        Ok(with_revision(summary, revision))
+    })
+    .await
+}
+
+/// Like [`promote`], but only for the app as the client has seen it.
+pub(super) async fn promote_seen<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+    Extension(room): Extension<Arc<Semaphore>>,
+    request: Request,
+) -> Result<Json<Value>, NotDone> {
+    let name = name_of(&app)?;
+    let seen = seen_in(request.headers())?;
+    let promotion = promotion(read(request, room).await?.as_ref())?;
+    done_to_its_end(async move {
+        let (summary, revision) = deployments.promote_seen(&name, seen, promotion).await?;
+        Ok(with_revision(summary, revision))
+    })
+    .await
 }
 
 pub(super) async fn set_source<S: Store>(

@@ -27,6 +27,7 @@ Feature: Write a client for NeoCloud
       {"name":"contract-example","path":"/apps/contract-example/","problem":{"at":"0000-00-00T00:00:00Z","event":"deployment_failed","id":4,"level":"error","location":{"file":"main.luau","line":1},"message":"the deployment failed: a script raised an error","reason":"script_error","version":null},"state":"running","version":1}
       {"logs":[{"at":"0000-00-00T00:00:00Z","event":"deployment_failed","id":4,"level":"error","location":{"file":"main.luau","line":1},"message":"the deployment failed: a script raised an error","reason":"script_error","version":null},{"at":"0000-00-00T00:00:00Z","event":"rolled_back","id":3,"level":"info","message":"the version is live again","version":1}]}
       {"apis":null,"deployed_at":"0000-00-00T00:00:00Z","entry":"main.luau","files":[{"bytes":63,"path":"main.luau"}],"live":false,"live_at":"0000-00-00T00:00:00Z","version":2}
+      {"files":[{"path":"main.luau","source":"require(\"@lute/net/server\").serve(function() return \"two\" end)\n"}]}
       {"binary":false,"body":"two","headers":{"content-type":"text/html"},"live":false,"outcome":"answered","status":200,"truncated":false,"version":2}
 
       {"error":"there is no app `contract-example`"}
@@ -70,7 +71,7 @@ Feature: Write a client for NeoCloud
       | refusal                         | request | status |
       | the release that does not start | 8       | 422    |
       | the rollback to version 7       | 9       | 404    |
-      | the read of the removed app     | 18      | 404    |
+      | the read of the removed app     | 19      | 404    |
 
   Scenario: An app lives through everything a client does to it
     Given a file `one/main.luau` containing:
