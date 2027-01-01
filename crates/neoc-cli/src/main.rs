@@ -1,7 +1,9 @@
 mod answers;
 mod arguments;
 mod bundle;
+mod code;
 mod errors;
+mod eval;
 mod files;
 mod permissions;
 mod private_folder;
@@ -10,11 +12,12 @@ mod project;
 mod question;
 mod sources;
 mod terminal;
+mod test;
 
 use std::{
     env,
     error::Error,
-    ffi::{CStr, CString},
+    ffi::{CStr, CString, OsStr, OsString},
     fmt::Display,
     fs,
     io::{self, Write},
@@ -67,24 +70,32 @@ const OFFERS: &[NativeOffer] = &[
 const USAGE: &str = "\
 usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT...]
        neoc --forget FILE
+       neoc eval [FLAG...] CODE [ARGUMENT...]
        neoc install [ARGUMENT...]
        neoc bundle [ARGUMENT...]
        neoc build [ARGUMENT...]
+       neoc package [ARGUMENT...]
+       neoc test [FLAG...] FILE... [-- ARGUMENT...]
        neoc -h | --help | -V | --version";
 
-/// A command, as those of [`Form`] are. It counts as the first argument.
 const INSTALL: &str = "install";
+const PACKAGE: &str = "package";
+
+/// Each counts only as the first argument.
+const COMMANDS: [&str; 4] = [eval::COMMAND, INSTALL, PACKAGE, test::COMMAND];
 
 /// What `--help` shows behind [`USAGE`].
 const HELP: &str = "\
 commands:
-  FILE     runs the script, or a bundle. All that is behind FILE is for the script.
+  FILE     runs the script or a bundle. All that is behind FILE is for the script.
+  eval     runs CODE. `neoc eval --help` says more.
   install  installs packages into a project. `neoc install --help` says more.
+  package  checks, builds and publishes a package. `neoc package --help` says more.
+  test     runs each FILE, and says which failed. `neoc test --help` says more.
   bundle   puts a script and all that it needs into one file for another neoc. `neoc bundle --help` says more.
   build    makes a program of them that runs without neoc. `neoc build --help` says more.
 
-As the first argument, `install` is always the command. A script with that name runs as `./install`.
-The same goes for `bundle` and `build`.
+As the first argument, `build`, `bundle`, `eval`, `install`, `package` and `test` are always commands. A script with that name runs as `./install`.
 
 flags, which come before FILE:
   --allow MODULE,...  lets scripts load these modules
@@ -119,10 +130,22 @@ fn run_command_line() -> Outcome<ExitCode> {
     // A script with the name of a command runs as `./install`.
     let mut arguments = env::args_os().skip(1);
     let first = arguments.next();
-    if first.as_ref().is_some_and(|first| first == INSTALL) {
-        let capabilities = NativeOffer::names(OFFERS);
-        let status = neoc_install::run(arguments, installer::NEOC_ALIASES, &capabilities);
-        return Ok(status);
+    match first.as_deref().and_then(OsStr::to_str) {
+        Some(eval::COMMAND) => return eval::run(arguments),
+        Some(INSTALL) => {
+            let capabilities = NativeOffer::names(OFFERS);
+            let status = neoc_install::run(arguments, installer::NEOC_ALIASES, &capabilities);
+            return Ok(status);
+        }
+        Some(PACKAGE) => {
+            return Ok(neoc_install::run_package(
+                arguments,
+                installer::NEOC_ALIASES,
+                &NativeOffer::names(OFFERS),
+            ));
+        }
+        Some(test::COMMAND) => return test::run(arguments),
+        _ => {}
     }
     if let Some(form) = first.as_deref().and_then(Form::of_command) {
         // It compiles the scripts.
@@ -132,7 +155,7 @@ fn run_command_line() -> Outcome<ExitCode> {
     let with_usage = |problem: &str| format!("{problem}\n{USAGE}");
     let arguments = Arguments::get().map_err(|problem| with_usage(&problem))?;
     if let Some(about) = &arguments.about {
-        tell(about);
+        tell(about, &format!("Runs Luau scripts.\n\n{USAGE}\n\n{HELP}"));
         return Ok(ExitCode::SUCCESS);
     }
     let file = arguments.of_script.first();
@@ -140,16 +163,14 @@ fn run_command_line() -> Outcome<ExitCode> {
     if arguments.forgets {
         return forget(Path::new(file));
     }
-    #[cfg(unix)]
-    program::end_when_nobody_reads();
-    with_enough_stack(|| run(Path::new(file), &arguments))
+    run_with_enough_stack(|| run(Path::new(file), &arguments))
 }
 
 /// Goes on if nobody can read it.
-fn tell(about: &About) {
+fn tell(about: &About, help: &str) {
     let mut stdout = io::stdout();
     let _ = match about {
-        About::Help => writeln!(stdout, "Runs Luau scripts.\n\n{USAGE}\n\n{HELP}"),
+        About::Help => writeln!(stdout, "{help}"),
         About::Version => writeln!(stdout, "neoc {}", env!("CARGO_PKG_VERSION")),
     };
 }
@@ -161,7 +182,9 @@ fn unreadable(file: &Path, error: &io::Error) -> String {
         file.extension().is_none() && !file.to_string_lossy().contains(std::path::is_separator);
     if !is_bare_word || error.kind() != io::ErrorKind::NotFound {
         format!("{name}: {error}")
-    } else if file == Path::new(INSTALL) || Form::of_command(file.as_os_str()).is_some() {
+    } else if COMMANDS.map(Path::new).contains(&file)
+        || Form::of_command(file.as_os_str()).is_some()
+    {
         format!("{name}: {error}. The command `{name}` has to be the first argument")
     } else {
         format!("{name}: {error}. There is also no command `{name}`, see neoc --help")
@@ -192,6 +215,12 @@ fn warn(problem: impl Display) {
 type Outcome<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
 /// On the first thread if it has enough, because another one takes a tenth of the time that `neoc` needs to start.
+fn run_with_enough_stack(run: impl FnOnce() -> Outcome<ExitCode> + Send) -> Outcome<ExitCode> {
+    #[cfg(unix)]
+    program::end_when_nobody_reads();
+    with_enough_stack(run)
+}
+
 fn with_enough_stack<T: Send>(run: impl FnOnce() -> Outcome<T> + Send) -> Outcome<T> {
     if has_enough_stack() {
         return run();
@@ -216,6 +245,15 @@ fn has_enough_stack() -> bool {
     true
 }
 
+/// What runs in a VM of its own.
+struct Script<'a> {
+    /// What errors call it, and where `require` starts. Nothing needs to be there.
+    file: &'a Path,
+    source: &'a [u8],
+    /// What it gets as `...`.
+    arguments: &'a [OsString],
+}
+
 fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     let start_directory = StartDirectory::of_process();
     let script = start_directory.path_of_script(file);
@@ -231,6 +269,27 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
         let bundle = bundle.map_err(|problem| format!("{}: {problem}", file.display()))?;
         return run_bundle(&bundle, permissions, arguments);
     }
+    let script = Script {
+        file,
+        source: &source,
+        arguments: &arguments.of_script,
+    };
+    let wants_native_code = arguments.wants_native_code;
+    run_script(&script, start_directory, permissions, wants_native_code)
+}
+
+/// Returns once nothing of it is left to do, and all its errors are told. The status is that of `neoc FILE`.
+fn run_script(
+    script: &Script<'_>,
+    start_directory: StartDirectory,
+    permissions: Grants,
+    wants_native_code: bool,
+) -> Outcome<ExitCode> {
+    let &Script {
+        file,
+        source,
+        arguments,
+    } = script;
     let files = ScriptFiles::new(
         start_directory,
         permissions.sources_to_show(),
@@ -242,16 +301,16 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
         None => (b"=", file.to_owned()),
     };
     // `luau_vm` only notes the sources of the modules that this one loads.
-    files.note_source(&name, &source);
+    files.note_source(&name, source);
     let name = [sign, name.as_os_str().as_encoded_bytes()].concat();
     let name = CString::new(name)?;
     let other_vms = OtherVms {
         start_directory: files.disk().start_directory().clone(),
         permissions: permissions.of_all_vms(),
-        wants_native_code: arguments.wants_native_code,
+        wants_native_code,
     };
     let vm = new_vm(files, permissions, other_vms)?;
-    Ok(run_in(vm, &name, &source, arguments))
+    Ok(run_in(vm, &name, source, arguments))
 }
 
 /// What `neoc build` has made. It is no file of a project, so no `neoc.json` and no earlier answer is for it.
@@ -276,12 +335,16 @@ fn run_bundle(bundle: &Bundle, permissions: Grants, arguments: &Arguments) -> Ou
     let name = CString::new(format!("@{}", bundle.name_of_main()))?;
     let files = BundleFiles::new(bundle.clone());
     let vm = new_vm_without_others(files, permissions, arguments.wants_native_code)?;
-    Ok(run_in(vm, &name, bundle.source_of_main(), arguments))
+    Ok(run_in(
+        vm,
+        &name,
+        bundle.source_of_main(),
+        &arguments.of_script,
+    ))
 }
 
 /// Runs the script until nothing of it is left to do, and tells its error.
-fn run_in(mut vm: Vm, name: &CStr, source: &[u8], arguments: &Arguments) -> ExitCode {
-    let of_script = &arguments.of_script;
+fn run_in(mut vm: Vm, name: &CStr, source: &[u8], of_script: &[OsString]) -> ExitCode {
     let of_script: Vec<_> = (of_script.iter().map(|text| text.as_encoded_bytes())).collect();
     let result = vm.run_with_arguments(name, source, &of_script);
     // Only the last thing that ran decides, and not always. What fails before that, or in another VM, is told when it does.

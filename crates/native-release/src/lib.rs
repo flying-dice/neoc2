@@ -1,7 +1,8 @@
 //! Puts the native modules that were built of a package into the files of a release, and refuses what would not install or
 //! load. It publishes nothing.
 //!
-//! [`record`] runs on the system that a library is for, [`stage`] on any, and [`report`] says what has been tried where.
+//! [`record`] runs on the system that a library is for, [`verify`] and [`stage`] on any, and [`report`] says what has been
+//! tried where. `neoc package` uses the first two.
 
 mod library;
 mod report;
@@ -59,7 +60,6 @@ pub struct Package {
     pub systems: BTreeSet<String>,
     /// What its manifest lists as `needs`.
     needs: BTreeSet<String>,
-    init: Vec<u8>,
     manifest: String,
     /// Where the list of systems is in the manifest.
     list: std::ops::Range<usize>,
@@ -114,10 +114,23 @@ impl Package {
         Ok(Self {
             systems: systems.into_iter().map(str::to_owned).collect(),
             needs: needs.unwrap_or_default(),
-            init: read(&folder.join(INIT))?,
             list,
             manifest,
             types: read(&types)?,
+        })
+    }
+
+    /// What the manifest must list instead, if its `needs` is not right. A library that is missing can need more than the others.
+    pub fn wrong_needs(&self, records: &[Record], some_are_missing: bool) -> Option<String> {
+        let needed = records.iter().flat_map(|record| &record.needs);
+        let mut wanted: BTreeSet<_> = needed.collect();
+        if some_are_missing {
+            wanted.extend(&self.needs);
+        }
+        (!wanted.iter().copied().eq(&self.needs)).then(|| {
+            format!(
+                "{MANIFEST}: write `needs = {wanted:?}` in `native`, for what the libraries need"
+            )
         })
     }
 
@@ -191,11 +204,38 @@ pub fn stage(
     output: &Path,
     allow_missing: bool,
 ) -> Result<Staged, String> {
+    let init = read(&package.join(INIT))?;
     let package = Package::read(package)?;
     if output.symlink_metadata().is_ok() {
         return Err(format!("{} is there already", output.display()));
     }
-    let mut mistakes = strangers(&package, assets)?;
+    let Verified {
+        records,
+        libraries,
+        missing,
+    } = verify(&package, assets, source, allow_missing)?;
+    write_release(&package, &init, &records, &libraries, output)?;
+    Ok(Staged { records, missing })
+}
+
+/// What [`verify`] has found in order.
+pub struct Verified {
+    pub records: Vec<Record>,
+    /// The content of each library, in the order of `records`.
+    pub libraries: Vec<Vec<u8>>,
+    /// Advertised by the package, without an asset. Only with `allow_missing`.
+    pub missing: Vec<String>,
+}
+
+/// Checks the assets and records of a package, as [`stage`] does before it writes anything. It reads the libraries and never
+/// loads them, so it runs on any system.
+pub fn verify(
+    package: &Package,
+    assets: &Path,
+    source: &str,
+    allow_missing: bool,
+) -> Result<Verified, String> {
+    let mut mistakes = strangers(package, assets)?;
     let mut records = Vec::new();
     let mut libraries = Vec::new();
     let mut missing = Vec::new();
@@ -208,7 +248,7 @@ pub fn stage(
                 "{system}: it has no record `{}`",
                 record_name(system)
             )),
-            [true, true] => match checked(&package, system, source, &paths) {
+            [true, true] => match checked(package, system, source, &paths) {
                 Ok((record, library)) => {
                     records.push(record);
                     libraries.push(library);
@@ -221,24 +261,15 @@ pub fn stage(
         mistakes.push("no system has an asset".to_owned());
     }
     if mistakes.is_empty() {
-        mistakes.extend(wrong_needs(&package, &records, !missing.is_empty()));
+        mistakes.extend(package.wrong_needs(&records, !missing.is_empty()));
     }
     if !mistakes.is_empty() {
         return Err(mistakes.join("\n"));
     }
-    write_release(&package, &records, &libraries, output)?;
-    Ok(Staged { records, missing })
-}
-
-/// What the manifest must list instead, if its `needs` is not right. A library that is missing can need more than the others.
-fn wrong_needs(package: &Package, records: &[Record], some_are_missing: bool) -> Option<String> {
-    let needed = records.iter().flat_map(|record| &record.needs);
-    let mut wanted: BTreeSet<_> = needed.collect();
-    if some_are_missing {
-        wanted.extend(&package.needs);
-    }
-    (!wanted.iter().copied().eq(&package.needs)).then(|| {
-        format!("{MANIFEST}: write `needs = {wanted:?}` in `native`, for what the libraries need")
+    Ok(Verified {
+        records,
+        libraries,
+        missing,
     })
 }
 
@@ -305,6 +336,7 @@ fn checked(
 /// Into a folder beside `output` first, which gets its name once everything is in it.
 fn write_release(
     package: &Package,
+    init: &[u8],
     records: &[Record],
     libraries: &[Vec<u8>],
     output: &Path,
@@ -324,7 +356,7 @@ fn write_release(
         package.manifest_for(&systems)
     };
     let put = |name: &str, content: &[u8]| write(&folder.path().join(name), content);
-    put(INIT, &package.init)?;
+    put(INIT, init)?;
     put(files::TYPES, &package.types)?;
     put(MANIFEST, manifest.as_bytes())?;
     let mut checksums = String::new();
