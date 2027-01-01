@@ -9,6 +9,7 @@ mod crypto;
 mod database;
 mod deployments;
 mod http;
+mod init;
 mod json;
 mod kv;
 mod kv_store;
@@ -32,7 +33,7 @@ use std::{
     error::Error,
     ffi::{OsStr, OsString},
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::ExitCode,
     sync::Arc,
     thread,
@@ -40,6 +41,7 @@ use std::{
 
 use app_databases::AppDatabases;
 use luau_vm::CountingAllocator;
+use neoc_packages::new_files;
 use sqlx::postgres::PgConnectOptions;
 use tokio::net::TcpListener;
 
@@ -57,6 +59,7 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 const USAGE: &str = "\
 usage: neocloud dev [--listen ADDRESS] FOLDER
+       neocloud init [FOLDER]
        neocloud serve [--listen ADDRESS]
        neocloud -h | --help | -V | --version";
 
@@ -79,8 +82,9 @@ Runs apps on a server.
 {USAGE}
 
 commands:
-  dev FOLDER  answers requests with the app in FOLDER
-  serve       answers with all apps that are deployed to it, and has the API to deploy them
+  dev FOLDER     answers requests with the app in FOLDER
+  init [FOLDER]  writes a first app into FOLDER, by default the current one. Changes no file that is there
+  serve          answers with all apps that are deployed to it, and has the API to deploy them
 
 flags:
   --listen ADDRESS  where the server listens, by default {DEFAULT_ADDRESS}
@@ -116,9 +120,23 @@ fn run() -> Outcome<()> {
             let app = App::from_folder(&folder)?;
             match runtime()?.block_on(dev(app, &address(listen)))? {}
         }
+        Command::Init(folder) => tell(&init(&folder)?),
         Command::Serve => match runtime()?.block_on(serve(&address(listen)))? {},
     }
     Ok(())
+}
+
+/// Writes a first app, and returns what to do with it.
+fn init(folder: &Path) -> Result<String, String> {
+    let name = init::create(folder)?;
+    Ok(format!(
+        "created {} and {} for the app {name}\nStart it with: neocloud dev {}\nThen open: http://{}{}",
+        app::MAIN,
+        manifest::FILE,
+        new_files::as_argument(folder),
+        address(None),
+        http::path_of(&name)
+    ))
 }
 
 /// Goes on if nobody can read it.
@@ -154,6 +172,8 @@ struct Arguments {
 enum Command {
     /// With the folder of an app.
     Dev(PathBuf),
+    /// With the folder for a new app.
+    Init(PathBuf),
     Serve,
     Help,
     Version,
@@ -168,11 +188,32 @@ impl Command {
             _ => None,
         }
     }
+
+    /// `arguments` are those behind `init`.
+    fn parse_init(arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
+        let mut folder = None;
+        for argument in arguments {
+            if let Some(command) = Self::of_flag(&argument) {
+                return Ok(command);
+            }
+            if is_flag(&argument) {
+                return Err(no_option(&argument));
+            }
+            // As from a variable that is not set. It would mean the current folder.
+            if argument.is_empty() {
+                return Err("FOLDER is empty".into());
+            }
+            if folder.replace(PathBuf::from(argument)).is_some() {
+                return Err("`init` takes only one FOLDER".into());
+            }
+        }
+        Ok(Self::Init(folder.unwrap_or_else(|| ".".into())))
+    }
 }
 
 impl Arguments {
     fn parse(mut arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
-        let about = |command| {
+        let without_listen = |command| {
             Ok(Self {
                 listen: None,
                 command,
@@ -182,7 +223,10 @@ impl Arguments {
             return Err("no command is named".into());
         };
         if let Some(command) = Command::of_flag(&name) {
-            return about(command);
+            return without_listen(command);
+        }
+        if name == "init" {
+            return without_listen(Command::parse_init(arguments)?);
         }
         let takes_folder = match name.to_str() {
             Some("dev") => true,
@@ -199,7 +243,7 @@ impl Arguments {
         let mut folder = None;
         while let Some(argument) = arguments.next() {
             if let Some(command) = Command::of_flag(&argument) {
-                return about(command);
+                return without_listen(command);
             }
             if argument == "--listen" {
                 let address = arguments.next().filter(|address| !is_flag(address));
@@ -329,10 +373,22 @@ mod tests {
             ("--version", Command::Version),
             ("dev --help", Command::Help),
             ("serve --listen a -V", Command::Version),
+            ("init shop --help", Command::Help),
+            ("init -V", Command::Version),
         ] {
             let parsed = parse(line).map(|parsed| parsed.command);
             assert_eq!(parsed, Ok(command), "{line}");
         }
+    }
+
+    #[test]
+    fn a_new_app_comes_into_the_current_folder_or_another_one() {
+        for (line, folder) in [("init", "."), ("init shop", "shop")] {
+            let parsed = parse(line).map(|parsed| parsed.command);
+            assert_eq!(parsed, Ok(Command::Init(folder.into())), "{line}");
+        }
+        let empty = Arguments::parse(["init", ""].into_iter().map(OsString::from));
+        assert_eq!(empty, Err("FOLDER is empty".to_owned()));
     }
 
     #[test]
@@ -352,6 +408,8 @@ mod tests {
                 "write the address as `--listen ADDRESS`",
             ),
             ("dev a --listen --port", "--listen needs an ADDRESS"),
+            ("init a b", "`init` takes only one FOLDER"),
+            ("init --listen a", "there is no option `--listen`"),
             ("serve a", "`serve` takes only options"),
             ("--api-token=secret", "there is no option `--api-token=…`"),
             (

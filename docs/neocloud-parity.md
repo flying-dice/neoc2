@@ -82,7 +82,7 @@ An app without a `neocloud.json` is a program that calls `serve` of `@lute/net/s
 | Read logs | Logs | `logs` | `read_logs` | Planned: [#35]. Until then, on the output of the server, where warnings of `@neocloud/log` name their app and version |
 | Review, grant and withdraw what an app may use | Environment | `deploy --grant`, `rollback --accept` | `list_grants`, `set_grants`, `grant_module`, `revoke_module`, `grant_history` | Planned: [#36]. Until then, an app gets what its manifest names, without a review |
 | Settings and secrets | Environment | `secret set`, `list`, `delete` | `list_secrets`, `set_secret`, `delete_secret` | Planned: [#36]. Until then, only `vars` in the manifest, which are no secrets |
-| Start an app from a template | Projects | `init` | `init_app` | Planned: [#37] on the server, [#15] and [#20] on a computer |
+| Start an app from a template | Projects | `init` | `init_app` | **Here** on a computer: [`neocloud init`](command-line.md#start-a-project), with one template. Planned: [#37] on the server |
 | Install from releases, preview, hold and accept updates, webhooks | Releases | `install` | `add_source`, `remove_source`, `catalog_app`, `sync_releases`, `deploy_release`, `accept_release` | Planned: [#37] |
 | Deploy a sealed `.app.ntar` | | `deploy` | | Planned: [#17] for the packages, [#37] for installing them |
 | Look at KV and SQL of an app from outside | Kv, Sql | | `kv_list`, `kv_delete`, `sql` | Deferred: [#42]. Apps themselves have both |
@@ -92,7 +92,6 @@ An app without a `neocloud.json` is a program that calls `serve` of `@lute/net/s
 
 The clients themselves are planned too: the CLI in [#20], the console in [#38] and MCP in [#39]. This server has no `/console/` and no `/mcp`.
 
-[#15]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/15
 [#17]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/17
 [#19]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/19
 [#20]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/20

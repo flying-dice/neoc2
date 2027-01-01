@@ -36,9 +36,24 @@ and end with a function that sets the status, such as `require("std").process.ex
 ## Arguments
 
 - The flags of `neoc` come before the script. All that is behind the script is the script's, also `--help`, `--version` and `--`.
-- As the first argument, a command wins over a file of the same name. `neoc install` installs packages, and `neoc ./install` runs the script `install`.
+- As the first argument, a command wins over a file of the same name. The commands are `init` and `install`: `neoc install` installs packages, and `neoc ./install` runs the script `install`.
+  `init` is newer, so a script with that name now needs `neoc ./init`.
 - In automation, call a script by `./name` or with its ending, such as `install.luau`. Neither can become a command.
-- `-h`, `--help`, `-V` and `--version` work for `neoc`, `neoc install`, `neocloud`, `neocloud dev` and `neocloud serve`.
+- `-h`, `--help`, `-V` and `--version` work for `neoc`, `neoc init`, `neoc install`, `neocloud`, `neocloud dev`, `neocloud init` and `neocloud serve`.
+
+## Start a project
+
+| Command | What it writes | What to do then |
+|---|---|---|
+| `neoc init [FOLDER]` | `main.luau`, a script that needs no package | `neoc FOLDER/main.luau` |
+| `neocloud init [FOLDER]` | `main.luau` and `neocloud.json`, an app that uses only `@neocloud/http` | `neocloud dev FOLDER`, and open the URL that it prints |
+
+- Without `FOLDER`, both write into the current folder. A `FOLDER` that is missing is made, with those around it. An empty one, as from a variable that is not set, is an error.
+- **Neither changes or deletes a file that is there.** If one of the names is taken, also by a folder or a link, nothing is written and the status is 1. So a second run leaves your edits as they are.
+- Other files in the folder stay, and do not matter to `init`. But `neocloud dev` takes [all files of an app](../requirements/NEOCLOUD.md#apps-with-a-manifest) from there, so an empty folder is best.
+- If writing fails halfway, such as on a full disk, the new files stay, and the message names them. Move them away before you try again.
+- The app has the name of its folder. If that is [no name for an app](../requirements/features/032-rely-on-the-neocloud-command-line.feature), its English letters and digits make one: `My Shop` becomes `my-shop`.
+  Without any, it is `app`. To change it, edit `app` in `neocloud.json`.
 
 ## Permissions
 
@@ -121,7 +136,8 @@ Compared with [`flying-dice/nc/neoc`](https://gitlab.beluga-sirius.ts.net/flying
 |---|---|
 | `neoc run FILE`, with flags behind `run` | `neoc FILE`, with flags before `FILE`. There is no `run`. |
 | `neoc run --eval`, and running a folder or an archive | Not there. |
-| `init`, `compile`, `build`, `bundle`, `github`, `module` | Not there. `install` is the only command. |
+| `init` | [Writes only a `main.luau`](#start-a-project). |
+| `compile`, `build`, `bundle`, `github`, `module` | Not there. `init` and `install` are the only commands. |
 | A wrong command line: status 2 | Status 1, as for all else that fails, because pipelines for this `neoc` may count on it. |
 | A word that is no command and no file: status 2 | Status 1. The message says that there is no such command. |
 | `neoc.json`, searched from the current folder, allows what it lists | Searched from the script's folder. What it lists counts once you [accept it at a terminal](../requirements/features/017-decide-what-a-script-may-reach.feature). |
@@ -132,4 +148,5 @@ Compared with [`flying-dice/nc/neoc`](https://gitlab.beluga-sirius.ts.net/flying
 | `serve` without a database starts its own PostgreSQL | `serve` needs `NEOCLOUD_DATABASE_URL`. |
 | `serve` without a token takes requests from anyone | `serve` needs `NEOCLOUD_API_TOKEN`. |
 | Ctrl-C or `SIGTERM` lets `neocloud` answer the requests that run, then it ends | The signal ends `neocloud` at once, but for [the first process of a container](#status). Those requests get no answer. |
-| `neocloud` has `init`, `deploy`, `install`, `apps`, `logs`, `secret`, `rollback` | Not there. Deploy and roll back [through the API](../requirements/NEOCLOUD.md). |
+| `neocloud init` | [Writes one small app](#start-a-project). |
+| `neocloud` has `deploy`, `install`, `apps`, `logs`, `secret`, `rollback` | Not there. Deploy and roll back [through the API](../requirements/NEOCLOUD.md). |

@@ -5,6 +5,13 @@ The [contract of the command line](../docs/command-line.md) says which streams a
 
 ## Now
 
+`neocloud init` [writes a first app](../docs/command-line.md#start-a-project), and never changes a file that is there. This one answers at `http://127.0.0.1:8080/apps/hello/`, and needs no database:
+
+```sh
+neocloud init hello
+neocloud dev hello
+```
+
 `neocloud dev FOLDER` [answers requests with one app](features/024-open-an-app-at-a-url.feature) at `http://127.0.0.1:8080/apps/NAME/`. `--listen ADDRESS` or `NEOCLOUD_LISTEN` changes the address.
 There are two kinds of apps, and a `neocloud.json` at the top of the folder decides which one it is:
 

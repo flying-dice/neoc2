@@ -128,6 +128,27 @@ fn a_file(world: &mut World, file: String, step: &Step) {
     world.write(&file, text_of(step));
 }
 
+#[then(regex = "^the file `(.+)` is:$")]
+fn file_is(world: &mut World, file: String, step: &Step) {
+    let content = fs::read_to_string(world.dir.path().join(file)).unwrap();
+    assert_eq!(
+        normalized_output(&content),
+        normalized_output(text_of(step))
+    );
+}
+
+#[cfg(unix)]
+#[given(regex = "^a link `(.+)` to `(.+)`$")]
+fn a_link(world: &mut World, link: String, target: String) {
+    std::os::unix::fs::symlink(target, world.dir.path().join(link)).unwrap();
+}
+
+#[then(regex = "^there is no `(.+)`$")]
+fn is_not_there(world: &mut World, path: String) {
+    let path = world.dir.path().join(path);
+    assert!(path.symlink_metadata().is_err(), "{}", path.display());
+}
+
 #[given(regex = "^the environment variable `(.+)` is \"(.*)\"$")]
 fn an_environment_variable(world: &mut World, name: String, value: String) {
     world.variables.push((name, value));

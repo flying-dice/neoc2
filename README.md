@@ -11,9 +11,25 @@ Needs [rustup](https://rustup.rs) and a C++17 compiler. Luau is a submodule:
 
 ```sh
 git clone --recurse-submodules https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2.git
+cd neoc2
 cargo build --release
-target/release/neoc main.luau
 ```
+
+Write a first script and run it:
+
+```sh
+target/release/neoc init hello
+target/release/neoc hello/main.luau
+```
+
+Or write a first app for [NeoCloud](requirements/NEOCLOUD.md), and open `http://127.0.0.1:8080/apps/hello-app/` while it runs:
+
+```sh
+target/release/neocloud init hello-app
+target/release/neocloud dev hello-app
+```
+
+Neither `init` [changes a file that is there](docs/command-line.md#start-a-project).
 
 Where Luau can, neoc compiles a script to native code before it runs. `neoc --no-native main.luau` leaves that out: a large script then starts sooner,
 but a busy one takes longer.

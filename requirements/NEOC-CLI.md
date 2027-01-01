@@ -13,6 +13,7 @@ Where Luau can make it, scripts run as [native code](features/010-run-scripts-as
 What the command line promises, such as its statuses, is [its contract](../docs/command-line.md).
 A program that hosts the VM can [limit a script's time and memory](features/018-keep-a-script-within-limits.feature). `neoc` itself sets no limits.
 
+`neoc init hello` [writes a first script](../docs/command-line.md#start-a-project) that runs as it is, and never changes a file that is there.
 Scripts can be [split into files](features/012-split-a-script-into-files.feature).
 
 `neoc` has no library of its own: without packages, a script has Luau and its own files. Rust's standard library is in the packages of

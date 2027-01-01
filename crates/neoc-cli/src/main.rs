@@ -2,6 +2,7 @@ mod answers;
 mod arguments;
 mod errors;
 mod files;
+mod init;
 mod permissions;
 mod private_folder;
 mod program;
@@ -65,19 +66,22 @@ const OFFERS: &[NativeOffer] = &[
 const USAGE: &str = "\
 usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT...]
        neoc --forget FILE
+       neoc init [FOLDER]
        neoc install [ARGUMENT...]
        neoc -h | --help | -V | --version";
 
-/// The only command. It counts as the first argument.
+// The only commands. They count as the first argument.
+const INIT: &str = "init";
 const INSTALL: &str = "install";
 
 /// What `--help` shows behind [`USAGE`].
 const HELP: &str = "\
 commands:
   FILE     runs the script. All that is behind FILE is for the script.
+  init     writes a first script into a folder. `neoc init --help` says more.
   install  installs packages into a project. `neoc install --help` says more.
 
-As the first argument, `install` is always the command. A script with that name runs as `./install`.
+As the first argument, `init` and `install` are always commands. A script with such a name runs as `./init` or `./install`.
 
 flags, which come before FILE:
   --allow MODULE,...  lets scripts load these modules
@@ -105,9 +109,14 @@ fn main() -> ExitCode {
 }
 
 fn run_command_line() -> Outcome<ExitCode> {
-    // A script with this name runs as `./install`.
+    // Scripts with these names run as `./init` and `./install`.
     let mut arguments = env::args_os().skip(1);
-    if arguments.next().is_some_and(|first| first == INSTALL) {
+    let first = arguments.next().unwrap_or_default();
+    if first == INIT {
+        init::run(arguments)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if first == INSTALL {
         let capabilities = NativeOffer::names(OFFERS);
         let status = neoc_install::run(arguments, installer::NEOC_ALIASES, &capabilities);
         return Ok(status);
@@ -142,7 +151,7 @@ fn unreadable(file: &Path, error: &io::Error) -> String {
         file.extension().is_none() && !file.to_string_lossy().contains(std::path::is_separator);
     if !is_bare_word || error.kind() != io::ErrorKind::NotFound {
         format!("{name}: {error}")
-    } else if file == Path::new(INSTALL) {
+    } else if [INIT, INSTALL].map(Path::new).contains(&file) {
         format!("{name}: {error}. The command `{name}` has to be the first argument")
     } else {
         format!("{name}: {error}. There is also no command `{name}`, see neoc --help")
