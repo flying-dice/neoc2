@@ -11,7 +11,8 @@ use crate::{
     client::{Response, request},
 };
 
-pub const TOKEN: &str = "secret";
+/// Only for these tests. No answer has it for another reason, unlike a word such as `secret`, which is a kind of setting.
+pub const TOKEN: &str = "fixture-api-token-for-neocloud-feature-tests-only";
 /// The same after a restart, or the server could not read what it has kept.
 const SECRET_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 

@@ -421,6 +421,12 @@ impl App {
         Self::with_manifest(name, files, manifest)
     }
 
+    /// Unlike in [`Self::from_folder`], the folder can have any name.
+    pub fn from_named_folder(name: Name, folder: &Path) -> Result<Self, String> {
+        let files = AppFiles::read_from(folder).map_err(|problem| format!("{name}: {problem}"))?;
+        Self::new(name, files)
+    }
+
     /// `archive` is a `.tar.gz` of its folder.
     pub fn from_archive(name: Name, archive: &[u8]) -> Result<Self, String> {
         let files =
