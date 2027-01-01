@@ -1,3 +1,14 @@
+---
+title: Install NeoC2
+description: Install neoc on Windows x64, or both neoc and neocloud on Linux x64, Linux ARM64 and Apple silicon Macs.
+editorial:
+  status: existing
+  kind: procedure
+  section: Getting started
+  audience: New users
+  reviewer: luna
+---
+
 # Install NeoC2
 
 Download [a release](https://github.com/flying-dice/neoc2/releases) or use the scripts below. You need no Rust toolchain. The scripts check each file against the SHA256SUMS of the same release and check its version before replacing a program. The checksums detect damaged downloads. They come from the same publisher as the binaries.

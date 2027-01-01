@@ -1,3 +1,14 @@
+---
+title: Use an editor
+description: See a type error before running the script.
+editorial:
+  status: existing
+  kind: procedure
+  section: Scripts and packages
+  audience: Luau developers
+  reviewer: luna
+---
+
 # Use an editor
 
 ## What you get

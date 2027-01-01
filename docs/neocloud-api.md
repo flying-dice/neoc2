@@ -1,3 +1,14 @@
+---
+title: Write a client for NeoCloud
+description: Use authenticated requests and interpret NeoCloud responses.
+editorial:
+  status: existing
+  kind: reference
+  section: Commands and contracts
+  audience: Client developers
+  reviewer: luna
+---
+
 # Write a client for NeoCloud
 
 This is what a client of `neocloud serve` can rely on, whether it is a script, a terminal program, a console or an MCP server. [NEOCLOUD.md](../requirements/NEOCLOUD.md)

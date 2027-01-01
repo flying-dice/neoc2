@@ -1,3 +1,14 @@
+---
+title: NeoCloud's image
+description: Choose a NeoCloud image, check database requirements and verify the server.
+editorial:
+  status: existing
+  kind: procedure
+  section: Running a NeoCloud server
+  audience: Server operators
+  reviewer: luna
+---
+
 # NeoCloud's image
 
 The image has the server `neocloud`, and `tini` to start it and pass signals on. CI builds and tests it for each architecture, but publishes nothing. A person publishes it to `flyingdice/neocloud` on Docker Hub, first as a candidate, and releases exactly the digest that was tested.

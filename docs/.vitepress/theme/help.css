@@ -1,0 +1,21 @@
+:root {
+  --vp-font-family-base: Tahoma, Verdana, sans-serif;
+  --vp-c-brand-1: #174eab;
+  --vp-c-brand-2: #103c8a;
+  --vp-sidebar-bg-color: #eef4ff;
+  --vp-c-text-1: #182943;
+  --vp-c-text-2: #405573;
+}
+
+.vp-doc h1, .vp-doc h2, .VPSidebarItem.level-0 > .item .text {
+  color: #153f85;
+  font-family: "Franklin Gothic Medium", Tahoma, sans-serif;
+}
+
+.vp-doc h1 {
+  border-top: 5px solid #2861bd;
+  padding-top: 1rem;
+}
+
+.vp-doc a { text-underline-offset: 0.18em; }
+.vp-doc img { height: auto; }

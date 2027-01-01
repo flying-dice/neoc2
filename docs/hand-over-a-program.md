@@ -1,9 +1,21 @@
+---
+title: Hand over a program
+description: Choose a portable bundle or a standalone executable for a Luau program without native modules.
+editorial:
+  status: existing
+  kind: procedure
+  section: Scripts and packages
+  audience: Luau developers
+  reviewer: luna
+---
+
 # Hand over a program
 
 Two commands make one file of a script and all that it needs. [These scenarios](../requirements/features/040-hand-over-a-program.feature) test them.
 
 | | `neoc bundle main.luau` | `neoc build main.luau` |
 |---|---|---|
+| Build on | Any supported system | Linux or Windows only |
 | Makes | `main.neoc` | The program `main`, or `main.exe` on Windows |
 | For | Anyone with `neoc`, on any system | Anyone with the same kind of system and processor as yours, without `neoc` |
 | Runs as | `neoc main.neoc ARGUMENT...` | `./main ARGUMENT...` |

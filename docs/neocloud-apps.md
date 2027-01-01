@@ -1,3 +1,15 @@
+---
+title: Porting the original NeoCloud apps
+description: Historical plan for migrating earlier apps to NeoCloud.
+editorial:
+  status: internal
+  kind: plan
+  section: Historical material
+  audience: Maintainers
+  reviewer: luna
+search: false
+---
+
 # Porting the original NeoCloud apps
 
 Planning baseline at [NeoC2 9e3da948](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/tree/9e3da948). Keep the original app contract and use `@neocloud/*` for managed APIs. An app gets its own resources by default. Keep explicit sharing through resource URIs. No new binding file or named handle lookup. Every step has to work on a bare host, without Lute or Rust std, in both development and deployment.

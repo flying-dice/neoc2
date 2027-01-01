@@ -1,3 +1,14 @@
+---
+title: neoc's image
+description: Run a mounted script and check its output.
+editorial:
+  status: existing
+  kind: procedure
+  section: Scripts and packages
+  audience: Luau developers
+  reviewer: luna
+---
+
 # neoc's image
 
 The image has the program `neoc`, the certificates that `neoc install` needs for HTTPS, and `tini` to start it and pass signals on. It has no packages: neither Rust's standard library nor Lute's. CI builds and tests it for each architecture, but publishes nothing. A person publishes it to `flyingdice/neoc` on Docker Hub, first as a candidate, and releases exactly the digest that was tested.
