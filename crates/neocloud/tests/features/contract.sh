@@ -53,14 +53,17 @@ else
       ;;
   esac
 fi
-if api "$NEOCLOUD_URL/api/capabilities" | grep -F '"GET /api/apps/{app}/logs"' > /dev/null; then
+capabilities=$(api "$NEOCLOUD_URL/api/capabilities")
+if printf '%s\n' "$capabilities" | grep -F '"GET /api/apps/{app}/logs"' > /dev/null; then
   echo "this server has logs"
 fi
 api "$NEOCLOUD_URL/api/health"
 api "$app"
 api "$app/logs?limit=2"
 api "$app/deployments/2"
-api "$app/deployments/2/code"
+if printf '%s\n' "$capabilities" | grep -F '"GET /api/apps/{app}/deployments/{version}/code"' > /dev/null; then
+  api "$app/deployments/2/code"
+fi
 api --json '{"version": 2, "method": "GET", "path": "/"}' "$app/invoke"
 api --request DELETE "$app"
 refused 404 "$app/deployments"

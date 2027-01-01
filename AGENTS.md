@@ -9,10 +9,6 @@ The build requires Rust and a C++17 compiler. Native code generation is enabled 
 
 [CLI contract](http://pages.beluga-sirius.net/neoc2-docs-9678d1/command-line.html) · [Requirements](requirements/NEOC-CLI.md) · [Executable specifications](requirements/features/) · [Design decisions](decisions/)
 
-## Documentation
-
-Maintain user guides and their Spotlight captures in [neoc2-docs](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2-docs). Keep executable API examples in this repository in sync with the published guide. Issue-specific recordings follow the ticket workflow below.
-
 ## Build environment
 
 The [dev container](.devcontainer/README.md) stores Cargo artifacts in `/home/dev/target`.
