@@ -9,7 +9,7 @@ use std::{
 
 use neoc_disk::{Disk, NativeOrigins, StartDirectory};
 use neoc_packages::{
-    allow_list,
+    allow_list, is_package,
     luau_data::{self, Require, requires},
 };
 
@@ -63,6 +63,8 @@ struct Collector {
     waiting: VecDeque<PathBuf>,
     /// Where only the running program knows what it loads.
     unknown: Vec<String>,
+    /// Whether one of those could use an alias from around the root.
+    can_need_outside: bool,
     problems: Vec<String>,
 }
 
@@ -103,6 +105,7 @@ pub fn collect(program: &Program) -> Result<Collected, String> {
         links: Vec::new(),
         waiting,
         unknown: Vec::new(),
+        can_need_outside: false,
         problems,
     };
     for asset in &assets {
@@ -111,18 +114,24 @@ pub fn collect(program: &Program) -> Result<Collected, String> {
     while let Some(file) = collector.waiting.pop_front() {
         collector.add_source(&file)?;
     }
-    let has_includes = !program.includes.is_empty();
+    let has_named_files = !program.includes.is_empty() || !program.assets.is_empty();
     for place in &collector.unknown {
         let what = format!("{place}: only the running program knows what this `require` loads");
-        if has_includes {
+        if has_named_files {
             notes.push(format!("{what}. It finds only what is in here"));
         } else {
             collector.problems.push(format!(
-                "{what}. Write it as `require(\"./name\")`, or name the files with --include"
+                "{what}. Write it as `require(\"./name\")`, or name Luau files with --include and data with --asset"
             ));
         }
     }
     collector.expect_no_problems()?;
+    for file in collector.configurations_outside() {
+        notes.push(format!(
+            "left out {}, so a computed `require` cannot use its aliases. --root can name a folder that has it",
+            file.display()
+        ));
+    }
     let main = collector.path_in_bundle(&script)?;
     let bundle = collector.bundle(&main)?;
     collector.check_links(&bundle)?;
@@ -174,12 +183,12 @@ impl Collector {
 
     fn follow(&mut self, file: &Path, path: &str, source: &[u8]) -> Result<(), String> {
         self.resolver.check(path, source)?;
-        let text = str::from_utf8(source).map_err(|_| format!("{path}: it is not UTF-8"))?;
-        let requires = luau_vm::global_requires(text)
-            .and_then(|places| requires(text, &places))
+        let requires = luau_vm::global_requires(source)
+            .and_then(|places| requires(source, &places))
             .map_err(|problem| format!("{path}: {problem}"))?;
         // What is computed can be any alias.
         if requires.iter().any(|require| require.path.is_none()) {
+            self.can_need_outside = self.can_need_outside || !self.is_in_inner_package(file);
             let found = self.resolver.configurations(file, &self.root);
             found
                 .and_then(|found| self.add_configurations(found))
@@ -208,6 +217,31 @@ impl Collector {
             }
         }
         Ok(())
+    }
+
+    /// Whether the file is in a package that is in the root. Its `require` reads no configuration around that.
+    fn is_in_inner_package(&self, file: &Path) -> bool {
+        let folders = file.ancestors().skip(1);
+        folders
+            .take_while(|folder| folder.starts_with(&self.root))
+            .any(is_package)
+    }
+
+    /// The configurations around the root that a computed `require` would read on the disk. They are not opened, because a
+    /// `.config.luau` is a program.
+    fn configurations_outside(&self) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        if !self.can_need_outside {
+            return found;
+        }
+        for folder in self.root.ancestors().skip(1) {
+            let files = [".luaurc", ".config.luau"].map(|name| folder.join(name));
+            found.extend(files.into_iter().filter(|file| file.is_file()));
+            if is_package(folder) {
+                break;
+            }
+        }
+        found
     }
 
     /// The path in the bundle of the module that the file gets.
@@ -583,6 +617,67 @@ assert(require('./a') == 1)
         // Only the configuration that the script can reach, and none from outside of the program.
         assert!(bundle.get(".luaurc").is_some());
         assert_eq!(bundle.lines().len(), 3);
+    }
+
+    #[test]
+    fn a_name_that_is_computed_can_be_data() {
+        let folder = folder(&[
+            (
+                "main.luau",
+                "local name = 'one' assert(require('./data/' .. name .. '.json') == '{}')",
+            ),
+            ("data/one.json", "{}"),
+        ]);
+        let mut program = program(&folder);
+        assert!(problem(&program).contains("data with --asset"));
+        program.assets.push(folder.path().join("data"));
+        let collected = collect(&program).unwrap();
+        assert!(collected.notes[0].starts_with("main.luau:1: "));
+        assert_eq!(run(&collected.bundle), Ok(()));
+    }
+
+    #[test]
+    fn a_configuration_around_the_root_is_told_and_does_not_run() {
+        const PACKAGE: &str = "neoc_packages/github.com/example/pears@v1.2.0";
+
+        let in_package = format!("src/{PACKAGE}/init.luau");
+        let folder = folder(&[
+            (".config.luau", "error('it ran')"),
+            ("src/main.luau", "pcall(require, '@plugin')"),
+            ("src/constant.luau", "require('./plugin')"),
+            ("src/plugin.luau", "return 1"),
+            (in_package.as_str(), "pcall(require, '@plugin')"),
+        ]);
+        let top = fs::canonicalize(folder.path()).unwrap();
+        let outside = top.join(".config.luau").display().to_string();
+        let notes_about_it = |script: &str| {
+            let program = Program {
+                script: folder.path().join(script),
+                root: Some(folder.path().join("src")),
+                includes: vec![folder.path().join("src/plugin.luau")],
+                ..Program::default()
+            };
+            let notes = collect(&program).unwrap().notes.into_iter();
+            Vec::from_iter(notes.filter(|note| note.contains(&outside)))
+        };
+        let notes = notes_about_it("src/main.luau");
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("--root"), "{notes:?}");
+        // These do not read it on the disk either.
+        for script in ["src/constant.luau", in_package.as_str()] {
+            assert!(notes_about_it(script).is_empty(), "{script}");
+        }
+    }
+
+    #[test]
+    fn a_source_that_is_not_utf_8_keeps_its_bytes() {
+        let folder = folder(&[("a.luau", "return 1")]);
+        let main = b"-- \xe4\nassert(require('./a') == 1 and #'\xff' == 1)";
+        fs::write(folder.path().join("main.luau"), main).unwrap();
+        let bundle = collect(&program(&folder)).unwrap().bundle;
+        assert_eq!(bundle.source_of_main(), main);
+        assert!(bundle.get("a.luau").is_some());
+        assert_eq!(run(&bundle), Ok(()));
     }
 
     #[test]

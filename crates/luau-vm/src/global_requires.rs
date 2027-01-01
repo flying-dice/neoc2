@@ -5,10 +5,10 @@ use luau_sys::find_global_requires;
 /// The byte offsets where the source names the global `require`, in their order. Luau's parser finds them, so a local, a parameter or a
 /// member with this name is none. Those in types and type functions count too, although they do not run with the script.
 ///
-/// Give the thread [`Vm::STACK_SIZE`](crate::Vm::STACK_SIZE) of stack.
+/// The source need not be UTF-8, as for Luau. Give the thread [`Vm::STACK_SIZE`](crate::Vm::STACK_SIZE) of stack.
 ///
 /// Returns an error if the source is no valid Luau, or is nested too deeply.
-pub fn global_requires(source: &str) -> Result<Vec<usize>, String> {
+pub fn global_requires(source: &[u8]) -> Result<Vec<usize>, String> {
     let mut marks = vec![0; source.len()];
     // SAFETY: both have as many bytes as it says.
     let problem =
@@ -45,13 +45,22 @@ mod tests {
                 expected.push(source.len());
             }
         }
-        assert_eq!(global_requires(&source), Ok(expected));
-        assert_eq!(global_requires(""), Ok(Vec::new()));
+        assert_eq!(global_requires(source.as_bytes()), Ok(expected));
+        assert_eq!(global_requires(b""), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_source_need_not_be_utf_8() {
+        let source = b"--[[ \xe4 ]] require('./a')\nprint('\xff\xc3', require('./b'))";
+        let word = b"require";
+        let places = source.windows(word.len()).enumerate();
+        let places = places.filter(|(_, part)| part == word).map(|(at, _)| at);
+        assert_eq!(global_requires(source), Ok(Vec::from_iter(places)));
     }
 
     #[test]
     fn a_syntax_error_is_an_error() {
-        let error = global_requires("require('./a'").unwrap_err();
+        let error = global_requires(b"require('./a'").unwrap_err();
         assert_eq!(error, "the source has a syntax error");
     }
 }

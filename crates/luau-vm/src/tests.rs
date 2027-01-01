@@ -54,6 +54,27 @@ fn an_error_without_a_text_is_still_an_error() {
 }
 
 #[test]
+fn a_check_compiles_everything_and_runs_nothing() {
+    static CALLS: AtomicU32 = AtomicU32::new(0);
+    let mut vm = Vm::new().unwrap();
+    vm.offer(c"called", || {
+        CALLS.fetch_add(1, Ordering::Relaxed);
+    })
+    .unwrap();
+
+    vm.check(c"=test", b"called()").unwrap();
+    // The parser takes this, and only the compiler runs out of registers.
+    let too_many = format!("called()\ncalled({})", vec!["0"; 300].join(", "));
+    let error = vm.check(c"=test", too_many.as_bytes()).unwrap_err();
+    assert!(error.starts_with("test:2: Out of registers"), "{error}");
+    assert_eq!(CALLS.load(Ordering::Relaxed), 0);
+
+    // The VM is as it was.
+    vm.run(c"=test", b"called()").unwrap();
+    assert_eq!(CALLS.load(Ordering::Relaxed), 1);
+}
+
+#[test]
 fn the_name_of_a_function_may_be_temporary() {
     let mut vm = Vm::new().unwrap();
     let names = ["half", "after"].map(|name| CString::new(name).unwrap());
