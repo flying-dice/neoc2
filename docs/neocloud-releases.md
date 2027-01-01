@@ -1,6 +1,6 @@
 ---
 title: Follow the releases of an app
-description: Compare live and candidate versions, preview and promote a trusted release, or keep it on hold. Include CI uploads.
+description: Preview, promote or hold a release from GitHub or a CI upload.
 editorial:
   status: existing
   kind: procedure

@@ -1,6 +1,6 @@
 ---
 title: Install NeoC2
-description: Select a release by platform and check its version. The Windows x64 release offers neoc only. Show the Linux and macOS options for NeoCloud.
+description: Install neoc on Windows x64, Linux or macOS. NeoCloud releases are available for Linux and Apple silicon Macs.
 editorial:
   status: existing
   kind: procedure

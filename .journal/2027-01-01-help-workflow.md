@@ -4,7 +4,7 @@ The [site map](../docs/sitemap.md) indexes Markdown files. Every entry carries a
 
 Use the Windows XP Help and Support model. Offer topic and task routes with search near the top, a pale blue task pane and white reading area. Keep support separate. End each procedure with an observable result and related topics.
 
-For the first article, run `bunx github:flying-dice/spotlight spotlight/first-script.ts TAKE.webm` with NeoC2 v0.0.2 on PATH in a fresh output directory. The script creates a temporary project. Review first-script.png alongside the written steps. Store the WebM separately as described below.
+For the first article, put NeoC2 v0.0.2 on PATH. From the repository root, create a fresh output directory outside the checkout and run `bunx github:flying-dice/spotlight spotlight/first-script.ts ../take/first-script.webm` if you created `../take/`. The script creates a temporary project. Review first-script.png alongside the written steps. Store the WebM separately as described below.
 
 ## Spotlight capture plan
 

@@ -1,6 +1,6 @@
 ---
 title: NeoCloud's image
-description: Choose an image and verify the server. Explain when a fresh database is required.
+description: Choose a NeoCloud image, check database requirements and verify the server.
 editorial:
   status: existing
   kind: procedure

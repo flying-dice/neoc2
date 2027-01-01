@@ -1,6 +1,6 @@
 ---
 title: Hand over a program
-description: Choose a portable bundle or a matching-platform executable. Test away from the source files. Flag the native-module restriction before building.
+description: Choose a portable bundle or a standalone executable for a Luau program without native modules.
 editorial:
   status: existing
   kind: procedure

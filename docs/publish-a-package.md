@@ -1,6 +1,6 @@
 ---
 title: Publish a package
-description: Check a manifest, publish locally and verify the archive in a second project. Keep public release a separate choice.
+description: Check a manifest, publish locally and verify the archive in a second project before sharing it.
 editorial:
   status: existing
   kind: procedure
