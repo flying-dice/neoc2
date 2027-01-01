@@ -98,6 +98,19 @@ api --data-binary @hello.tar.gz "$app/deployments"
 
 The first deployment of an app grants what it requests. A later version that requests more answers 409 until an operator [grants it](#decide-what-an-app-may-use), and the live version goes on.
 
+#### Create a new app only
+
+`POST /api/apps/NAME/deployments` replaces an app that has the name already. To make sure that an app is new, send the same archive to `POST /api/apps/NAME/create`:
+
+```text
+api --data-binary @hello.tar.gz "$app/create"
+```
+
+It answers like a deployment, with 201 and `APP`. If the name is taken, it answers **409 and changes nothing**. The server checks this when the change has its turn, so of two clients that create the same name at once, only one succeeds. A
+look at the list of apps before a deployment cannot promise that. An app that is starting or has failed has its name too, and so does one that only has [a source of releases](#follow-releases).
+
+Offer this only if [the capabilities](#what-a-server-can-do) name `POST /api/apps/{app}/create`. **Do not fall back to a deployment on an older server**, because that could replace the app of somebody else.
+
 ### Read what is live
 
 ```sh
@@ -126,6 +139,8 @@ A refusal is `{"error":"..."}`. The text is for people and can change, so show i
 | 404 or 405 with `"code":"unsupported"` | [This server has no such operation](#what-a-server-can-do) | Do without it |
 | 408 | The body took more than 5 minutes, or that of an access change more than 30 seconds | Send it again |
 | 409 | The version of a deployment, rollback or test request needs a grant, or its secrets cannot be read. Nothing has changed | [Review its access](#decide-what-an-app-may-use), then send it again |
+| 409 for `create` | The name is taken, or the app requests something that cannot be granted. Nothing has changed | Choose another name, or [deploy](#deploy) if you mean to replace that app |
+| 409 for `invoke-isolated` | The version is live now, or it needs a grant | List the versions again, or [review its access](#decide-what-an-app-may-use) |
 | 413 | The body has more than 8 MiB, an access change more than 2 MiB, or a test request more than 1 MiB | Make it smaller |
 | 422 | The app does not run, or this is no archive. The version before stays live, but what `main.luau` wrote to the database stays too | Correct the app |
 | 422 for an access change | A name, a value or the number of settings is outside [the limits](#settings-and-secrets), a secret would become a plain setting, or the server has no key for secrets. Nothing has changed | Correct the change, or set the key |
@@ -145,11 +160,13 @@ refused 404 --json '{"version": 7}' "$app/rollback"
 
 ### When you do not know what a change did
 
-This is so after a 500, after a 502 or 504 from what is in between, and if the connection breaks, because the server makes a change that has arrived to its end. **Then never repeat a deployment, a rollback, a removal or an access change without a person.** No request can
+This is so after a 500, after a 502 or 504 from what is in between, and if the connection breaks, because the server makes a change that has arrived to its end. **Then never repeat a deployment, a rollback, a removal or an access change without a person.** None of these can
 say "only if nothing has changed since", so a client cannot know what a second one would hit:
 
 - Somebody else can have deployed in between. A rollback would undo that, and a removal would delete the new app with all its versions.
 - `main.luau` runs before its version is live, so it can have written to the app's database although the list of versions looks as before. A second start writes again, unless the app is made for that.
+
+Sending [`create`](#create-a-new-app-only) again replaces no app, but it can also run `main.luau` a second time. Its 409 says that the name is taken, and not whether your first request or somebody else has taken it.
 
 So show what the server says now, and let the operator decide. Read `GET /api/apps/NAME/deployments` first, because it waits for changes under way, and then `GET /api/apps`. After a 500, both are only this
 server's view, and PostgreSQL can have kept something else, such as an app that neither shows. Only once the server has started again do they say what is kept. Reads can be repeated at any time.
@@ -314,7 +331,7 @@ promotion that does not fit 409.
 
 ## Find out what is wrong
 
-Five of these only read. [A test request](#send-a-test-request) runs the app, with all that the app does for it:
+The `GET` requests only read. [A test request](#send-a-test-request) runs the app, with all that the app does for it:
 
 | Request | Answer, with 200 |
 | --- | --- |
@@ -324,6 +341,7 @@ Five of these only read. [A test request](#send-a-test-request) runs the app, wi
 | `GET /api/apps/NAME/deployments/VERSION` | `VERSION`, with `entry`, `apis` and `files` |
 | `GET /api/apps/NAME/deployments/VERSION/code` | `{"files":[{"path":"main.luau","source":"..."}, ...]}`, by path |
 | `POST /api/apps/NAME/invoke` | What came of a test request |
+| `POST /api/apps/NAME/invoke-isolated` | The same, and [never from the live version](#test-in-isolation-only) |
 
 After [the release that does not start](#refusals), this shows the server, the app with its problem, the last two entries of its logs, and a version that is not live, with its code:
 
@@ -401,6 +419,21 @@ When the live version runs with settings or secrets from the operator, the answe
 - **Going away does not undo a test.** If the client disconnects, the server stops waiting for the answer. A version in isolation is stopped. A live version that has already taken the request can finish it, and what it changes stays. So look before
   you repeat a test that changes something.
 
+#### Test in isolation only
+
+A version that was not live when you chose it can be live when the request arrives, because somebody has rolled back to it. `invoke` then sends the test to the live app and its data. To rule that out, send the same body to
+`POST /api/apps/NAME/invoke-isolated`:
+
+```text
+api --json '{"version": 2, "method": "POST", "path": "/"}' "$app/invoke-isolated"
+```
+
+- `version` is required, and its absence is refused with 400.
+- If that version is live, whether it runs, is starting or has failed, the answer is **409, and the app gets no request**. The server checks this again after it has waited for other changes.
+- Otherwise the version runs in isolation as above, and the answer is that of `invoke`, with `live` false. It stays isolated even if the version goes live during the test.
+
+Offer this only if [the capabilities](#what-a-server-can-do) name `POST /api/apps/{app}/invoke-isolated`, and **do not fall back to `invoke`** when you promise isolation.
+
 ## Clean up
 
 ```sh
@@ -425,6 +458,8 @@ echo "it is gone"
 | Credentials in messages | 030: Credentials stay out of what the server says |
 | Why a release fails, and whether the next one works | [041](../requirements/features/041-find-out-why-a-release-fails.feature): A failed deployment is diagnosed, and the recovery is verified |
 | A test request | 041: A version that is not live gets no database in a test. 041: A test request cannot leave its app or pass for somebody |
+| A new app whose name is taken | 027: A new app does not take the place of another one |
+| A test that must not reach the live version | 041: An isolated test never reaches the live version |
 | An update that needs a grant | [042](../requirements/features/042-decide-what-an-app-may-use.feature): An update gets no more than what was granted |
 | A withdrawal that stops an app | 042: An app stops when it loses what it needs, until that is granted again |
 | Settings and secrets of two apps, with a restart and a rollback | 042: Apps with the same names of settings stay apart, also after a restart and a rollback |

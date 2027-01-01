@@ -39,6 +39,8 @@
   let reviewed = $state.raw<Reviewed>();
   let wanted = $state<Record<string, boolean>>({});
   let staged = $state<Staged[]>([]);
+  /** Names of secrets that were sent and refused. Their values have left the page, so nothing is saved until each is entered again or dropped. */
+  let missing = $state<string[]>([]);
   let phase = $state<"idle" | "loading" | "checking" | "saving">("idle");
   let failure = $state<string>();
   let notice = $state<string>();
@@ -76,6 +78,7 @@
   function discard() {
     wanted = {};
     staged = [];
+    missing = [];
     clearInput();
   }
 
@@ -144,10 +147,14 @@
 
   function stage(entry: Staged) {
     notice = undefined;
-    staged = [...staged.filter((s) => s.name !== entry.name), entry];
+    unstage(entry.name);
+    staged = [...staged, entry];
   }
 
-  const unstage = (name: string) => (staged = staged.filter((s) => s.name !== name));
+  function unstage(name: string) {
+    staged = staged.filter((s) => s.name !== name);
+    missing = missing.filter((other) => other !== name);
+  }
 
   function add(event: SubmitEvent) {
     event.preventDefault();
@@ -156,9 +163,9 @@
     clearInput();
   }
 
-  async function replace(name: string) {
+  async function replace(name: string, kind: Kind = settings[name] ?? "secret") {
     newName = name;
-    newKind = settings[name] ?? "secret";
+    newKind = kind;
     newValue = "";
     storesEmpty = false;
     await tick();
@@ -166,11 +173,10 @@
   }
 
   async function save() {
-    if (locked || !reviewed || !isChanged) return;
+    if (locked || !reviewed || !isChanged || missing.length > 0) return;
     asking = false;
     failure = notice = undefined;
     const before = reviewed;
-    const body = JSON.stringify(change);
     phase = "checking";
     try {
       const now = await look();
@@ -191,8 +197,12 @@
     }
 
     phase = "saving";
+    const secrets = staged.filter((s) => s.action === "secret").map((s) => s.name);
     try {
-      const after = await api<Access>(`${path}/access`, { method: "POST", body, headers: { "Content-Type": "application/json" } });
+      const sending = api<Access>(`${path}/access`, { method: "POST", body: JSON.stringify(change), headers: { "Content-Type": "application/json" } });
+      // The request has them now, and the page keeps none, whatever comes of it.
+      staged = staged.filter((s) => s.action !== "secret");
+      const after = await sending;
       if (!isOpen) return;
       discard();
       reviewed = { access: after, deployedAt: before.deployedAt };
@@ -212,7 +222,8 @@
     } catch (error) {
       if (!isOpen) return;
       if (isRefusal(error)) {
-        failure = `Nothing has changed. ${messageOf(error)}`;
+        missing = secrets;
+        failure = `Nothing has changed. ${messageOf(error)}${secrets.length > 0 ? " Your other changes are still here, but secrets leave this page when they are sent, so enter them again." : ""}`;
       } else {
         // The server makes a change that has arrived to its end, so a repeat could hit something else.
         discard();
@@ -296,7 +307,9 @@
                 <Badge variant={settings[setting] === "secret" ? "secondary" : "outline"}>{settings[setting]}</Badge>
                 <code class="min-w-0 text-sm break-all">{setting}</code>
                 {#if waiting}<Badge data-testid="access-row-{setting}-changed" variant={waiting.action === "remove" ? "destructive" : "default"}>{waiting.action === "remove" ? "will be removed" : "will be replaced"}</Badge>{/if}
-                {#if canChange}
+                {#if missing.includes(setting)}
+                  {@render reentry(setting)}
+                {:else if canChange}
                   <span class="ml-auto flex gap-1">
                     {#if waiting}
                       <Button data-testid="access-undo-{setting}" size="sm" variant="ghost" aria-label="Keep {setting} as it is" disabled={locked} onclick={() => unstage(setting)}><IconX /> Undo</Button>
@@ -316,7 +329,14 @@
                 <Button data-testid="access-undo-{entry.name}" class="ml-auto" size="sm" variant="ghost" aria-label="Do not add {entry.name}" disabled={locked} onclick={() => unstage(entry.name)}><IconX /> Undo</Button>
               </li>
             {/each}
-            {#if names.length === 0 && set.length === 0}<li data-testid="access-values-empty" class="text-sm text-muted-foreground">No settings or secrets.</li>{/if}
+            {#each missing.filter((name) => !Object.hasOwn(settings, name)) as secret (secret)}
+              <li data-testid="access-row-{secret}" class="flex flex-wrap items-center gap-2 rounded-md px-2 py-1 hover:bg-muted">
+                <Badge variant="secondary">secret</Badge>
+                <code class="min-w-0 text-sm break-all">{secret}</code>
+                {@render reentry(secret)}
+              </li>
+            {/each}
+            {#if names.length === 0 && set.length === 0 && missing.length === 0}<li data-testid="access-values-empty" class="text-sm text-muted-foreground">No settings or secrets.</li>{/if}
           </ul>
 
           {#if canChange}
@@ -356,19 +376,28 @@
 
     {#if canChange}
       <div class="flex flex-wrap items-center gap-2">
-        <Button data-testid="save-access" disabled={locked || !isChanged || hasInput || count > MOST_VALUES} onclick={() => (asking = true)}><IconDeviceFloppy /> Review and save</Button>
-        <Button data-testid="access-discard" variant="ghost" disabled={locked || (!isChanged && !hasInput)} onclick={discard}>Discard changes</Button>
+        <Button data-testid="save-access" disabled={locked || !isChanged || hasInput || missing.length > 0 || count > MOST_VALUES} onclick={() => (asking = true)}><IconDeviceFloppy /> Review and save</Button>
+        <Button data-testid="access-discard" variant="ghost" disabled={locked || (!isChanged && !hasInput && missing.length === 0)} onclick={discard}>Discard changes</Button>
         <p data-testid="access-status" role="status" class="text-sm text-muted-foreground">
           {#if phase === "checking"}Checking that nothing has changed since your review…
           {:else if phase === "saving"}Saving and starting the app again. This can take minutes, so keep this page open.
           {:else if count > MOST_VALUES}An app can have {MOST_VALUES} settings and secrets, and this would be {count}.
           {:else if hasInput && canChange}Add the value that you have typed, or discard it, before you save.
+          {:else if missing.length > 0}Enter {missing.join(", ")} again, or undo it, before you save.
           {:else if isChanged}Not saved yet.{/if}
         </p>
       </div>
     {/if}
   {/if}
 </PageFrame>
+
+{#snippet reentry(secret: string)}
+  <Badge data-testid="access-row-{secret}-missing" variant="destructive">enter again</Badge>
+  <span class="ml-auto flex gap-1">
+    <Button data-testid="access-reenter-{secret}" size="sm" variant="ghost" aria-label="Enter the value of {secret} again" disabled={locked} onclick={() => replace(secret, "secret")}><IconReplace /> Enter again</Button>
+    <Button data-testid="access-undo-{secret}" size="sm" variant="ghost" aria-label="Do not change {secret}" disabled={locked} onclick={() => unstage(secret)}><IconX /> Undo</Button>
+  </span>
+{/snippet}
 
 {#snippet list(title: string, testid: string, items: string[])}
   {#if items.length > 0}

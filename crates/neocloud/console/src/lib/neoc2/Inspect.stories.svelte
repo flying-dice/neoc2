@@ -20,6 +20,12 @@
     await userEvent.click(await canvas.findByTestId("invoke-submit"));
     return canvas;
   }
+  async function sendTo2(context: Play) {
+    const canvas = within(context.canvasElement);
+    await canvas.findByRole("option", { name: "2" });
+    await userEvent.selectOptions(canvas.getByTestId("invoke-version"), "2");
+    return send(context);
+  }
 </script>
 
 <Story name="Overview" />
@@ -33,6 +39,12 @@
   await userEvent.selectOptions(canvas.getByTestId("code-version"), "1");
   await waitFor(() => expect(canvas.getByTestId("code-detail-version")).toHaveTextContent("Version 1"));
   expect(canvas.getAllByTestId("code-file").map((file) => file.dataset.path)).toEqual(["main.luau"]);
+}} />
+
+<Story name="Code with a module that is named twice" args={{ section: "code", scenario: { apis: ["@neocloud/http", "@neocloud/kv", "@neocloud/http"] } }} play={async ({ canvasElement }) => {
+  const canvas = within(canvasElement);
+  await waitFor(() => expect(canvas.getAllByTestId("code-facts-api-neocloud-http")).toHaveLength(1));
+  expect(canvas.getByTestId("code-facts-api-neocloud-kv")).toBeVisible();
 }} />
 
 <Story name="Code with its source" args={{ section: "code" }} play={async ({ canvasElement }) => {
@@ -70,6 +82,22 @@
   const canvas = await send(context);
   await waitFor(() => expect(canvas.getByTestId("invoke-status")).toHaveTextContent("200"));
   expect(canvas.getByTestId("invoke-response")).toHaveTextContent("pears");
+}} />
+<Story name="Test request to an earlier version" args={{ section: "invoke" }} play={async (context) => {
+  const canvas = await sendTo2(context);
+  await waitFor(() => expect(canvas.getByTestId("invoke-answered-version")).toHaveTextContent("2"));
+  expect(canvas.getByTestId("invoke-effect")).toHaveAttribute("data-live", "false");
+}} />
+<Story name="Test request to a version that has become live" args={{ section: "invoke", scenario: { refusals: { [OPERATIONS.invokeIsolated]: "version 2 is live, so it cannot be tested in isolation" } } }} play={async (context) => {
+  const canvas = await sendTo2(context);
+  await waitFor(() => expect(canvas.getByTestId("invoke-error")).toHaveTextContent("version 2 is live"));
+  expect(canvas.queryByTestId("invoke-result")).toBeNull();
+}} />
+<Story name="Test request on a server without isolated tests" args={{ section: "invoke", scenario: { without: [OPERATIONS.invokeIsolated] } }} play={async (context) => {
+  const canvas = await send(context);
+  await waitFor(() => expect(canvas.getByTestId("invoke-answered-version")).toHaveTextContent("3"));
+  expect(canvas.getByTestId("invoke-isolated-unsupported")).toBeVisible();
+  expect(within(canvas.getByTestId("invoke-version")).getAllByRole("option")).toHaveLength(1);
 }} />
 <Story name="Test request with a hidden answer" args={{ section: "invoke", scenario: { answer: { outcome: "answered", version: 3, live: true, status: 201, redacted: true } } }} play={async (context) => {
   const canvas = await send(context);

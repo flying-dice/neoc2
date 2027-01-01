@@ -48,6 +48,8 @@ export const OPERATIONS = {
   rollback: "POST /api/apps/{app}/rollback",
   logs: "GET /api/apps/{app}/logs",
   invoke: "POST /api/apps/{app}/invoke",
+  /** Never reaches the live version: the server refuses it if the version has become that. */
+  invokeIsolated: "POST /api/apps/{app}/invoke-isolated",
 } as const;
 
 export const pathOf = (app: string) => `/api/apps/${encodeURIComponent(app)}`;

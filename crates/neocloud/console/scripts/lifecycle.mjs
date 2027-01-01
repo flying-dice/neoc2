@@ -11,8 +11,8 @@
 //   CONSOLE_SCREENSHOTS    a folder for pictures of the pages, and of the page on which the run failed. None are made without it.
 //
 // What is real: the page comes from the binary, and every change that succeeds is made by the server and checked there without the browser.
-// What is not: `hold` delays a real request, `fail` answers in place of the server and only ever with a failure, and a session with `mask` gets the
-// server's own capabilities without some of them. `push` is explained where it is used.
+// What is not: `hold` delays a real request, `fail` answers in place of the server and only ever with a failure, `lose` does so after the server has
+// done what it was asked for, and a session with `mask` gets the server's own capabilities without some of them. `push` is explained where it is used.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -141,6 +141,7 @@ async function open({ mask } = {}) {
     for (const rule of matching(method, url.pathname)) {
       rule.seen();
       await rule.released;
+      if (rule.lost) await route.fetch({ postData: rule.lost, timeout: CHANGE });
       if (rule.answer) return route.fulfill(rule.answer);
       if (rule.push) return route.fulfill({ response: await route.fetch({ ...rule.push, timeout: CHANGE }) });
     }
@@ -207,6 +208,14 @@ async function open({ mask } = {}) {
       session.expect(method, where, status);
       const answer = html ? { status, contentType: "text/html", body: html } : { status, json };
       return rule(method, where, { answer });
+    },
+    /**
+     * The server gets the request and does all of it, but the page gets a 502 in place of the answer, as from a proxy that has given up.
+     * `content` is the body that the page sends, because Playwright cannot always read one that is a file.
+     */
+    lose(method, where, content) {
+      session.expect(method, where, 502);
+      return rule(method, where, { lost: content, answer: { status: 502, contentType: "text/html", body: "<h1>Bad Gateway</h1>" } });
     },
     /**
      * "Sync now" makes the server fetch from GitHub, which this run must not need. So the same request goes to the server with the archive, as a CI
@@ -318,6 +327,9 @@ async function deploySource(s, source) {
   await click(s, "deploy-submit");
 }
 
+/** Where a session has sent changes to, from its request number `from` on. */
+const sentBy = (s, from = 0) => s.requests.slice(from).filter((request) => request.method !== "GET").map((request) => request.where);
+
 /** Reviews what is staged, and saves it. */
 async function saveAccess(s) {
   await click(s, "save-access");
@@ -360,6 +372,7 @@ http.on_request(function()
 end)
 `;
 const manifest = (...apis) => JSON.stringify({ app: APP, apis });
+const upload = { name: "with-env.tar.gz", mimeType: "application/gzip", buffer: archive({ "main.luau": WITH_ENV, "neocloud.json": manifest("@neocloud/env", "@neocloud/http") }) };
 const TAG = "v1.0.0";
 const RELEASED = `Hello from ${TAG}`;
 const release = archive({ "main.luau": script(RELEASED), "neocloud.json": manifest("@neocloud/http") });
@@ -480,13 +493,24 @@ const scenarios = {
     await isOperable(s.page);
     await shot(s.page, "04-create");
 
-    const deploying = s.hold("POST", appApi("/deployments"));
+    const deploying = s.hold("POST", appApi("/create"));
     isOurs = true;
     await click(s, "deploy-submit");
     await deploying.arrived();
     await says(s, "deploy-submit", "Deploying…");
     await isOff(s, "deploy-submit");
     assert.equal((await api("GET", appApi())).status, 404, "the app is there before the server got it");
+
+    // Somebody else wants the same name while it is still free, and is a moment late.
+    const late = await open();
+    await late.page.goto(CONSOLE);
+    await connect(late);
+    await click(late, "create-project");
+    await at(late, "app-name").fill(APP);
+    await at(late, "app-code").fill(script("Hello from somebody else"));
+    const creating = late.hold("POST", appApi("/create"));
+    await click(late, "deploy-submit");
+    await creating.arrived();
     deploying.release();
 
     await says(s, "project-notice", `Version 1 of ${APP} is deployed`, CHANGE);
@@ -497,6 +521,15 @@ const scenarios = {
     await runs(1, EXAMPLE_ANSWER);
     await isOperable(s.page);
     await shot(s.page, "05-overview");
+
+    late.expect("POST", appApi("/create"), 409);
+    creating.release();
+    await says(late, "deploy-failure", "taken", CHANGE);
+    await runs(1, EXAMPLE_ANSWER);
+    assert.deepEqual(sentBy(late), [appApi("/create")], "the page tries something else after the refusal");
+    await late.settle();
+    await late.close();
+    sessions.pop();
   },
 
   async "The name of an app that is there is not taken twice"() {
@@ -594,7 +627,9 @@ const scenarios = {
 
   async "I send a test request to the live version"() {
     await click(s, "tab-invoke");
+    const first = s.requests.length;
     await invoke(s);
+    assert.deepEqual(sentBy(s, first), [appApi("/invoke")]);
     assert.equal(await at(s, "invoke-result").getAttribute("data-outcome"), "answered");
     await says(s, "invoke-status", /^200$/);
     await says(s, "invoke-answered-version", /^1$/);
@@ -635,7 +670,9 @@ const scenarios = {
 
     await click(s, "tab-invoke");
     await at(s, "invoke-version").selectOption("1");
+    const before = s.requests.length;
     await invoke(s);
+    assert.deepEqual(sentBy(s, before), [appApi("/invoke-isolated")], "only this operation never reaches the live version");
     await says(s, "invoke-answered-version", /^1$/);
     await says(s, "invoke-response", EXAMPLE_ANSWER);
     await runs(2, SECOND);
@@ -676,7 +713,6 @@ const scenarios = {
   },
 
   async "An update that asks for more waits for my grant"() {
-    const upload = { name: "with-env.tar.gz", mimeType: "application/gzip", buffer: archive({ "main.luau": WITH_ENV, "neocloud.json": manifest("@neocloud/env", "@neocloud/http") }) };
     const choose = async () => {
       await click(s, "deploy-project");
       await at(s, "app-package").setInputFiles(upload);
@@ -713,6 +749,37 @@ const scenarios = {
     await says(s, "project-version", `Version ${third}`);
     await runs(third, "mode nil, key not set");
     await counts(s, ["overview-problem"], 0);
+  },
+
+  async "A secret that the server refuses has left the page"() {
+    await click(s, "tab-access");
+    await sees(s, "access-values-empty");
+    for (const [name, kind, value] of [["MODE", "plain", "fast"], ["API_KEY", "secret", SECRET]]) {
+      await at(s, "access-name").fill(name);
+      await at(s, "access-kind").selectOption(kind);
+      await at(s, "access-value").fill(value);
+      await click(s, "access-add");
+    }
+    const refused = s.fail("POST", appApi("/access"), 422);
+    const before = s.requests.length;
+    await saveAccess(s);
+    await click(s, "confirm-access");
+    await says(s, "access-page-error", "Nothing has changed");
+    refused.end();
+    await sees(s, "access-row-API_KEY-missing");
+    await says(s, "access-row-MODE-changed", "will be added");
+    await isOff(s, "save-access");
+    await keepsNoSecrets(s.page);
+    await isOperable(s.page);
+
+    await click(s, "access-reenter-API_KEY");
+    assert.equal(await at(s, "access-name").inputValue(), "API_KEY");
+    assert.equal(await at(s, "access-kind").inputValue(), "secret");
+    assert.equal(await at(s, "access-value").inputValue(), "", "the page still has the secret");
+    await click(s, "access-discard");
+    await sees(s, "access-values-empty");
+    assert.deepEqual(sentBy(s, before), [appApi("/access")], "the page sends the change again by itself");
+    assert.deepEqual((await api("GET", appApi("/access"))).body.settings, {});
   },
 
   async "I set a setting and a secret"() {
@@ -767,6 +834,76 @@ const scenarios = {
     await runs(third, "mode fast, key set");
   },
 
+  async "A deployment whose answer is lost is not sent again"() {
+    await click(s, "deploy-project");
+    await at(s, "app-package").setInputFiles(upload);
+    await says(s, "deploy-archive", "2 files");
+    const lost = s.lose("POST", appApi("/deployments"), upload.buffer);
+    const before = s.requests.length;
+    // The page looks at once what the server has, and that fails too.
+    const unread = s.fail("GET", appApi("/deployments"), 500);
+    await click(s, "deploy-submit");
+    await says(s, "deploy-unconfirmed", `not confirmed whether ${APP} was deployed`, CHANGE);
+    lost.end();
+    await says(s, "deploy-unconfirmed-problem", "can't be reached");
+    await says(s, "deploy-unconfirmed-read-problem", "the test answers 500");
+    unread.end();
+    const made = (await live()).version;
+    assert(made > third, "the server has not made the version, so this proves nothing");
+    // It is no refusal, and without an outcome there is nothing that I could have reviewed.
+    await counts(s, ["deploy-failure", "deploy-success", "deploy-unconfirmed-outcome"], 0);
+    for (const id of ["deploy-submit", "deploy-unconfirmed-accept", "app-package"]) await isOff(s, id);
+    // As with the Enter key, which needs no button.
+    await at(s, "deploy-form").evaluate((form) => form.requestSubmit());
+
+    // The history waits for changes under way and the list of apps does not, so the list has to be read after it.
+    const history = s.hold("GET", appApi("/deployments"));
+    await click(s, "deploy-unconfirmed-check");
+    await history.arrived();
+    await sees(s, "deploy-unconfirmed-reading");
+    for (const id of ["deploy-unconfirmed-check", "deploy-unconfirmed-accept", "deploy-submit"]) await isOff(s, id);
+    const list = s.hold("GET", "/api/apps");
+    history.release();
+    await list.arrived();
+    await sees(s, "deploy-unconfirmed-reading");
+    await counts(s, ["deploy-unconfirmed-outcome"], 0);
+    await isOff(s, "deploy-unconfirmed-accept");
+    list.release();
+
+    await sees(s, "deploy-unconfirmed-outcome");
+    await says(s, "deploy-unconfirmed-before", `Version ${third} was live`);
+    await says(s, "deploy-unconfirmed-history", `Version ${made} (live)`);
+    await says(s, "deploy-unconfirmed-app", `Version ${made}, running`);
+    await counts(s, ["deploy-unconfirmed-read-problem", "deploy-unconfirmed-store"], 0);
+    // To have read it is not enough: I have to say that I have reviewed it.
+    await isOff(s, "deploy-submit");
+    await isOperable(s.page);
+    await shot(s.page, "14-unconfirmed");
+
+    // Leaving the page is no review either.
+    await click(s, "tab-overview");
+    await sees(s, "overview-page");
+    await click(s, "deploy-project");
+    await sees(s, "deploy-unconfirmed");
+    for (const id of ["deploy-submit", "deploy-unconfirmed-accept", "app-package"]) await isOff(s, id);
+    await click(s, "deploy-unconfirmed-check");
+    await says(s, "deploy-unconfirmed-history", `Version ${made} (live)`);
+    await click(s, "deploy-unconfirmed-accept");
+    await seesNo(s, "deploy-unconfirmed");
+    await at(s, "app-package").setInputFiles(upload);
+    await says(s, "deploy-archive", "2 files");
+    assert(await at(s, "deploy-submit").isEnabled(), "another deployment is not possible after the review");
+
+    // It was possible, and is not wanted: the version is there.
+    await click(s, "tab-deployments");
+    await sees(s, `history-row-${made}`);
+    await says(s, "project-version", `Version ${made}`, CHANGE);
+    assert.deepEqual(sentBy(s, before), [appApi("/deployments")], "the page sends the deployment again");
+    // Unlike its number, its answer is that of the version before, so the release comes upon the same app as without this scenario.
+    third = made;
+    await runs(third, "mode fast, key set");
+  },
+
   async "A release waits for me"() {
     s.expect("GET", appApi("/source"), 404); // so says the server that an app has no source
     await click(s, "tab-releases");
@@ -805,6 +942,28 @@ const scenarios = {
     await shot(s.page, "15-release");
   },
 
+  async "An older server is not asked for more than it can do safely"() {
+    // Without these two, the older operations could replace an app, or send a test to the live version.
+    const other = await open({ mask: ["POST /api/apps/{app}/create", "POST /api/apps/{app}/invoke-isolated"] });
+    await other.page.goto(CONSOLE);
+    await connect(other);
+    await sees(other, `project-${APP}`);
+    await counts(other, ["create-project", "nav-new"], 0);
+    await click(other, `project-${APP}`);
+    await sees(other, "deploy-project");
+    await click(other, "tab-invoke");
+    await sees(other, "invoke-isolated-unsupported");
+    assert.equal(await at(other, "invoke-version").locator("option").count(), 1, "a version is offered that cannot be tested apart");
+    await isOperable(other.page);
+    await other.page.evaluate(() => { location.hash = "#/new"; });
+    await says(other, "section-unsupported", "cannot create a project without the risk of replacing one");
+    await counts(other, ["deploy-form"], 0);
+    assert.deepEqual(sentBy(other), []);
+    await other.settle();
+    await other.close();
+    sessions.pop();
+  },
+
   async "What the server cannot do is not offered"() {
     const { operations } = (await api("GET", "/api/capabilities")).body;
     const changes = operations.filter((operation) => !operation.startsWith("GET "));
@@ -841,7 +1000,7 @@ const scenarios = {
       await counts(other, [`${page}-page`, "deploy-form"], 0);
     }
     await goes("#/new");
-    await says(other, "section-unsupported", "does not offer deployments");
+    await says(other, "section-unsupported", "cannot create a project");
 
     // A server from before there were releases.
     other.mask.push("GET /api/apps/{app}/source");
@@ -909,6 +1068,26 @@ const scenarios = {
     await says(s, "logs-list", "rolled_back");
     await click(s, "tab-releases");
     await says(s, "release-source-updates", "updates paused");
+  },
+
+  async "A version that goes live before its test gets no test"() {
+    await click(s, "tab-invoke");
+    await at(s, "invoke-version").selectOption(String(fourth));
+    const testing = s.hold("POST", appApi("/invoke-isolated"));
+    const before = s.requests.length;
+    await click(s, "invoke-submit");
+    await testing.arrived();
+    // The page must not see the other version before the answer, since that would start its form anew.
+    const polling = s.hold("GET", "/api/apps");
+    assert.equal((await api("POST", appApi("/rollback"), { version: fourth })).status, 200);
+    s.expect("POST", appApi("/invoke-isolated"), 409);
+    testing.release();
+    await says(s, "invoke-error", "version is live", CHANGE);
+    await counts(s, ["invoke-result"], 0);
+    assert.deepEqual(sentBy(s, before), [appApi("/invoke-isolated")], "the page sends the test to the live version instead");
+    assert.equal((await api("POST", appApi("/rollback"), { version: 1 })).status, 200);
+    polling.release();
+    await runs(1, EXAMPLE_ANSWER);
   },
 
   async "The pages fit on a phone"() {

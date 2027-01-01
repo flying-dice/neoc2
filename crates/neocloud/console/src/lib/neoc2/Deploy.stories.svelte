@@ -2,11 +2,11 @@
   import { defineMeta } from "@storybook/addon-svelte-csf";
   import { expect, fn, userEvent, waitFor, within } from "storybook/test";
   import Deploy from "./Deploy.svelte";
-  import type { App, PanelProps } from "./api";
+  import { ApiError, type App, type PanelProps } from "./api";
   import { packSource } from "./deploy";
 
   const notes: App = { name: "notes", path: "/apps/notes/", state: "running", version: 3 };
-  const operations = ["GET /api/apps", "POST /api/apps/{app}/deployments"];
+  const operations = ["GET /api/apps", "GET /api/apps/{app}/deployments", "POST /api/apps/{app}/deployments", "POST /api/apps/{app}/create"];
 
   /** Answers as the server does: the list of apps, and a deployment that `deploy` decides. */
   const server = (deploy: (name: string) => Promise<App>): PanelProps["api"] => async <T,>(path: string, init?: RequestInit) => {
@@ -15,7 +15,19 @@
     return (await deploy(path.split("/")[3])) as T;
   };
   const succeed = server(async (name) => ({ name, path: `/apps/${name}/`, state: "running", version: name === notes.name ? 4 : 1 }));
-  const refuse = (problem: string) => server(() => Promise.reject(new Error(problem)));
+  const refuse = (problem: string, status: number) => server(() => Promise.reject(new ApiError(problem, status)));
+
+  /** Makes the deployment, and `answer` is what arrives of it. */
+  const unclear = (answer: () => Promise<unknown>, historyProblem?: string) =>
+    fn(async (path: string, init?: RequestInit): Promise<unknown> => {
+      if (init?.method === "POST") return answer();
+      if (path === "/api/apps") return { apps: [{ ...notes, version: 4 }] };
+      if (historyProblem) throw new ApiError(historyProblem, 502);
+      if (path !== "/api/apps/notes/deployments") throw new ApiError("there is no such app", 404);
+      return { deployments: [4, 3].map((version) => ({ version, live: version === 4, deployed_at: "2026-12-29T04:47:06Z", live_at: null })) };
+    }) as unknown as PanelProps["api"];
+  const lose = () => Promise.reject(new ApiError("No answer from the server.", 0));
+  const pathsOf = (api: unknown) => (api as ReturnType<typeof fn>).mock.calls.map((call) => call[0]);
 
   /** One script or a `.tar.gz` becomes a new app, or a new version of one. */
   const { Story } = defineMeta({
@@ -32,6 +44,11 @@
     files.items.add(file);
     input.files = files.files;
     input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const submitVersion = async (canvasElement: HTMLElement) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(canvas.getByTestId("app-code"), "return 1");
+    await userEvent.click(canvas.getByTestId("deploy-submit"));
   };
   const submitNew = async (canvasElement: HTMLElement, name: string) => {
     const canvas = within(canvasElement);
@@ -93,7 +110,7 @@
   form.requestSubmit();
   await canvas.findByTestId("deploy-success");
   await expect(args.api).toHaveBeenCalledTimes(2); // the list of apps, and one deployment
-  await expect(args.api).toHaveBeenLastCalledWith("/api/apps/shop/deployments", expect.objectContaining({ method: "POST", body: expect.any(Blob) }));
+  await expect(args.api).toHaveBeenLastCalledWith("/api/apps/shop/create", expect.objectContaining({ method: "POST", body: expect.any(Blob) }));
   await expect(args.oncomplete).toHaveBeenCalledTimes(1);
   await expect(args.oncomplete).toHaveBeenCalledWith({ name: "shop", path: "/apps/shop/", state: "running", version: 1 });
 }} />
@@ -117,8 +134,65 @@
   await submitNew(canvasElement, "notes");
   await waitFor(() => expect(within(canvasElement).getByTestId("deploy-failure")).toHaveTextContent("already an app"));
 }} />
-<Story name="Refused" args={{ api: refuse("shop: main.luau:1: no") }} play={async ({ canvasElement }: Play) => {
+<Story name="Refused" args={{ api: refuse("shop: main.luau:1: no", 422) }} play={async ({ canvasElement }: Play) => {
   await submitNew(canvasElement, "shop");
-  await waitFor(() => expect(within(canvasElement).getByTestId("deploy-failure")).toBeVisible());
+  const canvas = within(canvasElement);
+  await waitFor(() => expect(canvas.getByTestId("deploy-failure")).toBeVisible());
+  await expect(canvas.queryByTestId("deploy-unconfirmed")).toBeNull();
+  await expect(canvas.getByTestId("deploy-submit")).toBeEnabled();
 }} />
-<Story name="Not offered" args={{ can: () => false }} />
+<Story name="Name taken meanwhile" args={{ api: refuse("the name `shop` is taken: nothing has changed", 409) }} play={async ({ canvasElement }: Play) => {
+  await submitNew(canvasElement, "shop");
+  const canvas = within(canvasElement);
+  await waitFor(() => expect(canvas.getByTestId("deploy-failure")).toHaveTextContent("is taken"));
+  await expect(canvas.queryByTestId("deploy-unconfirmed")).toBeNull();
+}} />
+<Story name="Not confirmed" args={{ app: notes, api: unclear(lose) }} play={async ({ canvasElement, args }) => {
+  await submitVersion(canvasElement);
+  const canvas = within(canvasElement);
+  await expect(await canvas.findByTestId("deploy-unconfirmed-history")).toHaveTextContent("Version 4 (live)");
+  await expect(canvas.getByTestId("deploy-unconfirmed-before")).toHaveTextContent("Version 3");
+  // The deployment, and then the history before the list.
+  await expect(pathsOf(args.api)).toEqual(["/api/apps/notes/deployments", "/api/apps/notes/deployments", "/api/apps"]);
+  await expect(canvas.getByTestId("deploy-submit")).toBeDisabled();
+  canvas.getByTestId<HTMLFormElement>("deploy-form").requestSubmit();
+  await expect(args.api).toHaveBeenCalledTimes(3);
+  await userEvent.click(canvas.getByTestId("deploy-unconfirmed-accept"));
+  await waitFor(() => expect(canvas.getByTestId("deploy-submit")).toBeEnabled());
+  await expect(canvas.queryByTestId("deploy-unconfirmed")).toBeNull();
+}} />
+<Story name="New app not confirmed" args={{ api: unclear(() => Promise.reject(new ApiError("the database did not confirm the change", 500))) }} play={async ({ canvasElement }: Play) => {
+  await submitNew(canvasElement, "shop");
+  const canvas = within(canvasElement);
+  await expect(await canvas.findByTestId("deploy-unconfirmed-app")).toHaveTextContent("No app has this name");
+  await expect(canvas.getByTestId("deploy-unconfirmed-store")).toBeVisible();
+  await expect(canvas.getByTestId("deploy-submit")).toBeDisabled();
+}} />
+<Story name="Unavailable after sending" args={{ app: notes, api: unclear(() => Promise.reject(new ApiError("The server can't be reached right now.", 503))) }} play={async ({ canvasElement, args }) => {
+  await submitVersion(canvasElement);
+  const canvas = within(canvasElement);
+  await expect(await canvas.findByTestId("deploy-unconfirmed-history")).toHaveTextContent("Version 4 (live)");
+  await expect(pathsOf(args.api)).toEqual(["/api/apps/notes/deployments", "/api/apps/notes/deployments", "/api/apps"]);
+  await expect(canvas.queryByTestId("deploy-failure")).toBeNull();
+  await expect(canvas.getByTestId("deploy-submit")).toBeDisabled();
+}} />
+<Story name="Unreadable answer" args={{ app: notes, api: unclear(async () => ({ name: "notes" })) }} play={async ({ canvasElement }: Play) => {
+  await submitVersion(canvasElement);
+  const canvas = within(canvasElement);
+  await expect(await canvas.findByTestId("deploy-unconfirmed-outcome")).toBeVisible();
+  await expect(canvas.queryByTestId("deploy-success")).toBeNull();
+  await expect(canvas.getByTestId("deploy-submit")).toBeDisabled();
+}} />
+<Story name="Not confirmed and not readable" args={{ app: notes, api: unclear(lose, "The server can't be reached right now.") }} play={async ({ canvasElement }: Play) => {
+  await submitVersion(canvasElement);
+  const canvas = within(canvasElement);
+  await expect(await canvas.findByTestId("deploy-unconfirmed-read-problem")).toBeVisible();
+  await expect(canvas.getByTestId("deploy-unconfirmed-check")).toBeEnabled();
+  await expect(canvas.getByTestId("deploy-unconfirmed-accept")).toBeDisabled();
+}} />
+<Story name="Creation not offered" args={{ can: (operation: string) => operation === "POST /api/apps/{app}/deployments" }} play={async ({ canvasElement }: Play) => {
+  const canvas = within(canvasElement);
+  await expect(canvas.getByTestId("deploy-unavailable")).toBeVisible();
+  await expect(canvas.queryByTestId("deploy-form")).toBeNull();
+}} />
+<Story name="Not offered" args={{ app: notes, can: () => false }} />

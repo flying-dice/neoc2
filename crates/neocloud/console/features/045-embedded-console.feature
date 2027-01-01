@@ -9,7 +9,7 @@ Feature: Run an app from the console in the server
   where the one before has stopped, with one app whose name is new for each run.
 
   What the page shows after a change is compared with what the API and the app answer without the browser. Two things come from the test and not from the server:
-  answers that are late, and answers that are failures. A change that succeeds has always been made by the server.
+  answers that are late or lost, and answers that are failures. A change that succeeds has always been made by the server.
 
   All the time, the browser reaches only this server, and nothing may be in its console. The token may only be in the header of requests to `/api/`.
 
@@ -48,6 +48,8 @@ Feature: Run an app from the console in the server
     When I deploy the example as it is under a new name
     Then the page says that it deploys until the server has answered
     And version 1 runs, and answers what the example says
+    When somebody else has sent another app with that name while it was still free, and the server gets it after mine
+    Then the server refuses it, and my app stays as it is
 
   Scenario: The name of an app that is there is not taken twice
     When I create another app with the same name
@@ -79,7 +81,7 @@ Feature: Run an app from the console in the server
     When I edit the source and deploy it
     Then version 2 runs and answers the new text
     And the code of each version is its own
-    And version 1 still answers a test request with its own text
+    And version 1 still answers a test request with its own text, apart from the live version
 
   Scenario: A version that does not start changes nothing, and the page says why
     When I deploy a script with an error on line 2
@@ -94,6 +96,11 @@ Feature: Run an app from the console in the server
     When I grant `@neocloud/env` and deploy it again
     Then it is live
 
+  Scenario: A secret that the server refuses has left the page
+    When I add a plain setting and a secret, and the server refuses the change
+    Then the page still has the setting, and no longer the value of the secret
+    And I cannot save before I have entered the secret again or dropped it
+
   Scenario: I set a setting and a secret
     When I add a plain setting and a secret, and confirm the change
     Then the app has both
@@ -106,6 +113,16 @@ Feature: Run an app from the console in the server
     When I grant it again
     Then the app runs
 
+  Scenario: A deployment whose answer is lost is not sent again
+    When I deploy a new version, and the server makes it but its answer does not arrive
+    Then the page says that it is not confirmed, and I cannot deploy again
+    When the page cannot read what the server has now
+    Then it says so, and there is nothing that I could confirm
+    When I check again
+    Then the page reads the history and only then the list of apps, and shows the new version as the live one
+    And I still cannot deploy, also after I have left the page and come back, until I confirm that I have reviewed what the server has
+    And the deployment was sent once, and its version is live
+
   Scenario: A release waits for me
     Given an app without a source
     When I save a source
@@ -114,6 +131,11 @@ Feature: Run an app from the console in the server
     When a sync brings a release
     Then it waits, with its tag, its SHA-256 and what it requests
     And a preview shows what it answers, while the live version goes on
+
+  Scenario: An older server is not asked for more than it can do safely
+    When the server has neither `POST /api/apps/{app}/create` nor `POST /api/apps/{app}/invoke-isolated`
+    Then I can create no app, and test only the live version
+    And I can still deploy a new version of an app
 
   Scenario: What the server cannot do is not offered
     When the server says that it can only read
@@ -132,6 +154,11 @@ Feature: Run an app from the console in the server
     When I roll back to version 1, and the server takes its time
     Then the page says so until the server has answered
     And version 1 is live and answers, and updates from releases are paused
+
+  Scenario: A version that goes live before its test gets no test
+    When I send a test request to a version that is not live, and somebody rolls back to it before the server gets the request
+    Then the server refuses the test, and the page says that the version is live
+    And the page does not send the test to the live version instead
 
   Scenario: The pages fit on a phone
     When the window is 390 pixels wide

@@ -29,8 +29,8 @@ use crate::{
     app::{App, Name, Version},
     apps::{self, AnyError},
     deployments::{
-        Deployments, KeptVersion, NotDeployed, NotReviewed, NotRolledBack, NotStored, NotTested,
-        NotThere, Review, Store,
+        Deployments, KeptVersion, NotCreated, NotDeployed, NotReviewed, NotRolledBack, NotStored,
+        NotTested, NotThere, Review, Store, Tested,
     },
     feed,
     http::{LARGEST_BODY, path_of, read_body},
@@ -72,7 +72,7 @@ where
 }
 
 /// All that this server can do. Both its routes and what it says about itself come from here, so that they are the same.
-fn operations<S: Store>() -> [Operation<S>; 19] {
+fn operations<S: Store>() -> [Operation<S>; 21] {
     const APP: &str = "/api/apps/{app}";
     const ACCESS: &str = "/api/apps/{app}/access";
     const DEPLOYMENTS: &str = "/api/apps/{app}/deployments";
@@ -85,6 +85,7 @@ fn operations<S: Store>() -> [Operation<S>; 19] {
         operation(Method::DELETE, APP, remove::<S>),
         operation(Method::GET, DEPLOYMENTS, versions::<S>),
         operation(Method::POST, DEPLOYMENTS, deploy::<S>),
+        operation(Method::POST, "/api/apps/{app}/create", create::<S>),
         operation(
             Method::GET,
             "/api/apps/{app}/deployments/{version}",
@@ -98,6 +99,11 @@ fn operations<S: Store>() -> [Operation<S>; 19] {
         operation(Method::POST, "/api/apps/{app}/rollback", roll_back::<S>),
         operation(Method::GET, "/api/apps/{app}/logs", read_logs::<S>),
         operation(Method::POST, "/api/apps/{app}/invoke", invoke::<S>),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/invoke-isolated",
+            invoke_isolated::<S>,
+        ),
         operation(Method::GET, ACCESS, review_access::<S>),
         operation(Method::POST, ACCESS, change_access::<S>),
         operation(Method::GET, SOURCE, releases::get_source::<S>),
@@ -428,17 +434,50 @@ async fn invoke<S: Store>(
     request: Request,
 ) -> Result<Json<Value>, Refusal> {
     let name = name_of(&app)?;
+    let request = read_test(&name, room, request).await?;
+    let tested = deployments.to_test(&name, request.version).await;
+    answer_to_test(&name, request, tested).await
+}
+
+/// Like [`invoke`], but only to an instance that runs for this test alone. So its version has to be named, and must not be the live one.
+async fn invoke_isolated<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+    Extension(room): Extension<Arc<Semaphore>>,
+    request: Request,
+) -> Result<Json<Value>, Refusal> {
+    let name = name_of(&app)?;
+    let request = read_test(&name, room, request).await?;
+    let version = request.version.ok_or_else(|| {
+        let problem = "an isolated test has to name its `version`".to_owned();
+        Refusal(StatusCode::BAD_REQUEST, problem)
+    })?;
+    let tested = deployments.to_test_apart(&name, version).await;
+    answer_to_test(&name, request, tested).await
+}
+
+async fn read_test(
+    name: &Name,
+    room: Arc<Semaphore>,
+    request: Request,
+) -> Result<TestRequest, Refusal> {
     let body = read_body(request.into_body(), LONGEST_UPLOAD, room, NO_ROOM).await?;
     if body.content.len() > LARGEST_REQUEST {
         let size = LARGEST_REQUEST >> 20;
         let problem = format!("a test request has more than {size} MiB");
         return Err(Refusal(StatusCode::PAYLOAD_TOO_LARGE, problem));
     }
-    let request = TestRequest::parse(&name, body.as_ref());
-    let request = request.map_err(|problem| Refusal(StatusCode::BAD_REQUEST, problem))?;
-    drop(body);
+    let request = TestRequest::parse(name, body.as_ref());
+    request.map_err(|problem| Refusal(StatusCode::BAD_REQUEST, problem))
+}
+
+async fn answer_to_test(
+    name: &Name,
+    request: TestRequest,
+    tested: Result<Tested, NotTested>,
+) -> Result<Json<Value>, Refusal> {
     let wanted = request.version;
-    let (mut answer, version, is_live) = match deployments.to_test(&name, wanted).await {
+    let (mut answer, version, is_live) = match tested {
         Ok(tested) => (
             request.send(&tested.app).await,
             tested.version,
@@ -460,11 +499,15 @@ async fn invoke<S: Store>(
             let problem = "the app has not started yet: send it again later".to_owned();
             return Err(Refusal(StatusCode::SERVICE_UNAVAILABLE, problem));
         }
+        Err(NotTested::Live) => {
+            let problem = "this version is live, so it cannot be tested in isolation".to_owned();
+            return Err(Refusal(StatusCode::CONFLICT, problem));
+        }
         Err(NotTested::NotAllowed(problem)) => return Err(NotDeployed::NotAllowed(problem).into()),
         Err(NotTested::NotThere(problem)) => {
             let problem_of_store =
                 "the database of the server fails: it cannot start the version now";
-            return Err(not_there(problem, &name, wanted, problem_of_store));
+            return Err(not_there(problem, name, wanted, problem_of_store));
         }
     };
     answer["version"] = json!(version.number());
@@ -482,6 +525,30 @@ async fn deploy<S: Store>(
     let archive = read_body(request.into_body(), LONGEST_UPLOAD, room, NO_ROOM).await?;
     let deployed = name.clone();
     let version = to_its_end(async move { Ok(deployments.deploy(deployed, archive).await?) });
+    let answer = view(&name, RUNNING, version.await?);
+    Ok((StatusCode::CREATED, Json(answer)).into_response())
+}
+
+/// Like [`deploy`], but never in place of something that is there.
+async fn create<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+    Extension(room): Extension<Arc<Semaphore>>,
+    request: Request,
+) -> Result<Response, Refusal> {
+    let name = name_of(&app)?;
+    let archive = read_body(request.into_body(), LONGEST_UPLOAD, room, NO_ROOM).await?;
+    let created = name.clone();
+    let version = to_its_end(async move {
+        let version = deployments.create(created.clone(), archive).await;
+        version.map_err(|problem| match problem {
+            NotCreated::Taken => {
+                let problem = format!("the name `{created}` is taken: nothing has changed");
+                Refusal(StatusCode::CONFLICT, problem)
+            }
+            NotCreated::NotDeployed(problem) => problem.into(),
+        })
+    });
     let answer = view(&name, RUNNING, version.await?);
     Ok((StatusCode::CREATED, Json(answer)).into_response())
 }
@@ -644,7 +711,9 @@ async fn to_its_end<T: Send + 'static>(
 
 #[cfg(test)]
 mod tests {
-    use axum::body::Body;
+    use std::collections::BTreeSet;
+
+    use axum::body::{Body, to_bytes};
     use hyper::service::Service;
     use hyper_util::service::TowerToHyperService;
     use tokio::{task::yield_now, time::timeout};
@@ -787,6 +856,34 @@ mod tests {
         assert_eq!(refusal("shop", body).await, StatusCode::NOT_FOUND);
     }
 
+    /// Clients offer the conditional operations only if they are named here.
+    #[tokio::test]
+    async fn the_capabilities_name_each_operation_once() {
+        let apps = Arc::new(Apps::new(1, 0, None, KvStore::in_memory()));
+        let store = Held(Arc::new(Semaphore::new(0)));
+        let deployments = Arc::new(Deployments::new(apps, store, None));
+        let service = TowerToHyperService::new(router(deployments, "token".to_owned()));
+        let request = Request::get("/api/capabilities")
+            .header(AUTHORIZATION, "Bearer token")
+            .body(Body::empty())
+            .unwrap();
+        let answer = service.call(request).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK);
+        let answer = to_bytes(answer.into_body(), 1 << 14).await.unwrap();
+        let answer: Value = serde_json::from_slice(&answer).unwrap();
+        let names = answer["operations"].as_array().unwrap();
+        let names: BTreeSet<_> = names.iter().map(|name| name.as_str().unwrap()).collect();
+        assert_eq!(names.len(), 21);
+        for name in [
+            "POST /api/apps/{app}/deployments",
+            "POST /api/apps/{app}/create",
+            "POST /api/apps/{app}/invoke",
+            "POST /api/apps/{app}/invoke-isolated",
+        ] {
+            assert!(names.contains(name), "{name}");
+        }
+    }
+
     /// As the server has them, all together.
     #[tokio::test]
     async fn everyone_gets_the_console_and_only_the_token_gets_the_api() {
@@ -809,6 +906,8 @@ mod tests {
             ("GET", "/api/apps", Some("token"), 200),
             ("GET", "/api/capabilities", None, 401),
             ("GET", "/api/apps/shop/deployments/1/code", None, 401),
+            ("POST", "/api/apps/shop/create", None, 401),
+            ("POST", "/api/apps/shop/invoke-isolated", None, 401),
             (
                 "GET",
                 "/api/apps/shop/deployments/1/code",

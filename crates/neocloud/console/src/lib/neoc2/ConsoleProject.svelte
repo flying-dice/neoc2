@@ -1,5 +1,6 @@
 <script lang="ts">
   import { IconRocket } from "@tabler/icons-svelte-runes";
+  import type { SvelteSet } from "svelte/reactivity";
   import { Button } from "$lib/components/ui/button";
   import * as Sidebar from "$lib/components/ui/sidebar";
   import AppAvatar from "$lib/components/atoms/AppAvatar.svelte";
@@ -10,15 +11,17 @@
   import Access from "./Access.svelte";
   import ConsoleRemove from "./ConsoleRemove.svelte";
   import ConsoleState from "./ConsoleState.svelte";
+  import type { Unconfirmed } from "./deploy";
   import Deploy from "./Deploy.svelte";
   import Inspect from "./Inspect.svelte";
   import Releases from "./Releases.svelte";
   import { DEPLOY, type ProjectView, REMOVE, projectHref, sections, titleOf } from "./route.svelte";
 
   /** One project: what it is, what can be done to it, and the panel for `view`. */
-  let { app, view, notice, api, can, refresh, oncomplete, onremoved }: PanelProps & {
+  let { app, view, notice, api, can, refresh, unconfirmed, oncomplete, onremoved }: PanelProps & {
     view: ProjectView;
     notice?: string;
+    unconfirmed: SvelteSet<Unconfirmed>;
     oncomplete: (app: App) => Promise<void>;
     onremoved: (name: string) => void;
   } = $props();
@@ -69,7 +72,7 @@
   {#if !isOffered}
     <div class="px-4 py-4 lg:px-6"><EmptyPanel testid="section-unsupported" message="This server does not offer “{titleOf(view)}”." /></div>
   {:else if view === "deploy"}
-    <div class="px-4 py-4 lg:px-6"><Deploy {app} {api} {can} {oncomplete} /></div>
+    <div class="px-4 py-4 lg:px-6"><Deploy {app} {api} {can} {unconfirmed} {oncomplete} /></div>
   {:else}
     <!-- Nothing that was typed or read for one version is left when another one is live. -->
     {#key `${view}/${app.version}`}

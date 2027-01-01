@@ -54,6 +54,9 @@ const SEND_BUFFER: usize = 128 << 10;
 /// No answer of an app has this header. With it, a service worker of the app could answer for paths outside of the app. All apps and the console have the same
 /// origin, so it could take the token that somebody gives the console. Without it, a browser keeps the worker below the folder of its script.
 const WORKER_SCOPE: &str = "service-worker-allowed";
+/// No answer of an app has this header either. A page of an app that has the same policy as the console stays connected to the console that it opens in a
+/// window, and could read the token there. Without it, the policy of the console separates the two.
+const OPENER_POLICY: &str = "cross-origin-opener-policy";
 
 /// The URL of an app, without the server.
 pub fn path_of(app: &Name) -> String {
@@ -251,7 +254,8 @@ fn response_of(answer: Answer) -> Option<Response> {
     for (name, value) in answer.headers {
         let name = HeaderName::from_bytes(&name).ok()?;
         let value = HeaderValue::from_bytes(&value).ok()?;
-        if !OF_THE_CONNECTION.contains(&name) && name.as_str() != WORKER_SCOPE {
+        let is_managed = [WORKER_SCOPE, OPENER_POLICY].contains(&name.as_str());
+        if !OF_THE_CONNECTION.contains(&name) && !is_managed {
             response.headers_mut().append(name, value);
         }
     }
@@ -294,9 +298,29 @@ mod tests {
     }
 
     #[test]
+    fn an_app_has_no_say_in_what_its_windows_share_with_the_console() {
+        for name in [
+            "Cross-Origin-Opener-Policy",
+            "cross-origin-opener-policy",
+            "CROSS-ORIGIN-OPENER-POLICY",
+        ] {
+            let answer = answer_with(&[
+                (name, "same-origin"),
+                ("Content-Type", "text/html"),
+                (name, "same-origin-allow-popups"),
+            ]);
+            let response = response_of(answer).unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{name}");
+            assert!(!response.headers().contains_key(OPENER_POLICY), "{name}");
+            assert_eq!(response.headers()["content-type"], "text/html");
+        }
+    }
+
+    #[test]
     fn all_other_headers_of_an_app_stay() {
         let sent = [
             ("cache-control", "no-cache"),
+            ("cross-origin-resource-policy", "same-origin"),
             ("service-worker", "script"),
             ("set-cookie", "a=1"),
             ("set-cookie", "b=2"),

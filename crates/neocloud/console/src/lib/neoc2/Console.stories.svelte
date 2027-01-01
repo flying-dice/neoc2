@@ -1,5 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from "@storybook/addon-svelte-csf";
+  import { expect, userEvent, within } from "storybook/test";
   import Console from "./Console.svelte";
   import { type Options, STORY_TOKEN, olderOperations, serverInMemory } from "./ConsoleFixtures";
   import { router } from "./route.svelte";
@@ -38,5 +39,19 @@
 <Story name="A project's access" beforeEach={at("#/p/shop/access")} {template} />
 <Story name="Removal not confirmed" beforeEach={at("#/p/shop", { removalProblem: "the database of the server did not confirm the change" })} {template} />
 <Story name="Project not there" beforeEach={at("#/p/gone")} {template} />
+<Story name="Deployment not confirmed" beforeEach={at("#/new", { losesDeployments: true })} {template} play={async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+  const canvas = within(canvasElement);
+  await userEvent.type(await canvas.findByTestId("app-name"), "blog");
+  await userEvent.click(canvas.getByTestId("deploy-submit"));
+  await expect(await canvas.findByTestId("deploy-unconfirmed-app")).toHaveTextContent("Version 1, running");
+  // Leaving the page is no review.
+  router.go("#/");
+  await canvas.findByTestId("projects-page");
+  router.go("#/new");
+  await expect(await canvas.findByTestId("deploy-unconfirmed")).toHaveTextContent("blog");
+  await expect(canvas.getByTestId("deploy-unconfirmed-accept")).toBeDisabled();
+  await expect(canvas.getByTestId("deploy-submit")).toBeDisabled();
+}} />
+<Story name="New project on an older server" beforeEach={at("#/new", { can: olderOperations })} {template} />
 <Story name="Older server" beforeEach={at("#/p/shop", { can: olderOperations })} {template} />
 <Story name="Section not offered" beforeEach={at("#/p/shop/access", { can: olderOperations })} {template} />

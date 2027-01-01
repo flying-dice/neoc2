@@ -31,11 +31,13 @@
   let invalid = $state<string>();
   /** What the answer belongs to, because the form can have changed since. */
   let sent = $state("");
+  let wasLive = $state(true);
   const hasBody = $derived(method !== "GET" && method !== "HEAD");
   const isLive = $derived(version === LIVE);
+  const canIsolate = $derived(can(OPERATIONS.invokeIsolated));
 
   onMount(() => {
-    if (can(OPERATIONS.deployments)) void versions.load((signal) => api<{ deployments: Deployment[] }>(`${base}/deployments`, { signal }));
+    if (canIsolate && can(OPERATIONS.deployments)) void versions.load((signal) => api<{ deployments: Deployment[] }>(`${base}/deployments`, { signal }));
     return () => {
       versions.stop();
       answer.stop();
@@ -46,6 +48,12 @@
     event.preventDefault();
     if (answer.pending) return;
     invalid = undefined;
+    // `invoke` would run a version that has become live on the data of the app, so it is never used for a chosen one.
+    if (!isLive && !canIsolate) {
+      invalid = "This server cannot test a version in isolation.";
+      return;
+    }
+    const operation = isLive ? "invoke" : "invoke-isolated";
     // The server refuses `null`, so what is not wanted is left out.
     const request: Record<string, unknown> = { method, path };
     if (!isLive) request.version = Number(version);
@@ -59,8 +67,9 @@
       return;
     }
     sent = `${method} ${path}`;
+    wasLive = isLive;
     const content = JSON.stringify(request);
-    await answer.load((signal) => api<InvokeAnswer>(`${base}/invoke`, { method: "POST", headers: { "Content-Type": "application/json" }, body: content, signal }), true);
+    await answer.load((signal) => api<InvokeAnswer>(`${base}/${operation}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: content, signal }), true);
   }
 </script>
 
@@ -88,6 +97,7 @@
           </div>
         </div>
         <Failure error={versions.error && `Other versions could not be listed: ${versions.error}`} variant="inline" testid="invoke-versions-error" />
+        {#if !canIsolate}<p data-testid="invoke-isolated-unsupported" class="text-sm text-muted-foreground">This server can only test the live version here. It does not offer isolated tests of other versions.</p>{/if}
         <div class="space-y-2">
           <Label for="invoke-headers">Headers, one per line</Label>
           <Textarea id="invoke-headers" data-testid="invoke-headers" bind:value={headers} placeholder="Accept: application/json" class="min-h-16 font-mono text-xs" autocomplete="off" spellcheck="false" aria-describedby="invoke-headers-help" />
@@ -103,7 +113,7 @@
           {#if isLive}
             While the live version runs, this is a real request: what the app changes for it stays changed.
           {:else}
-            Version {version} runs apart for this request, without the app's data, database, settings and secrets. It needs its grants, and a version whose start uses SQL cannot start here.
+            Version {version} runs apart for this request, without the app's data, database, settings and secrets. It needs its grants, and a version whose start uses SQL cannot start here. If it has become live in the meantime, the server refuses the request.
           {/if}
         </p>
         <Failure error={invalid} testid="invoke-invalid" />
@@ -111,6 +121,6 @@
       </form>
     </Card.Content>
   </Card.Root>
-  <Failure error={answer.error && `${sent} gave no result. ${answer.error} — If the request changes something, look whether it did before you repeat it.`} testid="invoke-error" />
+  <Failure error={answer.error && `${sent} gave no result. ${answer.error} — ${wasLive ? "If the request changes something, look whether it did before you repeat it." : "It was for an isolated test, so the live version did not get it."}`} testid="invoke-error" />
   {#if answer.data}<InvokeResult answer={answer.data} {sent} />{/if}
 </PageFrame>

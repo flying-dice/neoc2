@@ -1,4 +1,54 @@
-/** What `POST /api/apps/{app}/deployments` takes: a `.tar.gz` of the app's folder. The server decides what is valid. This only builds and previews. */
+import { type App, ApiError, type PanelProps } from "./api";
+
+/** What `POST /api/apps/{app}/create` and `/deployments` take: a `.tar.gz` of the app's folder. The server decides what is valid. This only builds and previews. */
+
+/** Makes a new app, and answers 409 if the name is taken. Without it, no new app is offered: a deployment would replace one of that name. */
+export const CREATE = "POST /api/apps/{app}/create";
+
+/** A deployment that was sent, until the server confirms or refuses it, or an operator has looked at what it did. */
+export type Unconfirmed = {
+  name: string;
+  isNew: boolean;
+  /** The version that was live when it was sent. */
+  before?: number;
+  /** Why its outcome is unknown. Without it, no answer has arrived so far. */
+  problem?: string;
+  /** The server could not save, so what it shows can differ from what is kept. */
+  isStoreFailure?: boolean;
+};
+
+export type Version = { version: number; live: boolean; deployed_at: string };
+/** What the server says after a deployment that it did not confirm. */
+export type Outcome = { versions: Version[]; app?: App };
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+const isVersionNumber = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0;
+
+export const isApp = (value: unknown): value is App =>
+  isObject(value) && typeof value.name === "string" && typeof value.path === "string" && typeof value.state === "string" && isVersionNumber(value.version);
+
+const isVersion = (value: unknown): value is Version =>
+  isObject(value) && isVersionNumber(value.version) && typeof value.live === "boolean" && typeof value.deployed_at === "string";
+
+export async function readApps(api: PanelProps["api"]): Promise<App[]> {
+  const answer = await api<{ apps: unknown }>("/api/apps");
+  if (!Array.isArray(answer?.apps) || !answer.apps.every(isApp)) throw new Error("The server sent a list of apps that this console can't read.");
+  return answer.apps;
+}
+
+/** Reads the history first, because it waits for changes under way, and only then the list of apps, which does not. */
+export async function readOutcome(api: PanelProps["api"], name: string): Promise<Outcome> {
+  let versions: Version[] = [];
+  try {
+    const answer = await api<{ deployments: unknown }>(`/api/apps/${encodeURIComponent(name)}/deployments`);
+    if (!Array.isArray(answer?.deployments) || !answer.deployments.every(isVersion)) throw new Error("The server sent a history that this console can't read.");
+    versions = answer.deployments;
+  } catch (error) {
+    // That there is no such app is an answer too.
+    if (!(error instanceof ApiError && error.status === 404 && error.code !== "unsupported")) throw error;
+  }
+  return { versions, app: (await readApps(api)).find((app) => app.name === name) };
+}
 
 /** What `neocloud init` writes. */
 export const EXAMPLE = `local http = require("@neocloud/http")

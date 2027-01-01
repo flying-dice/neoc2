@@ -6,6 +6,8 @@
 
   /** What the server knows about one version, but for its files. */
   let { detail, testid }: { detail: DeploymentDetail; testid: string } = $props();
+  /** A manifest can name a module twice, also as `neocloud:http` and `@neocloud/http`, and the server keeps both. */
+  const modules = $derived([...new Set(detail.apis ?? [])]);
 </script>
 
 <div data-testid={testid} class="grid gap-4 text-sm sm:grid-cols-3">
@@ -20,7 +22,7 @@
         None
       {:else}
         <span class="mt-1 flex flex-wrap gap-1">
-          {#each detail.apis as module (module)}<Badge data-testid="{testid}-api-{slug(module)}" variant="outline" class="font-mono">{module}</Badge>{/each}
+          {#each modules as module (module)}<Badge data-testid="{testid}-api-{slug(module)}" variant="outline" class="font-mono">{module}</Badge>{/each}
         </span>
       {/if}
     </Stat>

@@ -66,10 +66,33 @@
     await expect(page().getByTestId("access-row-TOKEN")).toBeVisible();
   }
 
+  /** The secret is gone once it was sent, and the rest stays. Without the secret, the rest is not saved by mistake. */
   async function isRefused() {
     await addSecret();
+    await click("access-remove-MODE");
+    await click("grant-neocloud-sql");
     await confirm();
     await expect(await page().findByTestId("access-page-error")).toHaveTextContent("NEOCLOUD_SECRET_KEY");
+    await expect(page().getByTestId("access-row-TOKEN-missing")).toBeVisible();
+    await expect(page().getByTestId("access-value")).toHaveValue("");
+    await expect(page().getByTestId("access-row-MODE-changed")).toHaveTextContent("will be removed");
+    await expect(page().getByTestId("grant-neocloud-sql-changed")).toBeVisible();
+    await expect(page().getByTestId("save-access")).toBeDisabled();
+    // The dialog blocks the pointer until it has closed.
+    await waitFor(() => userEvent.click(page().getByTestId("access-reenter-TOKEN")));
+    await expect(page().getByTestId("access-name")).toHaveValue("TOKEN");
+    await userEvent.type(page().getByTestId("access-value"), "again");
+    await click("access-add");
+    await expect(page().queryByTestId("access-row-TOKEN-missing")).toBeNull();
+    await expect(page().getByTestId("save-access")).toBeEnabled();
+    await expect(sent).toHaveLength(1);
+  }
+
+  /** What is not secret can be sent again as it is. */
+  async function isRefusedWithoutSecret() {
+    await click("grant-neocloud-sql");
+    await confirm();
+    await page().findByTestId("access-page-error");
     await expect(page().getByTestId("save-access")).toBeEnabled();
   }
 
@@ -147,5 +170,6 @@
 <Story name="Redeployed since the review" args={panel({ redeployed: true })} play={isRedeployed} />
 <Story name="Changed since the review" args={panel({ changed: true })} play={isChanged} />
 <Story name="Refused" args={panel({ change: "refused" })} play={isRefused} />
+<Story name="Refused without a secret" args={panel({ change: "refused" })} play={isRefusedWithoutSecret} />
 <Story name="Outcome unknown" args={panel({ change: "unsure" })} play={isUnsure} />
 <Story name="A secret stays secret" args={panel()} play={keepsSecret} />
