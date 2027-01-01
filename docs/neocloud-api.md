@@ -107,15 +107,15 @@ A refusal is `{"error":"..."}`. The text is for people and can change, so show i
 
 | Status | Meaning | What to do |
 | --- | --- | --- |
-| 400 | No app can have this name, the body names no version, or it broke off | Correct the request |
+| 400 | No app can have this name, the body names no version or is no test request, a number is wrong, or the body broke off | Correct the request |
 | 401 | The token is missing or wrong | Ask for another token, do not repeat |
 | 404 | There is no such app, or no such version of it | List again |
 | 404 or 405 with `"code":"unsupported"` | [This server has no such operation](#what-a-server-can-do) | Do without it |
 | 408 | The body took more than 5 minutes | Send it again |
-| 413 | The body has more than 8 MiB | Make the app smaller |
+| 413 | The body has more than 8 MiB, or a test request more than 1 MiB | Make it smaller |
 | 422 | The app does not run, or this is no archive. The version before stays live, but what `main.luau` wrote to the database stays too | Correct the app |
 | 500 | PostgreSQL fails, and the server may not know whether the change was made | [Look before you repeat](#when-you-do-not-know-what-a-change-did) |
-| 503 | Too many uploads at the same time | Send it again later |
+| 503 | Too many uploads at the same time, another version is tested, or the live version to test is still starting | Send it again later |
 
 What is between client and server can answer too, and not in JSON. So look at the status first, and do not fail over a body that is no JSON.
 
@@ -163,8 +163,96 @@ fi
 
 Send only `GET` to find out: another method could change something, and an answer to `HEAD` has no body, so also no code. Servers from before this code answer such a request with 404 and plain text, or with 405 and no body: take these for `unsupported` as well.
 
-There is no list of operations and no version of the API to ask for yet. [The decision](../decisions/2026-12-29-tell-clients-what-a-server-cannot-do.md) says how later operations announce themselves, and
-[#35](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/35) adds the list.
+`GET /api/capabilities` lists every operation of the server, so a client can show exactly those. Each is a method and a path, with `{app}` and `{version}` written literally:
+
+```sh
+if api "$NEOCLOUD_URL/api/capabilities" | grep -F '"GET /api/apps/{app}/logs"' > /dev/null; then
+  echo "this server has logs"
+fi
+```
+
+The answer has `operations`, `server_version` and `limits`, which are `upload_bytes`, `log_entries`, `test_request_bytes` and `test_answer_bytes`. Use `operations` to decide what to offer, and `server_version` for display. A
+server from before the list answers `unsupported`, and has [the five operations](#the-five-operations). [The decision](../decisions/2026-12-29-tell-clients-what-a-server-cannot-do.md) says how later
+operations announce themselves.
+
+## Find out what is wrong
+
+Four of these only read. [A test request](#send-a-test-request) runs the app, with all that the app does for it:
+
+| Request | Answer, with 200 |
+| --- | --- |
+| `GET /api/health` | `{"status":"ok","database":"ok","apps":{"running":1,"starting":0,"failed":0}}` |
+| `GET /api/apps/NAME` | `APP`, with `problem` |
+| `GET /api/apps/NAME/logs` | `{"logs":[ENTRY, ...]}`, the newest first. `?limit=10` gives fewer, from 1 to 100 |
+| `GET /api/apps/NAME/deployments/VERSION` | `VERSION`, with `entry`, `apis` and `files` |
+| `POST /api/apps/NAME/invoke` | What came of a test request |
+
+After [the release that does not start](#refusals), this shows the server, the app with its problem, the last two entries of its logs, and a version that is not live:
+
+```sh
+api "$NEOCLOUD_URL/api/health"
+api "$app"
+api "$app/logs?limit=2"
+api "$app/deployments/2"
+```
+
+- **Health** is 200 whenever the server can answer, and `status` says how it is: `ok`, or `degraded` while PostgreSQL fails to answer, when `database` is `failed`. It is about the server itself. `apps` counts the apps in each state.
+- **`problem`** is the `ENTRY` of the last change of the app if that failed, and `null` once a deployment or a rollback succeeds. `GET /api/apps/NAME` answers at once, also during a change.
+- **`apis`** lists the modules that the manifest names, and is `null` for an app without one. `files` lists the `path` and the size in `bytes` of each file. File contents and `vars` stay on the server. Like the list of versions, this waits for changes.
+
+### Logs
+
+`ENTRY` is `{"id":4,"at":"2026-12-29T04:47:06Z","level":"error","event":"deployment_failed","version":null,"message":"...","reason":"script_error","location":{"file":"main.luau","line":1}}`:
+
+- `event` is `deployed`, `rolled_back` or `started`, each with the level `info`, or `deployment_failed`, `rollback_failed` or `start_failed`, with `error`. While the app runs, it is `app_error`, or `app_warning`
+  with the level `warn`.
+- `version` is the number of the version, or `null` for a deployment that failed and for what an app reports before it has a number.
+- `reason` explains a failure, and `location` gives the source file and line when available:
+
+| `reason` | What to look at |
+| --- | --- |
+| `invalid_app` | The archive, the names of its files, or `neocloud.json` |
+| `script_error` | The line in `location`, which is there when the error names a line of the app |
+| `no_handler` | `main.luau` ended without `serve` or `on_request` |
+| `start_too_slow` | It took more than 10 seconds to get there |
+| `stopped` | The app closed its server, or its thread ended |
+| `database_failed` | PostgreSQL of the server |
+| `unconfirmed` | [Whether the change was made](#when-you-do-not-know-what-a-change-did) |
+
+**The logs explain what happened, why, and at which source line when available.** They use fixed texts, which keeps passwords and what users send out of them. The full text of an error is in the refusal of the
+deployment or rollback that failed, so keep that private. The full text of other errors and warnings, and what an app prints, is on the output of the server. For an error that an app without a manifest raises
+for a request, send a test request to see its answer.
+
+The server keeps the last 50 changes and 50 reports of each app in memory, until it restarts or the app is removed. `id` then starts at 1 again, and a gap in `id` shows that older entries have made room. The logs also
+explain a first deployment that failed: they answer 200, while `GET /api/apps/NAME` answers 404 until a deployment succeeds. The server keeps logs for up to 1,024 names, those that changed last.
+
+### Send a test request
+
+This asks version 2 while version 1 stays live:
+
+```sh
+api --json '{"version": 2, "method": "GET", "path": "/"}' "$app/invoke"
+```
+
+All fields are optional, but `null` is no way to leave one out, and is refused with 400. By default, `version` is the live one, `method` is `GET`, and `path` is `/`. The path starts behind the name of the app, and can have a query. `headers` is an object with texts, and `body` a text. Any other
+field is refused with 400. The answer has the `version`, whether it is `live`, and an `outcome`:
+
+| `outcome` | What else is there |
+| --- | --- |
+| `answered` | `status`, `headers` and `body` of the app. Up to 256 KiB of the body are shown, and `truncated` is true if there is more. `binary` is true if bytes that are not UTF-8 were replaced. As for any client, `body` is empty for `HEAD` and with the status 204 or 304 |
+| `no_answer` | The `status` that a client at the URL of the app would get, and `problem` with a `message` |
+| `not_started` | `problem` with `message`, `reason` and, when available, `location`, as in the logs |
+
+- **The live version does what it does for everyone.** A `POST` that orders something orders it. While it is still starting with the server, a test of it gets 503.
+- **Any other version runs in isolation**, and so does a live version that has failed. It starts in one VM with empty keys and values of its own, answers this request, and ends, so the data of the app and the registry stay as they are.
+  It runs without a database: a version whose `main.luau` uses SQL gives `not_started` here, and can still go live. One is tested at a time, and another gets 503. Its errors are on the output of the server.
+  An app that asks for the registry gets one of its own for the test, whatever `apps` shares. It has only what this version puts there, and ends with the test.
+- **The request goes straight to this app, inside the server.** Your token stays with the API, and the app sees the host `test.invalid`. `Authorization`, `Cookie`, `Host`, `Forwarded`, `X-Forwarded-...` and the headers of a connection
+  are refused with 400, so this tests what the app answers without a login.
+- The body of an answer is shown as the app gives it, so treat it as private if the app's data is. The value of `set-cookie` is `[redacted]`.
+- A test can wait for changes under way.
+- **Going away does not undo a test.** If the client disconnects, the server stops waiting for the answer. A version in isolation is stopped. A live version that has already taken the request can finish it, and what it changes stays. So look before
+  you repeat a test that changes something.
 
 ## Clean up
 
@@ -188,3 +276,5 @@ echo "it is gone"
 | PostgreSQL fails | 027: A database that does not answer holds up only the change. 029: A rollback that PostgreSQL does not keep changes nothing |
 | An operation that the server does not have | 030: An operation that the server does not have is told apart from an app that is not there |
 | Credentials in messages | 030: Credentials stay out of what the server says |
+| Why a release fails, and whether the next one works | [041](../requirements/features/041-find-out-why-a-release-fails.feature): A failed deployment is diagnosed, and the recovery is verified |
+| A test request | 041: A version that is not live gets no database in a test. 041: A test request cannot leave its app or pass for somebody |

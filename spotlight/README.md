@@ -27,3 +27,27 @@ echo "$work/out"
 ```
 
 [record.sh](record.sh) sets up each example. [m32.ts](m32.ts) contains the captions, commands and output checks for installation (#15), script tests (#16), distribution (#17), local packages (#18) and development reload (#19). These examples replay v0.0.2. For new work, use artifacts built from the change being demonstrated.
+
+## Record the NeoCloud API examples
+
+Use Linux x64, Docker and a locally built `neocloud`. Build the server from this checkout with the [repository toolchain](../AGENTS.md). The recording runs in a fresh container using a dedicated PostgreSQL cluster and loopback HTTP. Each run creates disposable credentials and fixtures.
+
+```bash
+set -eu
+git submodule update --init
+cargo build --locked -p neocloud
+work=$(mktemp -d)
+mkdir "$work/out"
+gh release download v0.4.0 -R flying-dice/spotlight -p 'spotlight-linux-x64*' -D "$work/tools"
+(cd "$work/tools" && echo "$(cat spotlight-linux-x64.sha256)  spotlight-linux-x64" | sha256sum -c -)
+cp "${CARGO_TARGET_DIR:-target}/debug/neocloud" "$work/tools/neocloud"
+docker build -f spotlight/server.Dockerfile -t neocloud-spotlight spotlight
+for issue in 35; do
+  docker run --rm --network none --shm-size=1g \
+    -v "$work/tools:/tools:ro" -v "$PWD:/src:ro" -v "$work/out:/out" \
+    neocloud-spotlight "$issue"
+done
+echo "$work/out"
+```
+
+[server.sh](server.sh) prepares the demo and [admin.ts](admin.ts) checks the results shown in the terminal. The `api` helper accepts a path below `/api/` followed by curl options and adds the operator header from a private file. Ticket #35 demonstrates diagnosis and recovery after a failed deployment.

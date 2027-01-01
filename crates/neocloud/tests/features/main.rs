@@ -8,6 +8,8 @@ mod contract;
 #[cfg(unix)]
 mod deploying;
 #[cfg(unix)]
+mod diagnosing;
+#[cfg(unix)]
 mod neighbours;
 #[cfg(unix)]
 mod releasing;

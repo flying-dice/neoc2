@@ -22,6 +22,12 @@ Feature: Write a client for NeoCloud
       {"error":"contract-example: ./main.luau:1: no"}
       {"error":"there is no version 7 of `contract-example`"}
       this server shows no cluster
+      this server has logs
+      {"apps":{"failed":0,"running":1,"starting":0},"database":"ok","status":"ok"}
+      {"name":"contract-example","path":"/apps/contract-example/","problem":{"at":"0000-00-00T00:00:00Z","event":"deployment_failed","id":4,"level":"error","location":{"file":"main.luau","line":1},"message":"the deployment failed: a script raised an error","reason":"script_error","version":null},"state":"running","version":1}
+      {"logs":[{"at":"0000-00-00T00:00:00Z","event":"deployment_failed","id":4,"level":"error","location":{"file":"main.luau","line":1},"message":"the deployment failed: a script raised an error","reason":"script_error","version":null},{"at":"0000-00-00T00:00:00Z","event":"rolled_back","id":3,"level":"info","message":"the version is live again","version":1}]}
+      {"apis":null,"deployed_at":"0000-00-00T00:00:00Z","entry":"main.luau","files":[{"bytes":63,"path":"main.luau"}],"live":false,"live_at":"0000-00-00T00:00:00Z","version":2}
+      {"binary":false,"body":"two","headers":{"content-type":"text/html"},"live":false,"outcome":"answered","status":200,"truncated":false,"version":2}
 
       {"error":"there is no app `contract-example`"}
       it is gone
@@ -64,7 +70,7 @@ Feature: Write a client for NeoCloud
       | refusal                         | request | status |
       | the release that does not start | 8       | 422    |
       | the rollback to version 7       | 9       | 404    |
-      | the read of the removed app     | 12      | 404    |
+      | the read of the removed app     | 18      | 404    |
 
   Scenario: An app lives through everything a client does to it
     Given a file `one/main.luau` containing:
@@ -118,11 +124,11 @@ Feature: Write a client for NeoCloud
 
     Examples:
       | request                        | status | operation                      | header                         |
-      | GET /api/apps/shop/logs        | 404    | GET /api/apps/shop/logs        | content-type: application/json |
+      | GET /api/apps/shop/secrets     | 404    | GET /api/apps/shop/secrets     | content-type: application/json |
       | GET /api/cluster?all=true      | 404    | GET /api/cluster               | content-type: application/json |
       | GET /api/                      | 404    | GET /api/                      | content-type: application/json |
       | PUT /api/apps                  | 405    | PUT /api/apps                  | allow: GET,HEAD                |
-      | GET /api/apps/shop             | 405    | GET /api/apps/shop             | allow: DELETE                  |
+      | PUT /api/apps/shop             | 405    | PUT /api/apps/shop             | allow: GET,HEAD,DELETE         |
       | PUT /api/apps/shop/deployments | 405    | PUT /api/apps/shop/deployments | allow: GET,HEAD,POST           |
 
   Scenario Outline: Nobody learns without the token what the server does not have
@@ -154,8 +160,10 @@ Feature: Write a client for NeoCloud
     Then the API answers 422 with `{"error":"shop: ./main.luau:1: no"}`
     And that answer has no credential
     When I send `GET /api/apps/shop/logs`
-    Then the API answers 404 with `{"code":"unsupported","error":"this server has no `GET /api/apps/shop/logs`"}`
+    Then the API answers 200
     And that answer has no credential
+    When I send `GET /api/apps/shop/secrets`
+    Then the API answers 404 with `{"code":"unsupported","error":"this server has no `GET /api/apps/shop/secrets`"}`
     Given something else has locked the database
     When I send `DELETE /api/apps/shop`
     Then the API answers 500 with `{"error":"the database of the server fails: nothing has changed"}`

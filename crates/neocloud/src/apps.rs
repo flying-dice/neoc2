@@ -17,7 +17,8 @@ use crate::{
     body::Rooms,
     database::Database,
     kv_store::KvStore,
-    running::RunningApp,
+    logs::{Failure, Logs, Reason},
+    running::{NotServing, RunningApp},
     services::Services,
 };
 
@@ -39,6 +40,8 @@ pub struct Apps {
     databases: Option<AppDatabases>,
     /// Of all apps. Each gets to its own part with its [`Services`].
     kv: Arc<KvStore>,
+    /// Of all apps, also of some that never got to run.
+    pub logs: Arc<Logs>,
     by_name: RwLock<BTreeMap<Name, Live>>,
     /// Also of apps that are gone, while something still holds their room.
     rooms: Mutex<BTreeMap<Name, Rooms>>,
@@ -74,15 +77,25 @@ impl State {
 
 pub enum NotStarted {
     /// With what is wrong with the app.
-    App(String),
+    App(NotServing),
     /// There is no database for this app now.
     Database(Name, AnyError),
+}
+
+impl NotStarted {
+    /// What operators may read of it.
+    pub fn failure(&self) -> Failure {
+        match self {
+            Self::App(not_serving) => not_serving.failure.clone(),
+            Self::Database(..) => Reason::Database.into(),
+        }
+    }
 }
 
 impl Display for NotStarted {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            Self::App(problem) => formatter.write_str(problem),
+            Self::App(not_serving) => not_serving.fmt(formatter),
             Self::Database(app, error) => write!(formatter, "{app}: {error}"),
         }
     }
@@ -95,6 +108,7 @@ impl Apps {
             port,
             databases,
             kv: Arc::new(kv),
+            logs: Arc::default(),
             by_name: RwLock::default(),
             rooms: Mutex::default(),
             changed: Notify::new(),
@@ -109,11 +123,38 @@ impl Apps {
         } else {
             None
         };
-        let rooms = self.rooms_of(&app.name);
-        let services = Arc::new(Services::new(&app, self.kv.clone()));
-        let running = RunningApp::start(app, rooms, self.vms, self.port, database, services).await;
-        let running = running.map_err(NotStarted::App)?;
+        let services = Services::with_logs(&app, self.kv.clone(), self.logs.clone());
+        let running = self.start_in(self.vms, app, database, services).await?;
         Ok(State::Running(Arc::new(running)))
+    }
+
+    /// In one VM, for a version that is kept and that only the caller sends requests to. It is never activated, and has nothing of the live one but the
+    /// limits of [`Self::rooms_of`]: no database, and a store and logs of its own, which are empty and end with it. What it publishes is only there.
+    pub async fn start_to_test(
+        &self,
+        app: Arc<App>,
+        version: Version,
+    ) -> Result<RunningApp, NotStarted> {
+        let store = Arc::new(KvStore::for_one_test());
+        let services = Services::with_logs(&app, store, Arc::default());
+        services.set_version(version);
+        let running = self.start_in(1, app, None, services).await?;
+        // Only for its own store, so that it finds its entry as it would once it is live.
+        running.services.go_live(version).await;
+        Ok(running)
+    }
+
+    async fn start_in(
+        &self,
+        vms: usize,
+        app: Arc<App>,
+        database: Option<Database>,
+        services: Services,
+    ) -> Result<RunningApp, NotStarted> {
+        let rooms = self.rooms_of(&app.name);
+        let services = Arc::new(services);
+        let running = RunningApp::start(app, rooms, vms, self.port, database, services).await;
+        running.map_err(NotStarted::App)
     }
 
     /// The same for all versions of an app, also one that is removed and deployed again, as long as something holds them. So a new version does not add to
@@ -221,6 +262,7 @@ fn uses_database(app: &App) -> bool {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use sqlx::postgres::PgConnectOptions;
 
     use super::*;
     use crate::{
@@ -295,6 +337,94 @@ mod tests {
         assert_eq!(services.registry_list(10).await, entry("2"));
         services.registry_put("apps", json!("3")).await.unwrap();
         assert_eq!(services.registry_list(10).await, entry("3"));
+    }
+
+    #[tokio::test]
+    async fn a_version_to_test_has_nothing_of_the_live_one() {
+        // Nothing listens there, so a start that asks for the database fails.
+        let server = PgConnectOptions::new_without_pgpass()
+            .host("127.0.0.1")
+            .port(1);
+        let databases = Some(AppDatabases::new(server));
+        let apps = Apps::new(1, 0, databases, KvStore::in_memory());
+        let name = Name::new("apps").unwrap();
+        let live = json!("live");
+        apps.kv.put(&name, "a", &live).await.unwrap();
+        apps.kv.registry_put(&name, "apps", &live).await.unwrap();
+        apps.logs.open(&name);
+
+        let manifest = r#"{
+            "app": "apps",
+            "apis": ["neocloud:http", "neocloud:kv", "neocloud:sql"],
+            "resources": { "kv": { "registry": { "share": "*" } } },
+            "resource_allowlist": ["kv://apps/registry"]
+        }"#;
+        let script = "local kv = require('@neocloud/kv')
+            assert(kv.get('a') == nil)
+            kv.put('a', 'tested')
+            local ok, problem = pcall(require('@neocloud/sql').query, 'SELECT 1')
+            assert(not ok and string.find(problem, 'has no database', 1, true), problem)
+            local registry = require('kv://apps/registry')
+            assert(registry:list():len() == 0)
+            registry:put('apps', { title = 'tested' })
+            require('@neocloud/http').on_request(function() end)";
+        let files = BTreeMap::from([
+            (MAIN.to_owned(), script.as_bytes().to_vec()),
+            (manifest::FILE.to_owned(), manifest.into()),
+        ]);
+        let app = Arc::new(App::new(name.clone(), AppFiles::from(files)).unwrap());
+        // The second one also has nothing of the first.
+        for _ in 0..2 {
+            let tested = apps.start_to_test(app.clone(), Version::FIRST).await;
+            let tested = tested.unwrap_or_else(|problem| panic!("{problem}"));
+            let services = &tested.services;
+            assert_eq!(services.kv_get("a").await, Ok(Some(json!("tested"))));
+            let own = vec![("apps".to_owned(), json!({ "title": "tested" }))];
+            assert_eq!(services.registry_list(10).await, Ok(own));
+            services.report_failure(Reason::Stopped.into());
+        }
+
+        assert!(apps.get(&name).is_none());
+        assert_eq!(apps.kv.get(&name, "a").await, Ok(Some(live.clone())));
+        let entries = apps.kv.registry_list(&name, 10).await;
+        assert_eq!(entries, Ok(vec![("apps".to_owned(), live)]));
+        assert!(apps.logs.read(&name, 10).unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_publisher_to_test_has_only_its_own_entry() {
+        let apps = Apps::new(1, 0, None, KvStore::in_memory());
+        let owner = Name::new("apps").unwrap();
+        let live = json!("live");
+        apps.kv.registry_put(&owner, "apps", &live).await.unwrap();
+
+        let manifest = r#"{
+            "apis": ["neocloud:http"],
+            "resource_allowlist": ["kv://apps/registry"]
+        }"#;
+        let script = "local registry = require('kv://apps/registry')
+            assert(registry:list():len() == 0)
+            registry:put('notes', 'started')
+            require('@neocloud/http').on_request(function() end)";
+        let files = BTreeMap::from([
+            (MAIN.to_owned(), script.as_bytes().to_vec()),
+            (manifest::FILE.to_owned(), manifest.into()),
+        ]);
+        let app = App::new(Name::new("notes").unwrap(), AppFiles::from(files)).unwrap();
+        let tested = apps.start_to_test(Arc::new(app), Version::FIRST).await;
+        let tested = tested.unwrap_or_else(|problem| panic!("{problem}"));
+        let services = &tested.services;
+        let own = |value: &str| Ok(vec![("notes".to_owned(), json!(value))]);
+        assert_eq!(services.registry_list(10).await, own("started"));
+        // As a request does.
+        services
+            .registry_put("notes", json!("asked"))
+            .await
+            .unwrap();
+        assert_eq!(services.registry_list(10).await, own("asked"));
+
+        let entries = apps.kv.registry_list(&owner, 10).await;
+        assert_eq!(entries, Ok(vec![("apps".to_owned(), live)]));
     }
 
     #[test]

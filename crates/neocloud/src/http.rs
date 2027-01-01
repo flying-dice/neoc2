@@ -32,13 +32,15 @@ use crate::{
     apps::{self, Apps},
     assets,
     body::Body,
+    running::RunningApp,
     serving::{Answer, Head, NoAnswer},
 };
 
 const APPS: &str = "/apps/";
 /// In bytes, as Lute has it for a whole head. Reading a query can copy a value once for each time that its name comes, before the limit of a VM counts it.
-const LONGEST_URL: usize = 4 << 10;
-const LARGEST_BODY: usize = 8 << 20;
+pub const LONGEST_URL: usize = 4 << 10;
+pub const LARGEST_BODY: usize = 8 << 20;
+const NO_ROOM: &str = "the app has no room for the body now";
 /// Until the whole head has come, also of the next request on a connection.
 const LONGEST_HEAD: Duration = Duration::from_secs(10);
 /// For an app that starts with the server.
@@ -82,7 +84,7 @@ pub async fn serve(listener: TcpListener, router: Router) -> Result<Infallible, 
     }
 }
 
-type Refusal = (StatusCode, String);
+pub type Refusal = (StatusCode, String);
 
 async fn answer(State(apps): State<Arc<Apps>>, request: Request) -> Response {
     match answer_from_app(&apps, request).await {
@@ -139,8 +141,16 @@ async fn answer_from_app(apps: &Apps, request: Request) -> Result<Response, Refu
         headers: headers.collect(),
     };
     let room = app.rooms.bodies.clone();
-    let no_room = "the app has no room for the body now";
-    let body = read_body(body, LONGEST_BODY, room, no_room).await?;
+    let body = read_body(body, LONGEST_BODY, room, NO_ROOM).await?;
+    ask(&app, head, body).await
+}
+
+pub fn no_room() -> Refusal {
+    (StatusCode::SERVICE_UNAVAILABLE, NO_ROOM.to_owned())
+}
+
+/// What the scripts of the app answer, as a client gets it.
+pub async fn ask(app: &RunningApp, head: Head, body: Body) -> Result<Response, Refusal> {
     let answer = app.answer(head, body).await.map_err(|problem| {
         let (status, problem) = match problem {
             NoAnswer::Stopped => (

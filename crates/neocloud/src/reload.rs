@@ -140,7 +140,7 @@ impl Reload {
                 self.live = app;
                 Some(Ok(()))
             }
-            Err(NotStarted::App(problem)) => Some(Err(problem)),
+            Err(NotStarted::App(not_serving)) => Some(Err(not_serving.problem)),
             Err(problem @ NotStarted::Database(..)) => {
                 let problem = problem.to_string();
                 let is_new = earlier.is_none_or(|earlier| earlier.reported != problem);

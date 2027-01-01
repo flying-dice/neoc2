@@ -3,7 +3,7 @@
 use std::{
     collections::HashMap,
     ffi::CString,
-    fmt::Display,
+    fmt::{self, Display},
     io::{self, Write},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
@@ -24,6 +24,7 @@ use crate::{
     app::App,
     body::{Body, Rooms},
     database::{self, Database},
+    logs::{Failure, Reason},
     platform,
     queue::{Queue, Refused},
     sandbox::Packages,
@@ -60,6 +61,30 @@ impl Drop for RunningApp {
     }
 }
 
+/// Why an app does not get requests.
+#[derive(Debug)]
+pub struct NotServing {
+    /// As it was said, which can have anything in it that the app knows.
+    pub problem: String,
+    /// The same without that.
+    pub failure: Failure,
+}
+
+impl NotServing {
+    fn new(problem: impl Into<String>, reason: Reason) -> Self {
+        Self {
+            problem: problem.into(),
+            failure: reason.into(),
+        }
+    }
+}
+
+impl Display for NotServing {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.problem)
+    }
+}
+
 impl RunningApp {
     /// Returns once the app serves in each VM. `port` is the one of the server, and `database` the app's own, which closes after its last VM.
     pub async fn start(
@@ -69,7 +94,7 @@ impl RunningApp {
         port: u16,
         database: Option<Database>,
         services: Arc<Services>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, NotServing> {
         // If the start fails, dropping this stops the VMs.
         let running = Self {
             app: app.clone(),
@@ -78,7 +103,10 @@ impl RunningApp {
             requests: Arc::new(Queue::new(WAITING_REQUESTS)),
             stops: Arc::default(),
         };
-        let fail = |problem: String| format!("{}: {problem}", app.name);
+        let fail = |NotServing { problem, failure }| NotServing {
+            problem: format!("{}: {problem}", app.name),
+            failure,
+        };
         let threads = SharedThreads::new(Pool::CONNECTIONS as usize);
         // With a database one after another, since `main.luau` can prepare tables and functions there. PostgreSQL fails if several do so at once, also
         // with `IF NOT EXISTS` or `OR REPLACE`.
@@ -106,16 +134,17 @@ impl RunningApp {
                     .stack_size(Vm::STACK_SIZE);
                 thread
                     .spawn(move || vm.keep_running())
-                    .map_err(|error| error.to_string())?;
+                    .map_err(|error| NotServing::new(error.to_string(), Reason::Stopped))?;
             }
             // Only the threads have it then, so that `recv` ends with them.
             drop(started);
             for _ in 0..count {
                 // Each thread tells it once, unless there was a panic.
                 let started = starts.recv().await;
-                started.unwrap_or_else(|| Err("it stopped while it started".to_owned()))?;
+                let stopped = || NotServing::new("it stopped while it started", Reason::Stopped);
+                started.unwrap_or_else(|| Err(stopped()))?;
             }
-            Ok(())
+            Ok::<_, NotServing>(())
         };
         let mut left = vms;
         while left > 0 {
@@ -125,7 +154,8 @@ impl RunningApp {
             let started = started.unwrap_or_else(|_| {
                 let seconds = LONGEST_START.as_secs();
                 let start = start_of(&app);
-                Err(format!("it has not come to {start} in {seconds} seconds"))
+                let problem = format!("it has not come to {start} in {seconds} seconds");
+                Err(NotServing::new(problem, Reason::TooSlow))
             });
             started.map_err(fail)?;
         }
@@ -203,7 +233,7 @@ struct AppVm {
     database: Option<Database>,
     /// For queries of `@sqlx`, one for each connection. So those that wait hold up no other app.
     threads: SharedThreads,
-    started: mpsc::UnboundedSender<Result<(), String>>,
+    started: mpsc::UnboundedSender<Result<(), NotServing>>,
 }
 
 impl AppVm {
@@ -214,24 +244,36 @@ impl AppVm {
             let start = Instant::now();
             let result = self.run_once(&was_started);
             if !was_started.load(Relaxed) {
-                let no_start = || format!("it ended without {}", start_of(&self.app));
-                let problem = result.err().unwrap_or_else(no_start);
-                let _ = self.started.send(Err(problem));
+                // With a manifest, a script of the platform says the same.
+                let no_start = format!("it ended without {}", start_of(&self.app));
+                let not_serving = match result {
+                    Err(problem) if problem != no_start => NotServing {
+                        failure: Failure::of_script(&self.app, &problem),
+                        problem,
+                    },
+                    _ => NotServing::new(no_start, Reason::NoHandler),
+                };
+                let _ = self.started.send(Err(not_serving));
                 return;
             }
             if self.requests.is_closed() {
                 return;
             }
-            let ended = "it has closed its server, and starts again";
-            tell(&self.app, result.err().unwrap_or_else(|| ended.to_owned()));
+            match result {
+                Ok(()) => {
+                    tell(&self.app, "it has closed its server, and starts again");
+                    self.services.report_failure(Reason::Stopped.into());
+                }
+                Err(problem) => tell_error(&self.app, &self.services, &problem),
+            }
             thread::sleep(TIME_PER_START.saturating_sub(start.elapsed()));
         }
     }
 
     fn run_once(&self, was_started: &Arc<AtomicBool>) -> Result<(), String> {
         let mut vm = Vm::new()?;
-        let app = self.app.clone();
-        vm.report_failed_tasks(move |error| tell(&app, error));
+        let (app, services) = (self.app.clone(), self.services.clone());
+        vm.report_failed_tasks(move |error| tell_error(&app, &services, &error));
         let is_for_platform = self.app.manifest.is_some();
         if is_for_platform {
             platform::add_require(&mut vm, self.app.clone())?;
@@ -280,6 +322,12 @@ fn start_of(app: &App) -> &'static str {
     } else {
         "`serve` of `@lute/net/server`"
     }
+}
+
+/// The whole error is for whoever has the server. Operators read only where it was.
+fn tell_error(app: &App, services: &Services, problem: &str) {
+    tell(app, problem);
+    services.report_failure(Failure::of_script(app, problem));
 }
 
 /// Goes on if nobody can read it.

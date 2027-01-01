@@ -113,6 +113,11 @@ impl Manifest {
         Ok(())
     }
 
+    /// The modules that the app gets, by their names in [`OFFERED`].
+    pub fn apis(&self) -> &[&'static str] {
+        &self.apis
+    }
+
     /// Whether the app gets this module, by its name in [`OFFERED`].
     pub fn grants(&self, module: &str) -> bool {
         self.apis.contains(&module)
