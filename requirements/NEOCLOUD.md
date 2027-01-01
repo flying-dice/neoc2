@@ -204,7 +204,7 @@ tar -czf hello.tar.gz -C hello . &&
 ```
 
 The name in this URL is the app that it replaces, and the one in `/apps/hello/`. If the manifest names `hello`, a deployment as `hello-preview` answers 422, and `dev~hello` is no name and answers 400.
-The server never deploys to another name than the one that was sent. For a preview, use a second server with its own PostgreSQL, and the same name.
+The server never deploys to another name than the one that was sent. To try a version with data, use a second server with its own PostgreSQL, and the same name. A release can also [answer a preview](#follow-releases) on the same server.
 
 The version starts before it is kept, and gets requests only after that. If it does not start, the one before stays live.
 
@@ -303,6 +303,17 @@ Secrets stay encrypted with the key that they were sent with, so a new key needs
 5. Keep the old key for as long as you keep backups that were made with it.
 
 If the old key may have leaked, rotate the secrets themselves too.
+
+#### Follow releases
+
+An app can [follow the releases of a repository on GitHub](features/043-follow-the-releases-of-an-app.feature). The server fetches a public release when it is told to, or takes the archive from CI:
+
+- The first release of a source waits for an operator, who can preview it and then promotes exactly that content from that source, with all that it asks for.
+- Later ones wait too, or take over by themselves with `automatic`. One that asks for more than the live version has always waits.
+- The live version goes on until the next one has started. A release that is announced again is not deployed again, and does not replace a newer one.
+- A pin keeps the app on one release, and a rollback pauses automatic updates until an operator resumes them or promotes a release.
+
+[Follow the releases of an app](../docs/neocloud-releases.md) has the requests, from the first installation to a rollback.
 
 #### Many cores and little address space
 

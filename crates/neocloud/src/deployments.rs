@@ -1,5 +1,7 @@
 //! What operators do with apps. It keeps them in a [`Store`], so that they are there again after a restart.
 
+mod releases;
+
 use std::{
     collections::BTreeMap,
     future::Future,
@@ -12,11 +14,15 @@ use tokio::{
     task::spawn_blocking,
 };
 
+pub use releases::{NotReleased, Promotion, SourceChange};
+
 use crate::{
     access::AccessChange,
     app::{App, Name, Version},
     apps::{AnyError, Apps, Live, NotStarted, State},
     body::Body,
+    feed::{self, Feed},
+    github::Source,
     logs::{Event, Failure, Reason},
     policy::{Change, Policy, PolicyError, Report, SecretKey},
     running::{NotServing, RunningApp},
@@ -38,6 +44,25 @@ pub struct KeptVersion {
     pub live_at: String,
 }
 
+/// The release that a version was deployed from.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KeptRelease {
+    pub source: Source,
+    pub tag: String,
+    /// Of its archive. `None` for a version from before this was kept.
+    pub sha256: Option<String>,
+}
+
+impl KeptRelease {
+    /// Its tag and digest, as [`Feed::rolled_back`] takes them. `None` for another source, where the same tag means something else.
+    pub fn within(&self, source: &Source) -> Option<(&str, Option<&str>)> {
+        (self.source == *source).then_some((self.tag.as_str(), self.sha256.as_deref()))
+    }
+}
+
+/// With the archive of the candidate, if there is one.
+type KeptFeed = (Feed, Option<Vec<u8>>);
+
 /// Where deployed apps are kept, with their versions. Each change is made as a whole or not at all, and none takes for ever.
 ///
 /// A change that gets a policy was decided with it. It fails and changes nothing if the app's policy is another one by now: see [`Policy::stamp`].
@@ -45,16 +70,19 @@ pub trait Store: Send + Sync + 'static {
     /// Fails if it does not answer now.
     fn check(&self) -> impl Future<Output = Result<(), AnyError>> + Send;
     /// As a new version of the app, which is the live one from now on. Of those before, only the ones that were live last stay. `policy` takes the place of
-    /// the app's earlier one.
+    /// the app's earlier one. `release` has the feed once this version is live, which has no candidate, with the source and the tag that the version is from.
+    /// Without it, an operator has sent the version, and a feed that the app has is paused.
     fn save(
         &self,
         app: &App,
         policy: &Policy,
+        release: Option<(&Feed, &Source, &str)>,
     ) -> impl Future<Output = Result<Version, NotStored>> + Send;
-    /// Makes a version that is kept the live one. Fails if it is not there.
+    /// Makes a version that is kept the live one, and pauses a feed that the app has. `app` is that version. Fails if the version is not there.
+    /// If the feed refuses the release of that version, the error in [`NotStored::Failed`] is its [`crate::feed::Refusal`].
     fn make_live(
         &self,
-        name: &Name,
+        app: &App,
         version: Version,
         policy: &Policy,
     ) -> impl Future<Output = Result<(), NotStored>> + Send;
@@ -71,6 +99,12 @@ pub trait Store: Send + Sync + 'static {
         &self,
         name: &Name,
     ) -> impl Future<Output = Result<Vec<KeptVersion>, AnyError>> + Send;
+    /// `None` if the version is not from a release, or not there. Waits for a change before, as [`Self::policy`] does.
+    fn version_release(
+        &self,
+        name: &Name,
+        version: Version,
+    ) -> impl Future<Output = Result<Option<KeptRelease>, AnyError>> + Send;
     /// `None` if the app has none, as one that was deployed before there were any. Waits for a change before that is still going on, even if that was
     /// [`NotStored::Unsure`].
     fn policy(&self, name: &Name) -> impl Future<Output = Result<Option<Policy>, AnyError>> + Send;
@@ -80,8 +114,17 @@ pub trait Store: Send + Sync + 'static {
         name: &Name,
         policy: &mut Policy,
     ) -> impl Future<Output = Result<(), NotStored>> + Send;
-    /// All its versions and its policy. Nothing happens if there is none.
-    fn remove(&self, name: &Name) -> impl Future<Output = Result<(), NotStored>> + Send;
+    /// Where the releases of an app come from, with the archive of the candidate if there is one. `None` if the app follows none.
+    fn feed(&self, name: &Name) -> impl Future<Output = Result<Option<KeptFeed>, AnyError>> + Send;
+    /// `archive` takes the place of the one before, and is there exactly if `feed` has a candidate. The app need not have a version yet.
+    fn put_feed(
+        &self,
+        name: &Name,
+        feed: &Feed,
+        archive: Option<&[u8]>,
+    ) -> impl Future<Output = Result<(), NotStored>> + Send;
+    /// All its versions, its policy and its feed. Nothing happens if there is none. Gives whether there was a feed.
+    fn remove(&self, name: &Name) -> impl Future<Output = Result<bool, NotStored>> + Send;
 }
 
 /// For each app that runs, the revision of the policy that it has started with.
@@ -165,7 +208,12 @@ impl NotDeployed {
             Self::DoesNotRun(not_serving) => not_serving.failure.clone(),
             // `GET /api/apps/{app}/access` says what is missing.
             Self::NotAllowed(_) => Reason::NotAllowed.into(),
-            Self::NotStored(NotStored::Failed(_)) => Reason::Database.into(),
+            Self::NotStored(NotStored::Failed(error)) => {
+                match error.downcast_ref::<feed::Refusal>() {
+                    Some(feed::Refusal::TagReplaced) => Reason::TagReplaced.into(),
+                    _ => Reason::Database.into(),
+                }
+            }
             Self::NotStored(NotStored::Unsure(_)) => Reason::Unconfirmed.into(),
         }
     }
@@ -360,7 +408,7 @@ impl<S: Store> Deployments<S> {
                 policy
             }
         };
-        self.take_over(revisions, app, &policy, None).await
+        self.take_over(revisions, app, &policy, None, None).await
     }
 
     /// `kept` is as for [`Self::take_over`].
@@ -392,33 +440,40 @@ impl<S: Store> Deployments<S> {
             return Err(NotRolledBack::NoApp);
         }
         let not_stored = |problem| NotRolledBack::NotDeployed(NotDeployed::NotStored(problem));
+        // The start of a version can change the data of the app, which no refusal by the store undoes.
+        self.check_rollback(name, version)
+            .await
+            .map_err(not_stored)?;
         let app = self.store.load(name, version).await;
         let app = app.map_err(|error| not_stored(NotStored::Failed(error)))?;
         let app = app.ok_or(NotRolledBack::NoVersion)?;
         let policy = self.policy_before(name).await.map_err(not_stored)?;
         // Without one, it gets nothing.
         let policy = policy.unwrap_or_else(|| Policy::new(name.clone()));
-        let taken_over = self.take_over(revisions, app, &policy, Some(version)).await;
+        let taken_over = self
+            .take_over(revisions, app, &policy, Some(version), None)
+            .await;
         taken_over.map_err(NotRolledBack::NotDeployed)?;
         Ok(())
     }
 
     /// Starts `app`, keeps it as the live version, and only then gives it the requests, so that a failure leaves the one before. `kept` is its version if
-    /// the store has it already. The caller holds `changing`, which has `revisions`, and notes a failure.
+    /// the store has it already, and `release` is as for [`Store::save`]. The caller holds `changing`, which has `revisions`, and notes a failure.
     async fn take_over(
         &self,
         revisions: &mut Revisions,
         app: App,
         policy: &Policy,
         kept: Option<Version>,
+        release: Option<(&Feed, &Source, &str)>,
     ) -> Result<Version, NotDeployed> {
         let (started, revision) = self.start(&app, policy).await?;
         let version = match kept {
             Some(version) => {
-                let made = self.store.make_live(&app.name, version, policy).await;
+                let made = self.store.make_live(&app, version, policy).await;
                 made.map(|()| version)
             }
-            None => self.store.save(&app, policy).await,
+            None => self.store.save(&app, policy, release).await,
         };
         let version = version.map_err(NotDeployed::NotStored)?;
         // Every return before this drops what the new version has published.
@@ -617,12 +672,12 @@ impl<S: Store> Deployments<S> {
         Ok((!kept.is_empty()).then_some((version, kept)))
     }
 
-    /// `false` if there is none.
+    /// `false` if there is none. An app that only has a source, and no version yet, is there too.
     pub async fn remove(&self, name: &Name) -> Result<bool, NotStored> {
         let mut revisions = self.changing.lock().await;
-        self.store.remove(name).await?;
+        let had_feed = self.store.remove(name).await?;
         revisions.remove(name);
-        let was_there = self.apps.remove(name).await;
+        let was_there = self.apps.remove(name).await || had_feed;
         if was_there {
             self.apps.logs.remove(name);
         }
@@ -633,6 +688,7 @@ impl<S: Store> Deployments<S> {
 #[cfg(test)]
 mod tests {
     use std::{
+        collections::BTreeSet,
         pin::pin,
         sync::{
             MutexGuard, PoisonError,
@@ -656,8 +712,11 @@ mod tests {
     use crate::{
         api,
         app::{AppFiles, MAIN},
+        feed::Refusal,
+        github,
         kv_store::KvStore,
         manifest,
+        policy::Capability,
         services::Services,
         serving::Head,
     };
@@ -675,7 +734,7 @@ mod tests {
         Body::new(Arc::new(Semaphore::new(1 << 20)))
     }
 
-    /// A catalogue in memory. Its changes change only policies, so that only [`Deployments`] keeps a late load from undoing them.
+    /// A catalogue in memory. Its changes change only policies and feeds, so that only [`Deployments`] keeps a late load from undoing them. It pauses no feed.
     #[derive(Default)]
     struct Kept {
         /// `None` if they cannot be read.
@@ -696,6 +755,9 @@ mod tests {
         written: AtomicI64,
         /// Takes the place of the policy that is read next, right after that.
         late: std::sync::Mutex<Option<Policy>>,
+        feeds: std::sync::Mutex<BTreeMap<Name, KeptFeed>>,
+        /// By the number of the version.
+        releases: std::sync::Mutex<BTreeMap<(Name, u32), KeptRelease>>,
         /// Whether versions have a manifest. That of version 3 also requests keys and values.
         has_manifests: bool,
     }
@@ -718,6 +780,14 @@ mod tests {
             self.policies.lock().unwrap_or_else(PoisonError::into_inner)
         }
 
+        fn feeds(&self) -> MutexGuard<'_, BTreeMap<Name, KeptFeed>> {
+            self.feeds.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+
+        fn releases(&self) -> MutexGuard<'_, BTreeMap<(Name, u32), KeptRelease>> {
+            self.releases.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+
         fn check_policy(&self, name: &Name, policy: &Policy) -> Result<(), NotStored> {
             let current = self.policies().get(name).and_then(Policy::stamp);
             if current == policy.stamp() {
@@ -738,20 +808,38 @@ mod tests {
             Ok(())
         }
 
-        async fn save(&self, app: &App, policy: &Policy) -> Result<Version, NotStored> {
+        async fn save(
+            &self,
+            app: &App,
+            policy: &Policy,
+            release: Option<(&Feed, &Source, &str)>,
+        ) -> Result<Version, NotStored> {
             self.keep(&app.name, 2)?;
             self.put_policy(&app.name, &mut policy.clone()).await?;
+            let key = (app.name.clone(), 2);
+            self.releases().remove(&key);
+            if let Some((feed, source, tag)) = release {
+                assert_eq!(feed.wanted().0, source);
+                assert_eq!(feed.summary()["live"], tag);
+                let kept = KeptRelease {
+                    source: source.clone(),
+                    tag: tag.to_owned(),
+                    sha256: feed.digest(tag).map(str::to_owned),
+                };
+                self.releases().insert(key, kept);
+                self.put_feed(&app.name, feed, None).await?;
+            }
             Ok(version(2))
         }
 
         async fn make_live(
             &self,
-            name: &Name,
+            app: &App,
             kept: Version,
             policy: &Policy,
         ) -> Result<(), NotStored> {
-            self.check_policy(name, policy)?;
-            self.keep(name, kept.number())
+            self.check_policy(&app.name, policy)?;
+            self.keep(&app.name, kept.number())
         }
 
         async fn live(&self) -> Result<Vec<(Name, Version)>, AnyError> {
@@ -807,6 +895,15 @@ mod tests {
             }])
         }
 
+        async fn version_release(
+            &self,
+            name: &Name,
+            version: Version,
+        ) -> Result<Option<KeptRelease>, AnyError> {
+            let key = (name.clone(), version.number());
+            Ok(self.releases().get(&key).cloned())
+        }
+
         async fn policy(&self, name: &Name) -> Result<Option<Policy>, AnyError> {
             let policy = self.policies().get(name).cloned();
             let late = self.late.lock().unwrap().take();
@@ -822,9 +919,27 @@ mod tests {
             Ok(())
         }
 
-        async fn remove(&self, name: &Name) -> Result<(), NotStored> {
-            self.policies().remove(name);
+        async fn feed(&self, name: &Name) -> Result<Option<KeptFeed>, AnyError> {
+            Ok(self.feeds().get(name).cloned())
+        }
+
+        async fn put_feed(
+            &self,
+            name: &Name,
+            feed: &Feed,
+            archive: Option<&[u8]>,
+        ) -> Result<(), NotStored> {
+            assert_eq!(feed.candidate().is_some(), archive.is_some());
+            let kept = (feed.clone(), archive.map(<[u8]>::to_vec));
+            self.feeds().insert(name.clone(), kept);
             Ok(())
+        }
+
+        async fn remove(&self, name: &Name) -> Result<bool, NotStored> {
+            let had_feed = self.feeds().remove(name).is_some();
+            self.policies().remove(name);
+            self.releases().retain(|(app, _), _| app != name);
+            Ok(had_feed)
         }
     }
 
@@ -886,17 +1001,19 @@ mod tests {
         deployments: &Deployments<Kept>,
         name: &str,
     ) -> Result<Version, NotDeployed> {
+        let archive = archive_of(&script("deployed"));
+        deployments.deploy(Name::new(name).unwrap(), archive).await
+    }
+
+    fn archive_of(script: &[u8]) -> Body {
         let mut archive = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
-        let script = script("deployed");
         let mut header = tar::Header::new_gnu();
         header.set_size(script.len() as u64);
-        archive
-            .append_data(&mut header, MAIN, script.as_slice())
-            .unwrap();
+        archive.append_data(&mut header, MAIN, script).unwrap();
         let mut body = body();
         body.add(&archive.into_inner().unwrap().finish().unwrap())
             .unwrap();
-        deployments.deploy(Name::new(name).unwrap(), body).await
+        body
     }
 
     async fn remove(deployments: &Deployments<Kept>, name: &str) {
@@ -1272,6 +1389,29 @@ mod tests {
         assert!(deployments.apps.logs.read(&shop, 1).is_none());
     }
 
+    #[tokio::test]
+    async fn a_rollback_to_a_replaced_tag_is_no_problem_of_the_database() {
+        for (failure, reason) in [
+            (
+                (|_| NotStored::Failed(Refusal::TagReplaced.into())) as fn(AnyError) -> NotStored,
+                "tag_replaced",
+            ),
+            (NotStored::Failed, "database_failed"),
+        ] {
+            let deployments = with_store(Kept {
+                names: Some(&["shop"]),
+                failure: Some(failure),
+                ..Kept::default()
+            });
+            assert!(deployments.restore().await.is_ok());
+            answer_of(&deployments, "shop").await;
+            assert!(roll_back(&deployments, 3).await.is_err());
+            let problem = problem_of(&deployments).unwrap();
+            assert_eq!(problem["event"], "rollback_failed");
+            assert_eq!(problem["reason"], reason);
+        }
+    }
+
     /// `shop` and `notes`, with manifests, as after a start of the server with these policies.
     async fn with_manifests(policies: BTreeMap<Name, Policy>) -> Arc<Deployments<Kept>> {
         let deployments = with_store(Kept {
@@ -1407,6 +1547,324 @@ mod tests {
         change(&deployments, "shop", r#"{ "withdraw": ["@neocloud/env"] }"#).await;
         for number in [1, 4] {
             assert!(not_allowed(to_test(&deployments, number).await));
+        }
+    }
+
+    /// Of an app without a manifest. Gives what the operator sees then.
+    async fn push(deployments: &Deployments<Kept>, tag: &str, script: &[u8]) -> Value {
+        let source = Source::new("flying-dice/shop", "shop.tar.gz").unwrap();
+        let shop = Name::new("shop").unwrap();
+        let archive = archive_of(script);
+        let pushed = deployments.push(&shop, source, tag.to_owned(), archive);
+        pushed.await.ok().expect("the release is refused")
+    }
+
+    /// The candidate that `seen` has.
+    async fn promote(
+        deployments: &Deployments<Kept>,
+        seen: &Value,
+        grant: &[Capability],
+    ) -> Result<Value, NotReleased> {
+        let text = |name: &str| seen["candidate"][name].as_str().unwrap().to_owned();
+        let of_source = |name: &str| seen[name].as_str().unwrap();
+        let promotion = Promotion {
+            source: Source::new(of_source("repository"), of_source("asset")).unwrap(),
+            tag: text("tag"),
+            sha256: text("sha256"),
+            grant: BTreeSet::from_iter(grant.iter().copied()),
+        };
+        let shop = Name::new("shop").unwrap();
+        deployments.promote(&shop, promotion).await
+    }
+
+    /// Lets `shop` follow a repository, with automatic updates.
+    async fn follow(deployments: &Deployments<Kept>, repository: &str) {
+        let change = SourceChange {
+            source: Source::new(repository, "shop.tar.gz").unwrap(),
+            automatic: true,
+            pinned: None,
+            resume: false,
+        };
+        let shop = Name::new("shop").unwrap();
+        assert!(deployments.set_source(&shop, change).await.is_ok());
+    }
+
+    /// An app that is new, with automatic updates.
+    async fn following() -> Arc<Deployments<Kept>> {
+        let deployments = with_store(Kept::default());
+        follow(&deployments, "flying-dice/shop").await;
+        deployments
+    }
+
+    #[tokio::test]
+    async fn a_promotion_is_only_for_the_source_that_was_seen() {
+        let deployments = following().await;
+        let shop = Name::new("shop").unwrap();
+        let seen = push(&deployments, "v1", &script("one")).await;
+        follow(&deployments, "flying-dice/mirror").await;
+        let mirror = Source::new("flying-dice/mirror", "shop.tar.gz").unwrap();
+        let archive = archive_of(&script("one"));
+        let pushed = deployments.push(&shop, mirror, "v1".to_owned(), archive);
+        let now = pushed.await.ok().expect("the release is refused");
+        // Only the source tells them apart.
+        assert_eq!(now["candidate"]["sha256"], seen["candidate"]["sha256"]);
+
+        let refused = promote(&deployments, &seen, &[Capability::Legacy]).await;
+        assert!(matches!(
+            refused,
+            Err(NotReleased::Refused(Refusal::OtherSource))
+        ));
+        assert_eq!(live_version(&deployments), None);
+        let source = deployments.source(&shop).await.ok().unwrap();
+        assert_eq!(source, now);
+
+        let promoted = promote(&deployments, &now, &[Capability::Legacy]).await;
+        assert_eq!(promoted.ok().unwrap()["live"], "v1");
+    }
+
+    #[tokio::test]
+    async fn a_rollback_to_a_replaced_tag_starts_nothing() {
+        let deployments = following().await;
+        let shop = Name::new("shop").unwrap();
+        let seen = push(&deployments, "v1", &script("one")).await;
+        let promoted = promote(&deployments, &seen, &[Capability::Legacy]).await;
+        assert!(promoted.is_ok());
+        let replaced = KeptRelease {
+            source: Source::new("flying-dice/shop", "shop.tar.gz").unwrap(),
+            tag: "v1".to_owned(),
+            sha256: Some(github::hash(b"other")),
+        };
+        let key = (shop.clone(), BROKEN);
+        deployments
+            .store
+            .releases()
+            .insert(key.clone(), replaced.clone());
+        // So that a policy that is read or made before the check shows.
+        let policies = std::mem::take(&mut *deployments.store.policies());
+        let feeds = deployments.store.feeds().clone();
+        let before = loaded(&deployments);
+
+        // This version fails once it starts, which would be another problem.
+        let refused = roll_back(&deployments, BROKEN).await;
+        let Err(NotRolledBack::NotDeployed(NotDeployed::NotStored(NotStored::Failed(problem)))) =
+            refused
+        else {
+            panic!("the tag has two contents");
+        };
+        let refusal = problem.downcast_ref::<Refusal>();
+        assert_eq!(refusal, Some(&Refusal::TagReplaced), "{problem}");
+        let problem = problem_of(&deployments).unwrap();
+        assert_eq!(problem["event"], "rollback_failed");
+        assert_eq!(problem["reason"], "tag_replaced");
+        assert!(deployments.store.policies().is_empty());
+        assert_eq!(*deployments.store.feeds(), feeds);
+        assert_eq!(loaded(&deployments), before);
+        assert_eq!(keeping(&deployments).len(), 1);
+        assert_eq!(answer_of(&deployments, "shop").await, b"one");
+
+        // Neither a release of another source nor one without a digest is in conflict.
+        *deployments.store.policies() = policies;
+        let other = KeptRelease {
+            source: Source::new("flying-dice/mirror", "shop.tar.gz").unwrap(),
+            ..replaced.clone()
+        };
+        let old = KeptRelease {
+            sha256: None,
+            ..replaced
+        };
+        for release in [other, old] {
+            deployments.store.releases().insert(key.clone(), release);
+            let started = roll_back(&deployments, BROKEN).await;
+            assert!(matches!(
+                started,
+                Err(NotRolledBack::NotDeployed(NotDeployed::DoesNotRun(_)))
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_source_that_comes_back_has_its_live_release_but_no_approval() {
+        let deployments = following().await;
+        let shop = Name::new("shop").unwrap();
+        let live = async || deployments.source(&shop).await.ok().unwrap()["live"].clone();
+        let seen = push(&deployments, "v1", &script("one")).await;
+        let promoted = promote(&deployments, &seen, &[Capability::Legacy]).await;
+        assert!(promoted.is_ok());
+        follow(&deployments, "flying-dice/mirror").await;
+        assert_eq!(live().await, Value::Null);
+        follow(&deployments, "flying-dice/shop").await;
+        assert_eq!(live().await, "v1");
+
+        let seen = push(&deployments, "v1", &script("one")).await;
+        assert_eq!(seen["candidate"], Value::Null);
+        let seen = push(&deployments, "v2", &script("two")).await;
+        assert_eq!(seen["live"], "v1");
+        assert_eq!(seen["candidate"]["held_for"], json!(["new_source"]));
+        assert_eq!(keeping(&deployments).len(), 1);
+        assert_eq!(answer_of(&deployments, "shop").await, b"one");
+
+        // Nothing says which content a version from before digests had.
+        for release in deployments.store.releases().values_mut() {
+            release.sha256 = None;
+        }
+        follow(&deployments, "flying-dice/mirror").await;
+        follow(&deployments, "flying-dice/shop").await;
+        assert_eq!(live().await, Value::Null);
+    }
+
+    #[tokio::test]
+    async fn the_first_source_of_a_live_app_starts_with_the_grants_of_its_version() {
+        let deployments = with_store(Kept::default());
+        deploy(&deployments, "shop").await;
+        follow(&deployments, "flying-dice/shop").await;
+        let seen = push(&deployments, "v1", &script("one")).await;
+        assert_eq!(seen["candidate"]["held_for"], json!(["new_source"]));
+        assert_eq!(seen["candidate"]["new_grants"], json!([]));
+
+        // The policy still counts.
+        change(&deployments, "shop", r#"{ "withdraw": ["legacy"] }"#).await;
+        let shop = Name::new("shop").unwrap();
+        let seen = deployments.source(&shop).await.ok().unwrap();
+        let holds = json!(["new_source", "more_grants"]);
+        assert_eq!(seen["candidate"]["held_for"], holds);
+        assert_eq!(seen["candidate"]["new_grants"], json!(["legacy"]));
+    }
+
+    #[tokio::test]
+    async fn an_app_that_only_has_a_source_can_be_removed() {
+        let deployments = following().await;
+        let shop = Name::new("shop").unwrap();
+        let seen = push(&deployments, "v1", br#"error("no")"#).await;
+        let promoted = promote(&deployments, &seen, &[Capability::Legacy]).await;
+        assert!(promoted.is_err());
+        assert_eq!(live_version(&deployments), None);
+        assert!(deployments.apps.logs.read(&shop, 1).is_some());
+
+        remove(&deployments, "shop").await;
+        assert!(deployments.store.feeds().is_empty());
+        assert!(deployments.apps.logs.read(&shop, 1).is_none());
+        let again = deployments.remove(&shop).await;
+        assert!(matches!(again, Ok(false)));
+    }
+
+    #[tokio::test]
+    async fn a_release_takes_over_once_and_a_broken_one_never() {
+        let deployments = following().await;
+        let seen = push(&deployments, "v1", &script("one")).await;
+        let holds = json!(["new_source", "more_grants"]);
+        assert_eq!(seen["candidate"]["held_for"], holds);
+        assert_eq!(live_version(&deployments), None);
+        let refused = promote(&deployments, &seen, &[]).await;
+        assert!(matches!(
+            refused,
+            Err(NotReleased::NotDeployed(NotDeployed::NotAllowed(_)))
+        ));
+        assert_eq!(live_version(&deployments), None);
+        assert!(deployments.store.policies().is_empty());
+        let promoted = promote(&deployments, &seen, &[Capability::Legacy]).await;
+        assert_eq!(promoted.ok().unwrap()["live"], "v1");
+
+        let seen = push(&deployments, "v2", br#"error("no")"#).await;
+        assert_eq!(seen["problem"], "did_not_start");
+        assert_eq!(seen["candidate"]["held_for"], json!(["tried_before"]));
+        assert_eq!(answer_of(&deployments, "shop").await, b"one");
+        let problem = problem_of(&deployments).unwrap();
+        assert_eq!(problem["event"], "deployment_failed");
+
+        for _ in 0..2 {
+            let seen = push(&deployments, "v3", &script("three")).await;
+            assert_eq!(seen["live"], "v3");
+        }
+        // One that comes late.
+        let seen = push(&deployments, "v1", &script("one")).await;
+        assert_eq!(seen["live"], "v3");
+        assert_eq!(answer_of(&deployments, "shop").await, b"three");
+        assert_eq!(keeping(&deployments), [(2, None), (2, Some(2))]);
+    }
+
+    #[tokio::test]
+    async fn an_update_does_not_bring_back_what_was_withdrawn() {
+        let deployments = following().await;
+        let seen = push(&deployments, "v1", &script("one")).await;
+        let promoted = promote(&deployments, &seen, &[Capability::Legacy]).await;
+        assert!(promoted.is_ok());
+        change(&deployments, "shop", r#"{ "withdraw": ["legacy"] }"#).await;
+        let seen = push(&deployments, "v2", &script("two")).await;
+        assert_eq!(seen["live"], "v1");
+        assert_eq!(seen["candidate"]["held_for"], json!(["more_grants"]));
+        assert_eq!(seen["candidate"]["new_grants"], json!(["legacy"]));
+        assert_eq!(keeping(&deployments).len(), 1);
+        let promoted = promote(&deployments, &seen, &[Capability::Legacy]).await;
+        assert_eq!(promoted.ok().unwrap()["live"], "v2");
+        assert_eq!(answer_of(&deployments, "shop").await, b"two");
+    }
+
+    #[tokio::test]
+    async fn a_release_with_an_outdated_policy_stays_a_candidate() {
+        let deployments = following().await;
+        let shop = Name::new("shop").unwrap();
+        let seen = push(&deployments, "v1", &script("one")).await;
+        let promoted = promote(&deployments, &seen, &[Capability::Legacy]).await;
+        assert!(promoted.is_ok());
+        for attempt in ["push", "promote"] {
+            // Before the late change, because this reads the policy too.
+            let seen = deployments.source(&shop).await.ok().unwrap();
+            let mut late = deployments.store.policies()[&shop].clone();
+            late.set_plain("LATE", attempt).unwrap();
+            let record = late.to_record();
+            *deployments.store.late.lock().unwrap() = Some(late);
+            let result = if attempt == "push" {
+                let source = Source::new("flying-dice/shop", "shop.tar.gz").unwrap();
+                let archive = archive_of(&script("two"));
+                let pushed = deployments.push(&shop, source, "v2".to_owned(), archive);
+                pushed.await
+            } else {
+                promote(&deployments, &seen, &[Capability::Legacy]).await
+            };
+            let Err(NotReleased::NotDeployed(NotDeployed::NotStored(problem))) = result else {
+                panic!("{attempt}: the store takes it");
+            };
+            assert!(matches!(problem, NotStored::Failed(_)), "{attempt}");
+            let kept = deployments.store.policies()[&shop].to_record();
+            assert_eq!(kept, record, "{attempt}");
+            let seen = deployments.source(&shop).await.ok().unwrap();
+            assert_eq!(seen["live"], "v1", "{attempt}");
+            assert_eq!(seen["candidate"]["tag"], "v2", "{attempt}");
+            assert_eq!(answer_of(&deployments, "shop").await, b"one");
+        }
+        // The next one reads the current policy.
+        let seen = deployments.source(&shop).await.ok().unwrap();
+        let promoted = promote(&deployments, &seen, &[Capability::Legacy]).await;
+        assert_eq!(promoted.ok().unwrap()["live"], "v2");
+        assert_eq!(answer_of(&deployments, "shop").await, b"two");
+    }
+
+    #[tokio::test]
+    async fn a_candidate_stays_visible_if_the_store_does_not_take_its_version() {
+        for (failure, is_visible) in [
+            (NotStored::Failed as fn(AnyError) -> NotStored, true),
+            // The store can have the newer feed then.
+            (NotStored::Unsure, false),
+        ] {
+            let first = following().await;
+            let seen = push(&first, "v1", &script("one")).await;
+            let promoted = promote(&first, &seen, &[Capability::Legacy]).await;
+            assert!(promoted.is_ok());
+            let deployments = with_store(Kept {
+                failure: Some(failure),
+                policies: first.store.policies().clone().into(),
+                feeds: first.store.feeds().clone().into(),
+                ..Kept::default()
+            });
+            let shop = Name::new("shop").unwrap();
+            let source = Source::new("flying-dice/shop", "shop.tar.gz").unwrap();
+            let archive = archive_of(&script("two"));
+            let pushed = deployments.push(&shop, source, "v2".to_owned(), archive);
+            assert!(pushed.await.is_err());
+            let seen = deployments.source(&shop).await.ok().unwrap();
+            assert_eq!(seen["live"], "v1");
+            assert_eq!(seen["candidate"].is_object(), is_visible);
+            assert_eq!(live_version(&deployments), None);
         }
     }
 

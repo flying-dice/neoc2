@@ -145,6 +145,11 @@ impl Policy {
         self.revision
     }
 
+    pub fn is_granted(&self, capability: Capability) -> bool {
+        let grants = self.grants.as_ref();
+        grants.is_some_and(|grants| grants.contains(&capability))
+    }
+
     /// Grants all that the first version of an app requests, unless an operator has decided before. Then this only checks the grants, and an error changes
     /// nothing. The caller keeps the grants together with the version or not at all.
     pub fn admit(&mut self, app: &App, Change::FirstManual: Change) -> Result<(), PolicyError> {
@@ -330,13 +335,9 @@ impl Policy {
     }
 
     fn unmet(&self, requested: &BTreeSet<Capability>) -> BTreeSet<Capability> {
-        let is_granted = |capability: &Capability| {
-            let grants = self.grants.as_ref();
-            grants.is_some_and(|grants| grants.contains(capability))
-        };
         let requested = requested.iter().copied();
         requested
-            .filter(|capability| !is_granted(capability))
+            .filter(|&capability| !self.is_granted(capability))
             .collect()
     }
 

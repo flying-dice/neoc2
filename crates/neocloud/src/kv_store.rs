@@ -748,7 +748,9 @@ mod tests {
         use super::{super::postgresql::Server, *};
         use crate::{
             app::{App, AppFiles, MAIN, Version},
-            deployments::{NotStored, Store},
+            deployments::{KeptRelease, NotStored, Store},
+            feed::{Feed, Grants, Refusal, Staged},
+            github::{self, Release, Source},
             policy::Policy,
             postgres::{CHANGES, Postgres},
         };
@@ -772,8 +774,12 @@ mod tests {
             let app = app(of, manifest);
             let policy = deployed.policy(&app.name).await.unwrap();
             let policy = policy.unwrap_or_else(|| Policy::new(app.name.clone()));
-            let version = deployed.save(&app, &policy).await;
+            let version = deployed.save(&app, &policy, None).await;
             version.ok().expect("not stored")
+        }
+
+        fn source() -> Source {
+            Source::new("flying-dice/shop", "shop.tar.gz").unwrap()
         }
 
         /// Each change that gets a policy fails for `outdated`, and leaves `shop` as it is.
@@ -790,16 +796,21 @@ mod tests {
                     .map(|kept| (kept.version.number(), kept.live_at))
                     .collect::<Vec<_>>()
             };
-            let before = (record().await, versions().await);
+            let feed = async || deployed.feed(&shop.name).await.unwrap();
+            let before = (record().await, versions().await, feed().await);
             let put = deployed.put_policy(&shop.name, &mut outdated.clone()).await;
             assert!(matches!(put, Err(NotStored::Failed(_))));
-            let saved = deployed.save(&shop, outdated).await;
-            assert!(matches!(saved, Err(NotStored::Failed(_))));
-            let live = deployed
-                .make_live(&shop.name, Version::FIRST, outdated)
-                .await;
+            let source = source();
+            let released = Feed::new(source.clone(), false);
+            // By an operator, which would pause the feed, and from a release, which would replace it.
+            for release in [None, Some((&released, &source, "v1"))] {
+                let saved = deployed.save(&shop, outdated, release).await;
+                assert!(matches!(saved, Err(NotStored::Failed(_))));
+            }
+            let live = deployed.make_live(&shop, Version::FIRST, outdated).await;
             assert!(matches!(live, Err(NotStored::Failed(_))));
-            assert_eq!((record().await, versions().await), before);
+            let after = (record().await, versions().await, feed().await);
+            assert_eq!(after, before);
         }
 
         #[tokio::test]
@@ -807,6 +818,8 @@ mod tests {
             let (_server, deployed, _store) = start().await;
             let shop = name("shop");
             deploy(&deployed, "shop", None).await;
+            let feed = Feed::new(source(), true);
+            assert!(deployed.put_feed(&shop, &feed, None).await.is_ok());
             let first = deployed.policy(&shop).await.unwrap().unwrap();
             let mut current = first.clone();
             // The second one goes on from the first.
@@ -880,6 +893,233 @@ mod tests {
             }
         }
 
+        #[tokio::test]
+        async fn a_feed_is_read_after_the_change_before() {
+            let (server, deployed, _store) = start().await;
+            let shop = name("shop");
+            let feed = Feed::new(source(), true);
+            let mut connection = PgConnection::connect_with(&server.administrator())
+                .await
+                .unwrap();
+            let mut transaction = connection.begin().await.unwrap();
+            sqlx::query("SELECT pg_advisory_xact_lock($1)")
+                .bind(CHANGES)
+                .execute(&mut *transaction)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO neocloud.feeds (app, record) VALUES ($1, $2)")
+                .bind(shop.to_string())
+                .bind(feed.to_json().to_string())
+                .execute(&mut *transaction)
+                .await
+                .unwrap();
+            let reading = tokio::spawn(async move { deployed.feed(&shop).await });
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(!reading.is_finished());
+            transaction.commit().await.unwrap();
+            let kept = reading.await.unwrap().unwrap();
+            assert_eq!(kept, Some((feed, None)));
+        }
+
+        #[tokio::test]
+        async fn the_release_of_a_version_is_read_after_the_change_before() {
+            let (server, deployed, _store) = start().await;
+            let shop = name("shop");
+            deploy(&deployed, "shop", None).await;
+            let none = deployed.version_release(&shop, Version::FIRST).await;
+            assert_eq!(none.unwrap(), None);
+            let sha256 = github::hash(b"first");
+            let mut connection = PgConnection::connect_with(&server.administrator())
+                .await
+                .unwrap();
+            let mut transaction = connection.begin().await.unwrap();
+            sqlx::query("SELECT pg_advisory_xact_lock($1)")
+                .bind(CHANGES)
+                .execute(&mut *transaction)
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO neocloud.version_releases (app, version, repository, asset, tag, sha256)
+                VALUES ('shop', 1, 'flying-dice/shop', 'shop.tar.gz', 'v1', $1)",
+            )
+            .bind(&sha256)
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
+            let reading =
+                tokio::spawn(async move { deployed.version_release(&shop, Version::FIRST).await });
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(!reading.is_finished());
+            transaction.commit().await.unwrap();
+            let expected = KeptRelease {
+                source: source(),
+                tag: "v1".to_owned(),
+                sha256: Some(sha256),
+            };
+            assert_eq!(reading.await.unwrap().unwrap(), Some(expected));
+        }
+
+        #[tokio::test]
+        async fn a_version_of_an_operator_pauses_the_feed_and_a_release_replaces_it() {
+            let (_server, deployed, _store) = start().await;
+            let shop = app("shop", None);
+            deploy(&deployed, "shop", None).await;
+            let source = source();
+            let feed = Feed::new(source.clone(), true);
+            let is_paused = async || {
+                let (feed, _) = deployed.feed(&shop.name).await.unwrap().unwrap();
+                feed.summary()["paused"].clone()
+            };
+            assert!(deployed.put_feed(&shop.name, &feed, None).await.is_ok());
+            let policy = deployed.policy(&shop.name).await.unwrap().unwrap();
+            let live = deployed.make_live(&shop, Version::FIRST, &policy).await;
+            assert!(live.is_ok());
+            assert_eq!(is_paused().await, true);
+
+            // To make a version live has not written the policy.
+            let unknown = Some((&feed, &source, "v1"));
+            let saved = deployed.save(&shop, &policy, unknown).await;
+            assert!(matches!(saved, Err(NotStored::Failed(_))));
+            assert_eq!(is_paused().await, true);
+            let activated = activated();
+            let release = Some((&activated, &source, "v1"));
+            assert!(deployed.save(&shop, &policy, release).await.is_ok());
+            assert_eq!(is_paused().await, false);
+            deploy(&deployed, "shop", None).await;
+            assert_eq!(is_paused().await, true);
+        }
+
+        fn release(content: &str) -> Release {
+            Release {
+                tag: "v1".to_owned(),
+                archive: content.as_bytes().to_vec(),
+            }
+        }
+
+        /// With `v1` live.
+        fn activated() -> Feed {
+            let first = release("first");
+            let mut feed = Feed::new(source(), true);
+            let staged = feed.stage(&source(), &first, Grants::default());
+            assert_eq!(staged, Ok(Staged::New));
+            feed.promote("v1", &github::hash(&first.archive)).unwrap();
+            feed.activated("v1").unwrap();
+            feed
+        }
+
+        /// Version 1 of `shop` is release `v1` of [`source`], and version 2 is by an operator. The feed has been at another source since, and knows nothing.
+        async fn deploy_and_forget_release(deployed: &Postgres) -> App {
+            let shop = app("shop", None);
+            let source = source();
+            let mut feed = activated();
+            let policy = Policy::new(shop.name.clone());
+            let saved = deployed.save(&shop, &policy, Some((&feed, &source, "v1")));
+            assert!(saved.await.is_ok());
+            deploy(deployed, "shop", None).await;
+            let other = Source::new("flying-dice/other", "shop.tar.gz").unwrap();
+            feed.change_source(other);
+            feed.change_source(source);
+            assert!(deployed.put_feed(&shop.name, &feed, None).await.is_ok());
+            shop
+        }
+
+        #[tokio::test]
+        async fn a_rollback_restores_the_release_after_its_source_was_another_one() {
+            let (_server, deployed, _store) = start().await;
+            let shop = deploy_and_forget_release(&deployed).await;
+            let policy = deployed.policy(&shop.name).await.unwrap().unwrap();
+            let live = deployed.make_live(&shop, Version::FIRST, &policy).await;
+            assert!(live.is_ok());
+            let (mut feed, archive) = deployed.feed(&shop.name).await.unwrap().unwrap();
+            assert_eq!(archive, None);
+            assert_eq!(feed.summary()["live"], "v1");
+            let staged = feed.stage(&source(), &release("first"), Grants::default());
+            assert_eq!(staged, Ok(Staged::Repeated));
+        }
+
+        #[tokio::test]
+        async fn a_rollback_to_a_replaced_tag_changes_nothing() {
+            let (_server, deployed, _store) = start().await;
+            let shop = deploy_and_forget_release(&deployed).await;
+            let (mut feed, _) = deployed.feed(&shop.name).await.unwrap().unwrap();
+            let replaced = release("replaced");
+            let staged = feed.stage(&source(), &replaced, Grants::default());
+            assert_eq!(staged, Ok(Staged::New));
+            let archive = Some(replaced.archive.as_slice());
+            assert!(deployed.put_feed(&shop.name, &feed, archive).await.is_ok());
+
+            let before = deployed.live().await.unwrap();
+            let policy = deployed.policy(&shop.name).await.unwrap().unwrap();
+            let live = deployed.make_live(&shop, Version::FIRST, &policy).await;
+            let Err(NotStored::Failed(problem)) = live else {
+                panic!("the tag has two contents");
+            };
+            // Not in an error of the database, so that the API can tell it from one.
+            let refusal = problem.downcast_ref::<Refusal>();
+            assert_eq!(refusal, Some(&Refusal::TagReplaced), "{problem}");
+            assert_eq!(deployed.live().await.unwrap(), before);
+            let kept = deployed.feed(&shop.name).await.unwrap();
+            assert_eq!(kept, Some((feed, Some(replaced.archive))));
+        }
+
+        #[tokio::test]
+        async fn a_release_from_before_digests_can_be_gone_back_to() {
+            let (server, deployed, _store) = start().await;
+            let shop = deploy_and_forget_release(&deployed).await;
+            let mut connection = PgConnection::connect_with(&server.administrator())
+                .await
+                .unwrap();
+            sqlx::raw_sql("ALTER TABLE neocloud.version_releases DROP COLUMN sha256")
+                .execute(&mut connection)
+                .await
+                .unwrap();
+            let deployed = Postgres::new(server.administrator()).await.unwrap();
+            let policy = deployed.policy(&shop.name).await.unwrap().unwrap();
+            let live = deployed.make_live(&shop, Version::FIRST, &policy).await;
+            assert!(live.is_ok());
+            let (feed, _) = deployed.feed(&shop.name).await.unwrap().unwrap();
+            // Nothing says which content it had.
+            assert_eq!(feed.summary()["live"], Value::Null);
+            assert_eq!(feed.summary()["paused"], true);
+        }
+
+        #[tokio::test]
+        async fn a_database_from_before_stamps_and_feeds_gets_both() {
+            let (server, deployed, _store) = start().await;
+            let shop = name("shop");
+            deploy(&deployed, "shop", None).await;
+            let before = deployed.policy(&shop).await.unwrap().unwrap();
+            let mut connection = PgConnection::connect_with(&server.administrator())
+                .await
+                .unwrap();
+            sqlx::raw_sql(
+                "ALTER TABLE neocloud.policies DROP COLUMN written;
+                DROP SEQUENCE neocloud.policy_writes;
+                DROP TABLE neocloud.feeds, neocloud.version_releases",
+            )
+            .execute(&mut connection)
+            .await
+            .unwrap();
+
+            // The second start changes nothing.
+            let mut stamps = Vec::new();
+            for _ in 0..2 {
+                let deployed = Postgres::new(server.administrator()).await.unwrap();
+                let policy = deployed.policy(&shop).await.unwrap().unwrap();
+                assert_eq!(policy.to_record(), before.to_record());
+                stamps.push(policy.stamp().unwrap());
+            }
+            assert_eq!(stamps[0], stamps[1]);
+            let mut policy = deployed.policy(&shop).await.unwrap().unwrap();
+            policy.set_plain("MODE", "a").unwrap();
+            assert!(deployed.put_policy(&shop, &mut policy).await.is_ok());
+            assert!(deployed.feed(&shop).await.unwrap().is_none());
+            let feed = Feed::new(source(), true);
+            assert!(deployed.put_feed(&shop, &feed, None).await.is_ok());
+            let kept = deployed.feed(&shop).await.unwrap();
+            assert_eq!(kept, Some((feed, None)));
+        }
+
         fn sharing(share: Value) -> Option<Value> {
             let resources = json!({ "kv": { "registry": { "share": share } } });
             Some(json!({ "app": REGISTRY_OWNER, "resources": resources }))
@@ -936,8 +1176,9 @@ mod tests {
             assert_eq!(list, Err(KvError::NotShared));
             assert_eq!(put(&chats, json!(5)).await, Ok(()));
             // An older version is live again.
+            let owner = deployed.load(&apps, all).await.unwrap().unwrap();
             let policy = deployed.policy(&apps).await.unwrap().unwrap();
-            assert!(deployed.make_live(&apps, all, &policy).await.is_ok());
+            assert!(deployed.make_live(&owner, all, &policy).await.is_ok());
             assert_eq!(put(&notes, json!(6)).await, Ok(()));
             deploy(&deployed, "apps", None).await;
             assert_eq!(put(&notes, json!(7)).await, Err(KvError::NotShared));

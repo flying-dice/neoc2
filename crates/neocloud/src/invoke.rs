@@ -13,7 +13,7 @@ use axum::{
 use serde_json::{Map, Value, json};
 
 use crate::{
-    app::Version,
+    app::{Name, Version},
     assets,
     body::Body,
     http::{self, LONGEST_URL, Refusal},
@@ -80,7 +80,7 @@ pub fn version_of(number: &Value) -> Option<Version> {
 
 impl TestRequest {
     /// A field that this does not know is an error, so that nobody takes one for granted that does nothing.
-    pub fn parse(content: &[u8]) -> Result<Self, String> {
+    pub fn parse(app: &Name, content: &[u8]) -> Result<Self, String> {
         let content = serde_json::from_slice(content);
         let Ok(Value::Object(fields)) = content else {
             return Err("the body has to be a JSON object".to_owned());
@@ -100,7 +100,7 @@ impl TestRequest {
                         Some(version.ok_or("`version` has to be a whole number from 1")?);
                 }
                 "method" => request.method = method(&value)?,
-                "path" => request.target = target(&value)?,
+                "path" => request.target = target(app, &value)?,
                 "headers" => request.headers = headers(&value)?,
                 "body" => {
                     let Value::String(body) = value else {
@@ -190,8 +190,8 @@ fn method(value: &Value) -> Result<Method, String> {
     })
 }
 
-/// In the app, from its `/` on. A whole URL is refused, and so is what would not be sent as it is.
-fn target(value: &Value) -> Result<PathAndQuery, String> {
+/// In the app, from its `/` on. A whole URL is refused, and so is what would not be sent as it is, or what is too long once the app's place is in front of it.
+fn target(app: &Name, value: &Value) -> Result<PathAndQuery, String> {
     let wrong = || {
         format!(
             "`path` has to start with `/`, as behind the name of the app, with at most {} KiB of visible ASCII characters and no `#`",
@@ -202,8 +202,16 @@ fn target(value: &Value) -> Result<PathAndQuery, String> {
     let is_plain = text
         .bytes()
         .all(|byte| byte.is_ascii_graphic() && byte != b'#');
-    if !text.starts_with('/') || text.len() > LONGEST_URL || !is_plain {
+    if !text.starts_with('/') || !is_plain {
         return Err(wrong());
+    }
+    // The server counts this too when a client sends the request.
+    let place = format!("/apps/{app}");
+    if place.len() + text.len() > LONGEST_URL {
+        return Err(format!(
+            "`path` is too long: with `{place}` in front, it may have at most {} KiB",
+            LONGEST_URL >> 10
+        ));
     }
     text.parse().map_err(|_| wrong())
 }
@@ -288,7 +296,7 @@ mod tests {
     use std::{collections::BTreeMap, sync::Arc};
 
     use crate::{
-        app::{App, AppFiles, MAIN, Name},
+        app::{App, AppFiles, MAIN},
         body::Rooms,
         kv_store::KvStore,
         manifest,
@@ -320,7 +328,7 @@ mod tests {
             let app = app.await.unwrap();
             for (path, outcome, status) in [("/", "answered", 201), ("/bad", "no_answer", 500)] {
                 let request = json!({ "path": path }).to_string();
-                let request = TestRequest::parse(request.as_bytes()).unwrap();
+                let request = TestRequest::parse(&app.app.name, request.as_bytes()).unwrap();
                 let view = request.send(&app).await;
                 if hides_messages {
                     let expected =
@@ -338,14 +346,39 @@ mod tests {
         }
     }
 
+    fn parse(request: &Value) -> Result<TestRequest, String> {
+        TestRequest::parse(&Name::new("shop").unwrap(), request.to_string().as_bytes())
+    }
+
     fn refusal(request: &Value) -> String {
-        let parsed = TestRequest::parse(request.to_string().as_bytes());
+        let parsed = parse(request);
         parsed.err().unwrap_or_else(|| panic!("{request} is taken"))
     }
 
     #[test]
+    fn the_place_of_the_app_counts_for_the_longest_url() {
+        for name in ["a", "shop", &"a".repeat(48)] {
+            let app = Name::new(name).unwrap();
+            let room = LONGEST_URL - format!("/apps/{name}").len();
+            for start in ["/", "/find?q="] {
+                let longest = format!("{start}{}", "a".repeat(room - start.len()));
+                let request = json!({ "path": longest }).to_string();
+                let request = TestRequest::parse(&app, request.as_bytes()).unwrap();
+                assert_eq!(request.target.as_str(), longest);
+
+                // Less than the limit without the place of the app.
+                let longer = format!("{longest}a");
+                assert!(longer.len() < LONGEST_URL);
+                let request = json!({ "path": longer }).to_string();
+                let problem = TestRequest::parse(&app, request.as_bytes()).err().unwrap();
+                assert!(problem.contains("`path` is too long"), "{problem}");
+            }
+        }
+    }
+
+    #[test]
     fn a_request_is_for_the_live_version_unless_it_says_more() {
-        let request = TestRequest::parse(b"{}").unwrap();
+        let request = parse(&json!({})).unwrap();
         assert_eq!((request.version, request.method), (None, Method::GET));
         assert_eq!(request.target.as_str(), "/");
         let request = json!({
@@ -355,7 +388,7 @@ mod tests {
             "headers": { "X-Kind": "fruit" },
             "body": "pears",
         });
-        let request = TestRequest::parse(request.to_string().as_bytes()).unwrap();
+        let request = parse(&request).unwrap();
         assert_eq!(request.version, Version::new(2));
         // No host: all of it is a path in the app.
         assert_eq!(request.target.path(), "//other.test/a%20b");

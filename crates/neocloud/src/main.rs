@@ -9,6 +9,8 @@ mod body;
 mod crypto;
 mod database;
 mod deployments;
+mod feed;
+mod github;
 mod http;
 mod init;
 mod invoke;

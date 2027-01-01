@@ -14,6 +14,8 @@ mod diagnosing;
 #[cfg(unix)]
 mod neighbours;
 #[cfg(unix)]
+mod releases;
+#[cfg(unix)]
 mod releasing;
 // As for the tests of `app-databases`.
 #[cfg(unix)]

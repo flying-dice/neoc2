@@ -42,7 +42,7 @@ gh release download v0.4.0 -R flying-dice/spotlight -p 'spotlight-linux-x64*' -D
 (cd "$work/tools" && echo "$(cat spotlight-linux-x64.sha256)  spotlight-linux-x64" | sha256sum -c -)
 cp "${CARGO_TARGET_DIR:-target}/debug/neocloud" "$work/tools/neocloud"
 docker build -f spotlight/server.Dockerfile -t neocloud-spotlight spotlight
-for issue in 35 36; do
+for issue in 35 36 37; do
   docker run --rm --network none --shm-size=1g \
     -v "$work/tools:/tools:ro" -v "$PWD:/src:ro" -v "$work/out:/out" \
     neocloud-spotlight "$issue"
@@ -50,4 +50,4 @@ done
 echo "$work/out"
 ```
 
-[server.sh](server.sh) prepares the demo and [admin.ts](admin.ts) checks the results shown in the terminal. The `api` helper accepts a path below `/api/` followed by curl options and adds the operator header from a private file. Ticket #35 demonstrates diagnosis and recovery after a failed deployment. Ticket #36 shows how to rotate a private key for one app, check a second app and restore access.
+[server.sh](server.sh) prepares the demo and [admin.ts](admin.ts) checks the results shown in the terminal. The `api` helper accepts a path below `/api/` followed by curl options and adds the operator header from a private file. Ticket #35 demonstrates diagnosis and recovery after a failed deployment. Ticket #36 shows how to rotate a private key for one app, check a second app and restore access. Ticket #37 uses the authenticated CI upload path to preview, promote, hold and roll back local release archives.

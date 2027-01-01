@@ -1,5 +1,7 @@
 //! What operators reach with the server's token.
 
+mod releases;
+
 use std::{
     io::{self, Write},
     sync::Arc,
@@ -30,6 +32,7 @@ use crate::{
         Deployments, NotDeployed, NotReviewed, NotRolledBack, NotStored, NotTested, NotThere,
         Review, Store,
     },
+    feed,
     http::{LARGEST_BODY, path_of, read_body},
     invoke::{LARGEST_ANSWER, LARGEST_REQUEST, TestRequest, version_of},
     logs,
@@ -69,10 +72,11 @@ where
 }
 
 /// All that this server can do. Both its routes and what it says about itself come from here, so that they are the same.
-fn operations<S: Store>() -> [Operation<S>; 13] {
+fn operations<S: Store>() -> [Operation<S>; 18] {
     const APP: &str = "/api/apps/{app}";
     const ACCESS: &str = "/api/apps/{app}/access";
     const DEPLOYMENTS: &str = "/api/apps/{app}/deployments";
+    const SOURCE: &str = "/api/apps/{app}/source";
     [
         operation(Method::GET, "/api/health", health::<S>),
         operation(Method::GET, "/api/capabilities", capabilities),
@@ -91,6 +95,19 @@ fn operations<S: Store>() -> [Operation<S>; 13] {
         operation(Method::POST, "/api/apps/{app}/invoke", invoke::<S>),
         operation(Method::GET, ACCESS, review_access::<S>),
         operation(Method::POST, ACCESS, change_access::<S>),
+        operation(Method::GET, SOURCE, releases::get_source::<S>),
+        operation(Method::POST, SOURCE, releases::set_source::<S>),
+        operation(Method::POST, "/api/apps/{app}/sync", releases::sync::<S>),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/preview",
+            releases::preview::<S>,
+        ),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/promote",
+            releases::promote::<S>,
+        ),
     ]
 }
 
@@ -136,6 +153,13 @@ fn database_failed(error: &AnyError, problem: &str) -> Refusal {
 
 impl From<NotStored> for Refusal {
     fn from(problem: NotStored) -> Self {
+        // The database works then, and the operator can do something about it.
+        if let NotStored::Failed(error) = &problem
+            && let Some(refusal) = error.downcast_ref::<feed::Refusal>()
+        {
+            let problem = format!("{refusal}: nothing has changed");
+            return Self(StatusCode::CONFLICT, problem);
+        }
         let (error, problem) = match problem {
             NotStored::Failed(error) => (
                 error,
@@ -380,7 +404,7 @@ async fn invoke<S: Store>(
         let problem = format!("a test request has more than {size} MiB");
         return Err(Refusal(StatusCode::PAYLOAD_TOO_LARGE, problem));
     }
-    let request = TestRequest::parse(body.as_ref());
+    let request = TestRequest::parse(&name, body.as_ref());
     let request = request.map_err(|problem| Refusal(StatusCode::BAD_REQUEST, problem))?;
     drop(body);
     let wanted = request.version;
@@ -594,7 +618,13 @@ mod tests {
 
     use super::*;
     use crate::{
-        app::App, apps::Apps, deployments::KeptVersion, kv_store::KvStore, manifest::LONGEST_VAR,
+        app::App,
+        apps::Apps,
+        deployments::{KeptRelease, KeptVersion},
+        feed::Feed,
+        github::Source,
+        kv_store::KvStore,
+        manifest::LONGEST_VAR,
         policy::Policy,
     };
 
@@ -606,11 +636,16 @@ mod tests {
             unreachable!()
         }
 
-        async fn save(&self, _: &App, _: &Policy) -> Result<Version, NotStored> {
+        async fn save(
+            &self,
+            _: &App,
+            _: &Policy,
+            _: Option<(&Feed, &Source, &str)>,
+        ) -> Result<Version, NotStored> {
             unreachable!()
         }
 
-        async fn make_live(&self, _: &Name, _: Version, _: &Policy) -> Result<(), NotStored> {
+        async fn make_live(&self, _: &App, _: Version, _: &Policy) -> Result<(), NotStored> {
             unreachable!()
         }
 
@@ -627,6 +662,14 @@ mod tests {
             unreachable!()
         }
 
+        async fn version_release(
+            &self,
+            _: &Name,
+            _: Version,
+        ) -> Result<Option<KeptRelease>, AnyError> {
+            unreachable!()
+        }
+
         async fn policy(&self, _: &Name) -> Result<Option<Policy>, AnyError> {
             unreachable!()
         }
@@ -635,7 +678,15 @@ mod tests {
             unreachable!()
         }
 
-        async fn remove(&self, _: &Name) -> Result<(), NotStored> {
+        async fn feed(&self, _: &Name) -> Result<Option<(Feed, Option<Vec<u8>>)>, AnyError> {
+            unreachable!()
+        }
+
+        async fn put_feed(&self, _: &Name, _: &Feed, _: Option<&[u8]>) -> Result<(), NotStored> {
+            unreachable!()
+        }
+
+        async fn remove(&self, _: &Name) -> Result<bool, NotStored> {
             unreachable!()
         }
     }
