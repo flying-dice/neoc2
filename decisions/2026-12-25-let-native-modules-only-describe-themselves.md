@@ -64,4 +64,4 @@ At the owner's request, [a panel of experts](../.debates/2026-12-25-native-modul
   for several threads.
 - Two modules that happen to have one name cannot be used together. One of them needs another name for its repository or folder.
 - `neoc` checks the names, kinds, flags and sizes that a module gives. It has to trust the pointers, and that a function does what it says. A wrong pointer ends `neoc`, and one that was allowed can do whatever the user can.
-- `neoc-module` is not published. Until then, authors need a copy of this repository, as [the guide](../docs/publish-a-package.md) says.
+- `neoc-module` is not published. Until then, authors need a copy of this repository, as [the guide](http://pages.beluga-sirius.net/neoc2-docs-9678d1/publish-a-package.html) says.

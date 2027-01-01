@@ -32,12 +32,12 @@ crate-type = ["cdylib"]
 name = "timer"
 crate-type = ["cdylib"]
 
-# As in docs/publish-a-package.md: it searches on several threads.
+# As in the package publishing guide: it searches on several threads.
 [[example]]
 name = "glob"
 crate-type = ["cdylib"]
 
-# As in docs/publish-a-package.md: scripts wait for what stays open.
+# As in the package publishing guide: scripts wait for what stays open.
 [[example]]
 name = "oven"
 crate-type = ["cdylib"]

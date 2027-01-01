@@ -5,7 +5,7 @@ Feature: Rely on the command line
 
   What the script prints goes to stdout, what neoc has to say about a problem to stderr. The status is 0 when all went well, and 1 when something
   failed, also for a command line that neoc cannot make sense of. A script can end with a status of its own, and a signal that ends neoc is seen as that signal.
-  [The contract](../../docs/command-line.md) says it all.
+  [The contract](http://pages.beluga-sirius.net/neoc2-docs-9678d1/command-line.html) says it all.
 
   Other features have more: [what a failing script says](001-run-a-script.feature), [scripts without any
   package](013-run-scripts-without-lute.feature), [refused permissions](017-decide-what-a-script-may-reach.feature) and [failed

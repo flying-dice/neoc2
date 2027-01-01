@@ -4,7 +4,7 @@ Feature: Try code and run tests
   So that I get a clear pass or fail, by hand and in CI
 
   A test is an ordinary script that fails with an error, such as that of `assert`. Each file runs in a VM of its own, and neoc adds no functions for tests.
-  For both commands, any error that nothing catches is a failure, also one in a task, which [the status of a script](../../docs/command-line.md#the-status-of-a-script) leaves out.
+  For both commands, any error that nothing catches is a failure, also one in a task, which [the status of a script](http://pages.beluga-sirius.net/neoc2-docs-9678d1/command-line.html#the-status-of-a-script) leaves out.
   A file whose code checks nothing still passes: neoc cannot tell what it was meant to check.
 
   Rule: `neoc eval` runs code from the command line

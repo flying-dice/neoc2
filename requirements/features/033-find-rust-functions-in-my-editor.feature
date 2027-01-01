@@ -5,7 +5,7 @@ Feature: Find Rust functions in my editor
   So that I find a function, call it rightly and see a mistake before the script runs
 
   An editor gets this from a language server for Luau. These scenarios ask a real one, `luau-lsp`, as an editor does. It
-  needs no more than the names that `neoc install` writes into `.luaurc`. [The guide](../../docs/use-an-editor.md) has the
+  needs no more than the names that `neoc install` writes into `.luaurc`. [The guide](http://pages.beluga-sirius.net/neoc2-docs-9678d1/use-an-editor.html) has the
   setup. In a script below, `|` is the cursor, and not part of the script.
 
   Rule: The editor knows a native package
