@@ -32,3 +32,5 @@ A new Luna approved the rebuilt Home, installation, first script, handover and a
 A fresh Luna followed Help home to the chapter, checked the Windows, Linux and macOS routes and ran the exercises with NeoC2 v0.0.2 on Windows in a disposable folder. The calculations, variable changes and two-word name worked. Omitting the name produced the line 2 error and status 1. Supplying Jo fixed it. The summary printed Hello, Alex Kim! and exited 0. Pass. Installer execution was outside this review.
 
 A second fresh Luna followed the final chapter cover through the shortcut to lesson 5 and each subsequent lesson to the summary. All returned HTTP 200. Pass for navigation. The author separately checked the 1280 px and 390 px layouts in Spotlight.
+
+A fresh Luna reviewed the installation warnings and access status in the built pages. The reviewer found the shortcut for existing installations, the separate folder option on each platform and the distinction between a running and a stopped app reporting pending false. Both paths passed. This check used rendered documentation only.

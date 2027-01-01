@@ -24,6 +24,8 @@ Download [a release](https://github.com/flying-dice/neoc2/releases) or use the s
 
 ## Bash on Linux or macOS
 
+**Before you install** The installer replaces each selected program in `$HOME/.neoc/bin` by default. To keep an existing copy, set `NEOC_INSTALL_DIR` to a separate folder first. Use that folder in the version and PATH commands below.
+
 Choose one command. The first installs only the bare CLI, the second only the server, and the third both.
 
 ```sh
@@ -35,6 +37,8 @@ Choose one command. The first installs only the bare CLI, the second only the se
 Add `$HOME/.neoc/bin` to PATH in your shell profile. To check the CLI now, run `"$HOME/.neoc/bin/neoc" --version`. For the server use `"$HOME/.neoc/bin/neocloud" --help`.
 
 ## PowerShell on Windows x64
+
+**Before you install** The installer replaces each selected program in `%USERPROFILE%\.neoc\bin` by default. To keep an existing copy, set `NEOC_INSTALL_DIR` to a separate folder first. Use that folder in the version and PATH commands below.
 
 ```powershell
 irm https://raw.githubusercontent.com/flying-dice/neoc2/main/scripts/install.ps1 | iex

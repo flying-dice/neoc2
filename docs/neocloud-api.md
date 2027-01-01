@@ -225,7 +225,7 @@ Each app has its own grants, settings and secrets. They belong to the app, so th
 - `requested` is what the live version asks for, and `unmet` the part that still needs a grant.
 - `unused` is granted and not requested by this version. A version receives only what it requests.
 - `settings` has the kind of each value that an operator has set: `plain` or `secret`.
-- `pending` is true until the app starts using the updated access settings.
+- `pending` is true only while the app runs with access settings that differ in revision from the saved settings. A stopped app also reports `pending: false`. Check that `state` is `running` and inspect `problem` to confirm the restart succeeded.
 - `problem` is a text or `null`. After a change, it says why the app did not start. When you read the access, it names a missing grant or a secret that cannot be read.
 
 ### Review and change grants

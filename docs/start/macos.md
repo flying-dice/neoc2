@@ -21,6 +21,8 @@ next:
 
 Use **Terminal** on a Mac with Apple silicon. Choose **About This Mac** from the Apple menu and check **Chip**. The download requires Apple silicon. You need `curl` and Bash to run the installer.
 
+**Before you install** The installer replaces `neoc` in `$HOME/.neoc/bin` by default. To keep an existing copy, run `export NEOC_INSTALL_DIR="$HOME/neoc2-bin"` first, using a folder where you have no copy of neoc. Use that folder in place of `$HOME/.neoc/bin` in steps 2 and 3 and in your shell profile.
+
 ## To install neoc
 
 1. Run the [NeoC2 installer](https://github.com/flying-dice/neoc2/blob/main/scripts/install.sh) from the project repository.

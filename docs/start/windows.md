@@ -21,6 +21,8 @@ next:
 
 Use PowerShell on a Windows x64 computer. The installer downloads **neoc** and checks the release checksum. If you have an open copy of neoc, close it first.
 
+**Before you install** The installer replaces `neoc.exe` in `$HOME\.neoc\bin` by default. To keep an existing copy, run `$env:NEOC_INSTALL_DIR = "$HOME\neoc2-bin"` first, using a folder where you have no copy of neoc. Use that folder in place of `$HOME\.neoc\bin` in steps 2 and 3 and in your user Path.
+
 ## To install neoc
 
 1. Open **PowerShell**. Run the [NeoC2 installer](https://github.com/flying-dice/neoc2/blob/main/scripts/install.ps1) from the project repository.
