@@ -1,0 +1,29 @@
+# Record a Spotlight demo
+
+Show the task from the user's point of view. Start with the problem, run the actual commands and wait for an observable result. Show recovery when failure is part of the story. Use disposable data and keep credentials out of the recording.
+
+Upload the WebM to the GitLab ticket. Write a separate wiki guide for that ticket with prerequisites, steps, expected output and any limits. Link the guide from the ticket and the ticket from the guide. Follow the guide and play back the uploaded file before checking the two items under **Done when**.
+
+## Replay the M3.2 examples
+
+Use Linux x64, Docker, GitHub CLI and the [Spotlight v0.4.0 release](https://github.com/flying-dice/spotlight/releases/tag/v0.4.0). Run from the repository root with Bash. The CLI downloads are about 350 MB in total. Each run uses a fresh container with networking disabled. HTTP requests stay on its loopback interface.
+
+```bash
+set -eu
+work=$(mktemp -d)
+mkdir "$work/out"
+gh release download v0.4.0 -R flying-dice/spotlight -p 'spotlight-linux-x64*' -D "$work/tools"
+(cd "$work/tools" && echo "$(cat spotlight-linux-x64.sha256)  spotlight-linux-x64" | sha256sum -c -)
+gh release download v0.0.2 -R flying-dice/neoc2 -D "$work/assets"
+for issue in 15 16 17 18 19; do
+  docker run --rm --network none --shm-size=1g \
+    -v "$work/tools:/tools:ro" -v "$work/assets:/assets:ro" \
+    -v "$PWD:/src:ro" -v "$work/out:/out" \
+    mcr.microsoft.com/playwright:v1.66.1-noble \
+    bash -ec 'install /tools/spotlight-linux-x64 /usr/local/bin/spotlight
+              bash /src/demos/record.sh "$1"' bash "$issue"
+done
+echo "$work/out"
+```
+
+[record.sh](record.sh) sets up each example. [m32.ts](m32.ts) contains the captions, commands and output checks for installation (#15), script tests (#16), distribution (#17), local packages (#18) and development reload (#19). These examples replay v0.0.2. For new work, use artifacts built from the change being demonstrated.
