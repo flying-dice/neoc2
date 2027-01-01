@@ -168,6 +168,14 @@
   await expect(canvas.getByTestId("deploy-unconfirmed-store")).toBeVisible();
   await expect(canvas.getByTestId("deploy-submit")).toBeDisabled();
 }} />
+<Story name="Unavailable after sending" args={{ app: notes, api: unclear(() => Promise.reject(new ApiError("The server can't be reached right now.", 503))) }} play={async ({ canvasElement, args }) => {
+  await submitVersion(canvasElement);
+  const canvas = within(canvasElement);
+  await expect(await canvas.findByTestId("deploy-unconfirmed-history")).toHaveTextContent("Version 4 (live)");
+  await expect(pathsOf(args.api)).toEqual(["/api/apps/notes/deployments", "/api/apps/notes/deployments", "/api/apps"]);
+  await expect(canvas.queryByTestId("deploy-failure")).toBeNull();
+  await expect(canvas.getByTestId("deploy-submit")).toBeDisabled();
+}} />
 <Story name="Unreadable answer" args={{ app: notes, api: unclear(async () => ({ name: "notes" })) }} play={async ({ canvasElement }: Play) => {
   await submitVersion(canvasElement);
   const canvas = within(canvasElement);

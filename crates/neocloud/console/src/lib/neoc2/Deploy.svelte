@@ -33,7 +33,7 @@
   } = $props();
 
   let newName = $state("");
-  // The server never shows the files of a live version, so a replacement starts empty: the example would take its place.
+  // A replacement starts empty: the example would take the place of the live version. Its source is on the page “Code”.
   let code = $state(untrack(() => (app ? "" : EXAMPLE)));
   let chosen = $state.raw<Package>();
   let reading = $state(false);
@@ -144,7 +144,9 @@
       answer = given;
     } catch (error) {
       const isOpen = unconfirmed.delete(sent);
-      if (isRefusal(error)) {
+      // A proxy can answer 503 after it has passed the deployment on, and nothing tells that from the server's own 503.
+      const isUnavailable = error instanceof ApiError && error.status === 503;
+      if (isRefusal(error) && !isUnavailable) {
         failure = messageOf(error);
       } else if (isOpen) {
         // The server finishes a deployment that has arrived, so this one can be live.
