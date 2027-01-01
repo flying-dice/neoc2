@@ -182,7 +182,13 @@ operator deploy_app mcp-demo two.tar.gz
 operator get_revision mcp-demo 2
 
 echo "# A release that fails, and why"
-if operator deploy_app mcp-demo broken.tar.gz; then exit 1; fi
+# Only the refusal with HTTP 422 is expected. Any other failure, or a success, ends the demo.
+if operator deploy_app mcp-demo broken.tar.gz 2> refusal; then exit 1; fi
+cat refusal >&2
+case $(cat refusal) in
+  'operator: HTTP 422:'*) ;;
+  *) exit 1 ;;
+esac
 operator get_app mcp-demo
 operator read_logs mcp-demo 1
 
