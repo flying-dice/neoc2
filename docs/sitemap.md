@@ -12,7 +12,7 @@ search: false
 
 # NeoC2 article index
 
-[Help home](index.md) · draft
+[Help home](index.md) · ready
 
 Planned entries open editorial briefs. Existing guides keep their original paths.
 
@@ -20,7 +20,7 @@ Planned entries open editorial briefs. Existing guides keep their original paths
 
 - [Getting started](start/index.md) · planned
 - [Install NeoC2](install.md) · existing
-- [Run your first script](start/first-script.md) · draft
+- [Run your first script](start/first-script.md) · ready
 - [Open your first app](start/first-app.md) · planned
 - [Take a tour of NeoC2](tour/index.md) · planned
 

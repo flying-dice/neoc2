@@ -2,7 +2,7 @@
 title: NeoC2 Help and Support
 description: Find a task or browse the NeoC2 guides.
 editorial:
-  status: draft
+  status: ready
   kind: home
   section: Home
   audience: NeoC2 users

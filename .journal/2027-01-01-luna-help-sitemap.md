@@ -18,3 +18,7 @@ Other journeys and the built site still require their own reader checks.
 After the plan became a linked index, a fresh Luna reviewed sitemap blob 84dcac09dbdb2606113c0f05e0adaf2640ffd0a0. Getting started led to the first script and the Windows limitation in the first app brief. Fix a problem led to stale-page recovery and support. The reviewer distinguished briefs from full drafts. Pass for navigation.
 
 An independent Luna started at Help home and followed Run your first script (article blob 3c506dafee8dd2647f82a17e97a57707012901a4). In a disposable Windows folder with NeoC2 v0.0.2 on PATH, the reader confirmed the screenshot, saw Hello from neoc, edited the script and saw Hello, Sam! on the next run. Pass for the written task and screenshot. The reader did not test installation, video playback or a deployed site.
+
+## VitePress preview
+
+A fresh Luna visited the built site under the project Pages prefix. Help home led to Run your first script, installation, the test section and editor guidance. All five pages returned HTTP 200. The test anchor resolved and the Spotlight PNG decoded at 1440 × 1080. Pass for the local HTTP walkthrough. Live Pages deployment and visual layout remain untested.

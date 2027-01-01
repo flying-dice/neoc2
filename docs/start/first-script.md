@@ -2,7 +2,7 @@
 title: Run your first script
 description: Create a Luau script with neoc, change its greeting and run it again.
 editorial:
-  status: draft
+  status: ready
   kind: procedure
   section: Getting started
   audience: New users

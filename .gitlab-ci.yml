@@ -154,3 +154,28 @@ code-quality-base:
     GIT_STRATEGY: none
   script:
     - echo "Merge requests that start from this commit are compared with it."
+
+.docs:
+  image: node:22-bookworm-slim
+  script:
+    - cd docs
+    - npm ci --no-audit --no-fund
+    - npm run build
+
+docs-preview:
+  extends: .docs
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - docs/**/*
+        - .gitlab-ci.yml
+  artifacts:
+    paths: [docs/.vitepress/dist]
+    expire_in: 1 week
+
+docs-pages:
+  extends: .docs
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"'
+  pages:
+    publish: docs/.vitepress/dist

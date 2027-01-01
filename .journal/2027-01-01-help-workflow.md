@@ -1,6 +1,6 @@
 # NeoC2 documentation workflow
 
-The [site map](../docs/sitemap.md) indexes Markdown files. Every entry carries a title, description and editorial metadata identifying its audience, section, kind, status and required user reviewer. The reviewer field assigns a role. Record actual results separately. Existing pages retain their original content. Planned pages are editorial briefs. Exclude them and internal pages from the public build and navigation until written and reviewed. The draft first article is available for preview.
+The [site map](../docs/sitemap.md) indexes Markdown files. Every entry carries a title, description and editorial metadata identifying its audience, section, kind, status and required user reviewer. The reviewer field assigns a role. Record actual results separately. Existing pages retain their original content. Planned pages are editorial briefs. Exclude them and internal pages from the public build and navigation until written and reviewed. Only existing and ready entries are included. After Luna passes a new article, set its editorial status and site map label to ready.
 
 Use the Windows XP Help and Support model. Offer topic and task routes with search near the top, a pale blue task pane and white reading area. Keep support separate. End each procedure with an observable result and related topics.
 
@@ -55,4 +55,8 @@ Before accepting the sitemap or publishing a changed reader journey, have a fres
 3. **Operations.** Add the server path, API and release guides together with the three operator demos. Check `requirements/NEOCLOUD.md` and features 027–029, 030 (client), 041–043. Preserve `docs/neocloud-api.md` as the executable contract tested by CI.
 4. **Extension and migration.** Add the Rust path against `requirements/MODULE-BINDGEN.md` and the host example. Keep [the early app plan](../docs/neocloud-apps.md) as historical material outside reader navigation. Compare supported behaviour with the current scenarios before documenting it.
 
-Keep existing filenames stable. Exclude the planning files from VitePress with `srcExclude`. Before the first site build, resolve existing links that leave `docs/` to repository URLs in rendered output, including links to the historical plan if excluded. Keep source links usable in GitLab. Check deep links, search results and media under the actual deployment base.
+## Publish Help
+
+Use Node 22.17 or later. From `docs/`, run `npm ci`, then `npm run dev` while editing. Run `npm run build` followed by `npm run preview` to check the generated site. Set `CI_PAGES_URL` to the project Pages URL for both commands to test a deployment prefix.
+
+Merge requests that change the docs or CI produce a one-week preview artifact. Pushes to the default branch publish the site to GitLab Pages. Keep existing filenames stable. The renderer resolves links outside the site to the matching GitLab commit. Check local search, deep links and screenshots at the deployed address.
