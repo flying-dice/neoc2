@@ -66,10 +66,10 @@ def check_programs(programs, version, work):
         check_neocloud(programs["neocloud"], work)
 
 
-def install(version, folder, to):
+def install(version, folder, to, shell="pwsh"):
     """The status of the installer."""
     if os.name == "nt":
-        command = ["pwsh", "-File", SCRIPTS / "install.ps1"]
+        command = [shell, "-NoProfile", "-File", SCRIPTS / "install.ps1"]
     else:
         command = ["bash", SCRIPTS / "install.sh", "neoc", "neocloud"]
     settings = {
@@ -120,7 +120,7 @@ def main(target, version, folder):
         installed = {name: to / f"{name}{ending}" for name in names}
         check_programs(installed, version, work)
 
-        check("reinstall over an existing version", install(version, folder, to), 0)
+        check("reinstall over an existing version", install(version, folder, to, "powershell.exe"), 0)
         check_programs(installed, version, work)
         before = state(installed)
         for name, asset in assets.items():

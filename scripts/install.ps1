@@ -4,7 +4,8 @@
     $ErrorActionPreference = 'Stop'
     $repo = 'flying-dice/neoc2'
     $asset = 'neoc-x86_64-pc-windows-msvc.exe'
-    if ($env:OS -ne 'Windows_NT' -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
+    $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    if ($env:OS -ne 'Windows_NT' -or $arch -ne 'AMD64') {
         throw 'This installer requires Windows x64. For Linux or macOS use install.sh.'
     }
 
@@ -20,6 +21,7 @@
     $base = "https://github.com/$repo/releases/download/v$number"
     $dir = $env:NEOC_INSTALL_DIR
     if (!$dir) { $dir = Join-Path $env:USERPROFILE '.neoc\bin' }
+    $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dir)
     $dir = [IO.Directory]::CreateDirectory($dir).FullName
     $dest = Join-Path $dir 'neoc.exe'
     $stage = Join-Path $dir ([IO.Path]::GetRandomFileName())

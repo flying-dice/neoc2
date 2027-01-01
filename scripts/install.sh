@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Installs neoc, neocloud or both from a GitHub release, after checking each download against the release's SHA256SUMS.
 #
-#   curl -fsSL https://raw.githubusercontent.com/flying-dice/neoc2/main/scripts/install.sh | bash
-#   curl -fsSL https://raw.githubusercontent.com/flying-dice/neoc2/main/scripts/install.sh | bash -s -- neocloud
-#   curl -fsSL https://raw.githubusercontent.com/flying-dice/neoc2/main/scripts/install.sh | bash -s -- neoc neocloud
+#   (set -o pipefail; curl -fsSL https://raw.githubusercontent.com/flying-dice/neoc2/main/scripts/install.sh | bash)
+#   (set -o pipefail; curl -fsSL https://raw.githubusercontent.com/flying-dice/neoc2/main/scripts/install.sh | bash -s -- neocloud)
+#   (set -o pipefail; curl -fsSL https://raw.githubusercontent.com/flying-dice/neoc2/main/scripts/install.sh | bash -s -- neoc neocloud)
 #
 # Arguments: the binaries to install, `neoc` and/or `neocloud` (default: neoc alone; `neocloud` alone installs NeoCloud only).
-# Platforms: the release targets, Linux x86_64 and arm64 (glibc) and macOS arm64. On Windows,
+# Platforms: the release targets, Linux x86_64 and arm64 (glibc 2.36+ and libstdc++) and macOS arm64. On Windows,
 # use install.ps1 (neoc only); piped from Windows CMD into bash.exe/wsl.exe it refuses and says so.
 #
 # Environment variables:

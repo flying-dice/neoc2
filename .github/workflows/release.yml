@@ -80,8 +80,9 @@ jobs:
           test "$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')" = "$TARGET"
           mkdir assets
           if [[ "$RUNNER_OS" == Windows ]]; then
-            cargo build --release --locked -p neoc-cli --bin neoc
-            cp target/release/neoc.exe "assets/neoc-$TARGET.exe"
+            # Link the runtime into the CLI so a clean machine needs no Visual C++ redistributable.
+            RUSTFLAGS="-Ctarget-feature=+crt-static" cargo build --release --locked --target "$TARGET" -p neoc-cli --bin neoc
+            cp "target/$TARGET/release/neoc.exe" "assets/neoc-$TARGET.exe"
           else
             cargo build --release --locked -p neoc-cli --bin neoc -p neocloud --bin neocloud
             cp target/release/neoc "assets/neoc-$TARGET"

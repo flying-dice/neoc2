@@ -4,8 +4,8 @@ Download [a release](https://github.com/flying-dice/neoc2/releases) or use the s
 
 | Platform | Asset suffix | Programs |
 | --- | --- | --- |
-| Linux x64 with glibc | `x86_64-unknown-linux-gnu` | neoc, neocloud |
-| Linux ARM64 with glibc | `aarch64-unknown-linux-gnu` | neoc, neocloud |
+| Linux x64 with glibc 2.36+ and libstdc++ | `x86_64-unknown-linux-gnu` | neoc, neocloud |
+| Linux ARM64 with glibc 2.36+ and libstdc++ | `aarch64-unknown-linux-gnu` | neoc, neocloud |
 | Apple silicon | `aarch64-apple-darwin` | neoc, neocloud |
 | Windows x64 | `x86_64-pc-windows-msvc.exe` | neoc |
 
@@ -14,9 +14,9 @@ Download [a release](https://github.com/flying-dice/neoc2/releases) or use the s
 Choose one command. The first installs only the bare CLI, the second only the server, and the third both.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/flying-dice/neoc2/main/scripts/install.sh | bash
-curl -fsSL https://raw.githubusercontent.com/flying-dice/neoc2/main/scripts/install.sh | bash -s -- neocloud
-curl -fsSL https://raw.githubusercontent.com/flying-dice/neoc2/main/scripts/install.sh | bash -s -- neoc neocloud
+(set -o pipefail; curl -fsSL https://raw.githubusercontent.com/flying-dice/neoc2/main/scripts/install.sh | bash)
+(set -o pipefail; curl -fsSL https://raw.githubusercontent.com/flying-dice/neoc2/main/scripts/install.sh | bash -s -- neocloud)
+(set -o pipefail; curl -fsSL https://raw.githubusercontent.com/flying-dice/neoc2/main/scripts/install.sh | bash -s -- neoc neocloud)
 ```
 
 Add `$HOME/.neoc/bin` to PATH in your shell profile. To check the CLI now, run `"$HOME/.neoc/bin/neoc" --version`. For the server use `"$HOME/.neoc/bin/neocloud" --help`.
