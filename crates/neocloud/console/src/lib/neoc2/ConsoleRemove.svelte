@@ -49,7 +49,7 @@
     <Dialog.Header>
       <Dialog.Title>Remove {name}?</Dialog.Title>
       <Dialog.Description>
-        <code class="font-semibold">{app.path}</code> stops answering. All versions of <code class="font-semibold">{name}</code> go, and with them its grants, settings, secrets and logs. This can't be undone.
+        <code class="font-semibold">{app.path}</code> stops answering. All versions of <code class="font-semibold">{name}</code> go, and with them its release source, grants, settings, secrets and logs. This can't be undone. Its database and key-value data stay on the server, and a new project with this name gets them.
       </Dialog.Description>
     </Dialog.Header>
     <Failure error={failure} testid="remove-error" />
