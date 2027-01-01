@@ -21,7 +21,7 @@ Feature: Find out why a release fails
   | `GET /api/apps/NAME/logs`                 | Lists what has happened lately, the newest first. `?limit=10` gives fewer.                      |
   | `POST /api/apps/NAME/invoke`              | Sends one request to a version, live or not, and shows the answer.                              |
 
-  [The contract](../../docs/neocloud-api.md#find-out-what-is-wrong) has all fields. The [operations to deploy, list, go back and remove](029-release-and-roll-back-an-app.feature) stay as they are.
+  [The contract](http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-api.html#find-out-what-is-wrong) has all fields. The [operations to deploy, list, go back and remove](029-release-and-roll-back-an-app.feature) stay as they are.
 
   Logs have fixed texts, and at most a file of the app with a line. What an error, a warning or a request says is not in them, since it can have secrets. The text of an error is in
   the answer to the deployment or rollback that fails, as before, and that of anything else on the output of the server.

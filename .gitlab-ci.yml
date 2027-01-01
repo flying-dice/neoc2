@@ -41,7 +41,6 @@ barricade:
         - bench/*
         - bench/src/**/*
         - crates/**/*
-        - docs/neocloud-api.md
         - requirements/features/**/*
         - rust-toolchain.toml
         - vendor/*
@@ -155,27 +154,23 @@ code-quality-base:
   script:
     - echo "Merge requests that start from this commit are compared with it."
 
-.docs:
-  image: node:22-bookworm-slim
-  script:
-    - cd docs
-    - npm ci --no-audit --no-fund
-    - npm run build
-
-docs-preview:
-  extends: .docs
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-      changes:
-        - docs/**/*
-        - .gitlab-ci.yml
-  artifacts:
-    paths: [docs/.vitepress/dist]
-    expire_in: 1 week
-
-docs-pages:
-  extends: .docs
+# Preserve links to the product's Pages address. The site builds in neoc2-docs.
+help-redirects:
+  image: alpine:3.22
   rules:
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"'
+      changes: [.gitlab-ci.yml]
+  script:
+    - |
+      mkdir -p public/start
+      for page in index start/first-script command-line hand-over-a-program install neoc-image neocloud-api neocloud-cli neocloud-image neocloud-parity neocloud-releases publish-a-package use-an-editor; do
+        url="http://pages.beluga-sirius.net/neoc2-docs-9678d1/$page.html"
+        cat > "public/$page.html" <<EOF
+      <!doctype html><html lang="en"><meta charset="utf-8"><title>NeoC2 Help</title>
+      <script>location.replace("$url" + location.hash)</script>
+      <meta http-equiv="refresh" content="0;url=$url">
+      <a href="$url">Open NeoC2 Help</a></html>
+      EOF
+      done
   pages:
-    publish: docs/.vitepress/dist
+    publish: public

@@ -9,7 +9,7 @@ Feature: Publish a package
 
   `neoc package build` has cargo build a [native module](021-use-a-native-module.feature). `crates/neoc-install/tests/published_package.rs` builds,
   publishes, installs and runs one. With `--github`, `publish` also makes a release on github.com with the program `gh`, which
-  `crates/neoc-install/src/package/on_github.rs` tests without GitHub. [The guide](../../docs/publish-a-package.md) has all of it.
+  `crates/neoc-install/src/package/on_github.rs` tests without GitHub. [The guide](http://pages.beluga-sirius.net/neoc2-docs-9678d1/publish-a-package.html) has all of it.
 
   Which files of a folder belong to a package, and a registry, are still to come.
 

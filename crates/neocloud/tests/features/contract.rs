@@ -6,22 +6,13 @@ use cucumber::{gherkin::Step, then, when};
 
 use crate::{World, deploying::TOKEN, postgresql::PASSWORD};
 
-const CONTRACT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/neocloud-api.md");
+const CONTRACT: &str = include_str!("contract.sh");
 
 /// The token, a wrong one that a scenario sends, and the passwords of the databases, also as in a URL.
 const CREDENTIALS: [&str; 5] = [TOKEN, "guessed", PASSWORD, "only%20for%20tests", "hunter2"];
 
 /// The folder where the examples make theirs, so that what they leave behind can be seen.
 const EXAMPLES_TMP: &str = "examples-tmp";
-
-/// All `sh` blocks of the contract, as one script.
-fn examples() -> String {
-    let contract = fs::read_to_string(CONTRACT).unwrap();
-    let blocks = contract.split("```sh\n").skip(1);
-    blocks
-        .map(|block| block.split_once("```").unwrap().0)
-        .collect()
-}
 
 #[when("I run the examples of the contract")]
 fn run_examples(world: &mut World) {
@@ -58,7 +49,7 @@ fn run_examples_with_path(world: &mut World, path: &OsStr) {
     let tmp = world.dir.path().join(EXAMPLES_TMP);
     fs::create_dir(&tmp).unwrap();
     let output = Command::new("sh")
-        .args(["-c", &examples()])
+        .args(["-c", CONTRACT])
         .current_dir(world.dir.path())
         .env(
             "NEOCLOUD_URL",

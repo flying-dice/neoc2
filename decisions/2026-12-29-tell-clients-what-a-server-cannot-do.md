@@ -28,7 +28,7 @@ without a body.
 - **501 for what is not there** needs no `code`, but proxies and monitoring count it as a failure of the server.
 - **A version number** says how old a server is, but not what it can do. Clients would need a table of versions.
 - **Problem details (RFC 9457)** are the standard for this, but change every refusal that the clients of today read.
-- **An OpenAPI document** describes more than whether an operation is there. It can still be made from the routes once there are enough operations. For five, [the text](../docs/neocloud-api.md) is shorter, and tests
+- **An OpenAPI document** describes more than whether an operation is there. It can still be made from the routes once there are enough operations. For five, [the text](http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-api.html) is shorter, and tests
   run its examples.
 
 ## Consequences

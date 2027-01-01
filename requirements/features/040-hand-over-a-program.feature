@@ -4,7 +4,7 @@ Feature: Hand over a program
   So that whoever gets it can run it, also without neoc
 
   `neoc bundle` makes a file for another neoc, and `neoc build` a program for the same kind of system, which needs no neoc. Both have the script, all that
-  it loads, and its data. Whatever cannot be in there is an error before anything is shipped. [The guide](../../docs/hand-over-a-program.md) says more.
+  it loads, and its data. Whatever cannot be in there is an error before anything is shipped. [The guide](http://pages.beluga-sirius.net/neoc2-docs-9678d1/hand-over-a-program.html) says more.
 
   A bundle is never unpacked, and its scripts get nothing of the disk around it. It has no native module yet, so there is nothing that it needs a
   [permission](017-decide-what-a-script-may-reach.feature) for.

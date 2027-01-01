@@ -44,7 +44,7 @@ library, had it all the same.
 
 - A project with `@rust/std` has to install packages. The optional package `rust-std` of neoc-std keeps the name `@rust/std`, but not the old permissions.
 - The permissions themselves, such as `@rust/std/fs`, are gone. `neoc` does not turn them into new ones, because a permission must not go over to a package that somebody else can publish.
-  [The migration](../docs/command-line.md#coming-from-a-neoc-with-rust-std-built-in) says what to do.
+  [The CLI guide](http://pages.beluga-sirius.net/neoc2-docs-9678d1/command-line.html#use-the-rust-standard-library) says what to do.
 - Several parts of std need several permissions, and at a terminal several questions.
 - A native package runs with the rights of the process. The permission is consent to load it, [not a sandbox](2026-12-25-allow-scripts-modules-by-name.md).
 - Rust's `std` and the optional `@std` of Lute want the same alias, and only one can have it. `rust-std` can be there next to Lute's `@std`, and then `require("std")` is Lute's. `@lute` has no part in this.

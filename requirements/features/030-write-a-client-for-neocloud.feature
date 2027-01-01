@@ -4,7 +4,7 @@ Feature: Write a client for NeoCloud
   I want one contract that a server keeps
   So that my client works with it
 
-  [The contract](../../docs/neocloud-api.md) says what each request to the API of `neocloud serve` does and answers. An operation that the server does not have answers with
+  [The contract](http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-api.html) says what each request to the API of `neocloud serve` does and answers. An operation that the server does not have answers with
   `"code":"unsupported"`, with 404 for a path that it does not have, and 405 and the header `allow` for another method on one that it has. So a client can tell it from an app
   that is not there.
 
