@@ -50,3 +50,9 @@ The [Valgrind configuration](.gitlab-ci.yml) covers the `luau-vm` library and it
 
 `bash bench/check.sh` measures instruction counts in the x86-64 dev container. Shared-host load makes elapsed times unreliable.
 The [benchmark scripts](benchmarks/README.md) isolate the named operation from input construction and formatting.
+
+## Closing an issue
+
+Keep the two documentation tasks from the [issue template](.gitlab/issue_templates/Default.md) on every ticket, including tickets created through the API.
+Before closure, link a dedicated GitLab wiki guide with a working example and expected result. Commit the [Spotlight](spotlight/README.md) script under `spotlight/`. Store the WebM under `spotlight/` in the separate wiki repository, embed it in the guide and link it from the ticket.
+Check the guide and play the upload before ticking both boxes. Use `Refs: #N` until the evidence is in place so merging cannot close the issue early.
