@@ -112,8 +112,11 @@ export function isSameAccess(one: Reviewed, other: Reviewed): boolean {
   return isSameApp(one, other) && facts(one) === facts(other);
 }
 
-/** With these, the server has changed nothing. After anything else, such as a 500 or a broken connection, nobody can know. */
-const REFUSED = new Set([400, 401, 403, 404, 405, 408, 409, 413, 422, 503]);
+/**
+ * With these, the server has changed nothing. After anything else, such as a 500 or a broken connection, nobody can know.
+ * That includes 503: the server refuses with it, but a proxy can also answer it after it has passed the change on, and nothing tells the two apart.
+ */
+const REFUSED = new Set([400, 401, 403, 404, 405, 408, 409, 413, 422]);
 export function isRefusal(error: unknown): boolean {
   const status = error instanceof Error && "status" in error ? error.status : undefined;
   return typeof status === "number" && REFUSED.has(status);

@@ -1,5 +1,17 @@
 /** An app as `GET /api/apps` lists it. `state` is `running`, `starting` or `failed`; show one that is not known as it is. */
-export type App = { name: string; path: string; state: string; version: number };
+export type App = {
+  name: string;
+  path: string;
+  state: string;
+  version: number;
+  /** Names what is live now, and only that: an app that was removed and made again has another. Only the list has it, and not from every server. */
+  revision?: string;
+};
+
+/** Asks the list of apps for their revisions. */
+const REVISIONS_HEADER = "X-NeoCloud-Revisions";
+/** Says which revision a replacement is for. */
+export const REVISION_HEADER = "X-NeoCloud-Revision";
 
 /** What every project panel gets from the shell. */
 export type PanelProps = {
@@ -53,6 +65,7 @@ export function connect(token: string, onunauthorized: () => void, transport: Tr
 
     const headers = new Headers(init.headers);
     headers.set("authorization", `Bearer ${token}`);
+    if (url.pathname === "/api/apps" && (init.method ?? "GET").toUpperCase() === "GET") headers.set(REVISIONS_HEADER, "1");
     if (typeof init.body === "string" && !headers.has("content-type")) headers.set("content-type", "application/json");
 
     let response: Response;

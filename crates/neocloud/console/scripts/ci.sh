@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # All checks of the console, as CI runs them. From any folder:
 #
-#   bash scripts/ci.sh frontend    types, build, stories, test ids, and whether ../console.tar.gz is what the build gives
+#   bash scripts/ci.sh frontend    unit tests, types, build, stories, test ids, and whether ../console.tar.gz is what the build gives
 #   bash scripts/ci.sh lifecycle   scripts/lifecycle.mjs in Chromium, against a real server with a PostgreSQL of its own
 #   bash scripts/ci.sh             both
 #
@@ -87,6 +87,7 @@ together() {
 }
 
 frontend() {
+  bun test tests/deploy.test.ts
   # They write to different folders.
   together check build build-storybook
   node scripts/pack.mjs --check

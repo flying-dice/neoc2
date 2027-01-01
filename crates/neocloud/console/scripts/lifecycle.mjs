@@ -3,7 +3,7 @@
 //   NEOCLOUD_API_TOKEN=... node scripts/lifecycle.mjs
 //
 // The server needs a PostgreSQL of its own without any app, and NEOCLOUD_SECRET_KEY (64 hexadecimal digits), because the run stores a secret.
-// If the server has an app already, the run stops before it changes anything. It only ever removes the one app that it has made.
+// If the server has an app already, the run stops before it changes anything. It only ever removes the two apps that it makes.
 //
 //   NEOCLOUD_URL           the server, http://127.0.0.1:8080 by default
 //   NEOCLOUD_API_TOKEN     its token. It is taken out of everything that this prints.
@@ -12,7 +12,8 @@
 //
 // What is real: the page comes from the binary, and every change that succeeds is made by the server and checked there without the browser.
 // What is not: `hold` delays a real request, `fail` answers in place of the server and only ever with a failure, `lose` does so after the server has
-// done what it was asked for, and a session with `mask` gets the server's own capabilities without some of them. `push` is explained where it is used.
+// done what it was asked for, a session with `mask` gets the server's own capabilities without some of them, and one with `hidesRevisions` its own list
+// of apps without their revisions. `push` is explained where it is used.
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -33,6 +34,8 @@ const CHANGE = 60_000;
 
 const run = `${Date.now().toString(36)}-${randomBytes(2).toString("hex")}`;
 const APP = `console-test-${run}`;
+/** For what happens when somebody else removes an app. */
+const OTHER = `${APP}-other`;
 const SECRET = `secret-${randomBytes(12).toString("hex")}`;
 const REPOSITORY = `console-test/${run}`;
 const ASSET = "app.tar.gz";
@@ -41,30 +44,40 @@ const redact = (text) => [TOKEN, SECRET].filter(Boolean).reduce((rest, value) =>
 
 // ---- The server without the browser
 
-async function api(method, where, body) {
+/** `body` is an archive, or what becomes JSON. */
+async function api(method, where, body, headers = {}) {
+  const isArchive = Buffer.isBuffer(body);
   const response = await fetch(`${ORIGIN}${where}`, {
     method,
-    headers: { authorization: `Bearer ${TOKEN}`, ...(body && { "content-type": "application/json" }) },
-    body: body && JSON.stringify(body),
+    headers: { authorization: `Bearer ${TOKEN}`, ...(body && { "content-type": isArchive ? "application/gzip" : "application/json" }), ...headers },
+    body: isArchive ? body : body && JSON.stringify(body),
     signal: AbortSignal.timeout(CHANGE),
   });
   const text = await response.text();
   return { status: response.status, body: text ? JSON.parse(text) : undefined };
 }
 
-const appApi = (rest = "") => `/api/apps/${APP}${rest}`;
-const live = async () => (await api("GET", appApi())).body;
+const appApi = (rest = "", app = APP) => `/api/apps/${app}${rest}`;
+const live = async (app = APP) => (await api("GET", appApi("", app))).body;
+
+/** How the server names what is live now. */
+async function revisionOf(app = APP) {
+  const { body } = await api("GET", "/api/apps", undefined, { "x-neocloud-revisions": "1" });
+  const revision = body.apps.find((one) => one.name === app)?.revision;
+  assert.match(String(revision), /^[0-9a-f]{32}$/, `the list has no revision of ${app}`);
+  return revision;
+}
 
 /** What everyone gets from the app. */
-async function answer() {
-  const response = await fetch(`${ORIGIN}/apps/${APP}/`, { signal: AbortSignal.timeout(SOON) });
+async function answer(app = APP) {
+  const response = await fetch(`${ORIGIN}/apps/${app}/`, { signal: AbortSignal.timeout(SOON) });
   return { status: response.status, body: await response.text() };
 }
 
-async function runs(version, text) {
-  const { state, version: now } = await live();
+async function runs(version, text, app = APP) {
+  const { state, version: now } = await live(app);
   assert.deepEqual({ state, version: now }, { state: "running", version }, "the server has another version or state than the page");
-  assert.deepEqual(await answer(), { status: 200, body: text }, "the app answers something else");
+  assert.deepEqual(await answer(app),{ status: 200, body: text }, "the app answers something else");
 }
 
 /** A `.tar.gz` as an operator would upload it. */
@@ -106,9 +119,9 @@ const sessions = [];
 
 /**
  * A browser window with an empty cache. It can reach nothing but the server, and `settle` fails if anything went wrong in it that no scenario has asked for.
- * `mask` has operations that the server has and the page does not get to know of.
+ * `mask` has operations that the server has and the page does not get to know of. With `hidesRevisions`, it gets no revision of any app.
  */
-async function open({ mask } = {}) {
+async function open({ mask, hidesRevisions } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: "block" });
   const page = await context.newPage();
   page.setDefaultTimeout(SOON);
@@ -119,7 +132,9 @@ async function open({ mask } = {}) {
   const assets = [];
   const rules = new Set();
   let allowed = [];
-  const session = { page, requests, assets, mask };
+  /** By app, from the latest list that the page got. */
+  const revisions = new Map();
+  const session = { page, requests, assets, mask, revisions };
   sessions.push(session);
 
   const matching = (method, where) => [...rules].filter((rule) => rule.method === method && rule.where === where);
@@ -130,7 +145,7 @@ async function open({ mask } = {}) {
     const method = request.method();
     const sent = request.postDataBuffer()?.toString("latin1") ?? "";
     const isApi = url.pathname.startsWith("/api/");
-    requests.push({ method, where: url.pathname });
+    requests.push({ method, where: url.pathname, revision: request.headers()["x-neocloud-revision"] });
     if (request.url().includes(TOKEN) || sent.includes(TOKEN)) problems.push(`the token is in the URL or the body of ${method} ${url.pathname}`);
     if (request.headers().authorization && !isApi) problems.push(`the token goes to ${url.pathname}`);
     if (sent.includes(SECRET) && url.pathname !== appApi("/access")) problems.push(`the secret goes to ${url.pathname}`);
@@ -141,7 +156,7 @@ async function open({ mask } = {}) {
     for (const rule of matching(method, url.pathname)) {
       rule.seen();
       await rule.released;
-      if (rule.lost) await route.fetch({ postData: rule.lost, timeout: CHANGE });
+      if (rule.isLost) await route.fetch({ ...(rule.content && { postData: rule.content }), timeout: CHANGE });
       if (rule.answer) return route.fulfill(rule.answer);
       if (rule.push) return route.fulfill({ response: await route.fetch({ ...rule.push, timeout: CHANGE }) });
     }
@@ -150,6 +165,12 @@ async function open({ mask } = {}) {
       const real = await response.json();
       for (const operation of session.mask) assert(real.operations.includes(operation), `the server does not have ${operation}, so hiding it proves nothing`);
       return route.fulfill({ response, json: { ...real, operations: real.operations.filter((operation) => !session.mask.includes(operation)) } });
+    }
+    if (hidesRevisions && method === "GET" && url.pathname === "/api/apps") {
+      const response = await route.fetch();
+      const { apps } = await response.json();
+      assert(apps.every((app) => app.revision), "the list has no revisions, so hiding them proves nothing");
+      return route.fulfill({ response, json: { apps: apps.map(({ name, path, state, version }) => ({ name, path, state, version })) } });
     }
     return route.continue();
   }
@@ -169,6 +190,13 @@ async function open({ mask } = {}) {
     const where = new URL(response.url()).pathname;
     const method = response.request().method();
     if (where.startsWith("/console/assets/")) assets.push({ where, status: response.status(), cached: response.fromServiceWorker() });
+    if (method === "GET" && where === "/api/apps" && response.status() === 200) {
+      // An answer that the page no longer waits for can have no body.
+      void response.json().then(({ apps }) => {
+        revisions.clear();
+        for (const app of apps) revisions.set(app.name, app.revision);
+      }).catch(() => {});
+    }
     if (response.status() < 400) return;
     const expected = allowed.find((one) => one.method === method && one.where === where && one.status === response.status());
     if (expected) expected.came = true;
@@ -210,12 +238,12 @@ async function open({ mask } = {}) {
       return rule(method, where, { answer });
     },
     /**
-     * The server gets the request and does all of it, but the page gets a 502 in place of the answer, as from a proxy that has given up.
-     * `content` is the body that the page sends, because Playwright cannot always read one that is a file.
+     * The server gets the request and does all of it, but the page gets a failure in place of the answer, as from a proxy that has given up.
+     * `content` is the body that the page sends if that is a file, because Playwright cannot always read one.
      */
-    lose(method, where, content) {
-      session.expect(method, where, 502);
-      return rule(method, where, { lost: content, answer: { status: 502, contentType: "text/html", body: "<h1>Bad Gateway</h1>" } });
+    lose(method, where, { content, status = 502 } = {}) {
+      session.expect(method, where, status);
+      return rule(method, where, { isLost: true, content, answer: { status, contentType: "text/html", body: "<h1>The proxy has given up</h1>" } });
     },
     /**
      * "Sync now" makes the server fetch from GitHub, which this run must not need. So the same request goes to the server with the archive, as a CI
@@ -319,7 +347,34 @@ async function connect(s, token = TOKEN) {
   await click(s, "connect-submit");
 }
 
+const goes = (s, hash) => s.page.evaluate((to) => { location.hash = to; }, hash);
+
+/** Makes the page look at the server now, and not only when its next turn comes. */
+const polls = (s) => s.page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+
+/** Waits until the page knows what is live now, and gives its revision. A form that is opened then is for that, and for nothing else. */
+async function isCurrent(s, app = APP) {
+  const revision = await revisionOf(app);
+  const end = Date.now() + CHANGE;
+  while (s.revisions.get(app) !== revision) {
+    assert(Date.now() < end, `the page does not get the revision of ${app}`);
+    await polls(s);
+    await s.page.waitForTimeout(100);
+  }
+  await s.page.waitForTimeout(50); // for the page to take it
+  return revision;
+}
+
+/** Opens the form for the next version, and gives the revision that it is for. */
+async function opensEditor(s, app = APP) {
+  const revision = await isCurrent(s, app);
+  await goes(s, `#/p/${app}/deploy`);
+  await says(s, "deploy-panel", `new version of ${app}`);
+  return revision;
+}
+
 async function deploySource(s, source) {
+  await isCurrent(s);
   await click(s, "deploy-project");
   await says(s, "deploy-panel", `new version of ${APP}`);
   assert.equal(await at(s, "app-code").inputValue(), "", "an update must not start from the example, which would replace the app");
@@ -327,8 +382,10 @@ async function deploySource(s, source) {
   await click(s, "deploy-submit");
 }
 
-/** Where a session has sent changes to, from its request number `from` on. */
-const sentBy = (s, from = 0) => s.requests.slice(from).filter((request) => request.method !== "GET").map((request) => request.where);
+/** The changes that a session has sent, from its request number `from` on. */
+const changesBy = (s, from = 0) => s.requests.slice(from).filter((request) => request.method !== "GET");
+/** Where it has sent them to. */
+const sentBy = (s, from) => changesBy(s, from).map((request) => request.where);
 
 /** Reviews what is staged, and saves it. */
 async function saveAccess(s) {
@@ -373,6 +430,23 @@ end)
 `;
 const manifest = (...apis) => JSON.stringify({ app: APP, apis });
 const upload = { name: "with-env.tar.gz", mimeType: "application/gzip", buffer: archive({ "main.luau": WITH_ENV, "neocloud.json": manifest("@neocloud/env", "@neocloud/http") }) };
+/** Requires its modules by long brackets, and has `@neocloud/kv` only where that is no call. */
+const LONG_BRACKETS = `local http = require([==[@neocloud/http]==])
+local env = require [[@neocloud/env]]
+-- require([[@neocloud/kv]])
+--[=[ this comment goes on after ]]
+require([[@neocloud/kv]])
+]=]
+local text = [==[ this text goes on after ]] and ]=]
+require("@neocloud/kv") require([[@neocloud/kv]])
+]==]
+local quoted = "require([[@neocloud/kv]])"
+
+http.on_request(function()
+	return "long brackets, mode " .. tostring(env.get("MODE")) .. ", texts " .. tostring(#text > 0 and #quoted > 0)
+end)
+`;
+const packageOf = (app, text) => archive({ "main.luau": script(text), "neocloud.json": JSON.stringify({ app, apis: ["@neocloud/http"] }) });
 const TAG = "v1.0.0";
 const RELEASED = `Hello from ${TAG}`;
 const release = archive({ "main.luau": script(RELEASED), "neocloud.json": manifest("@neocloud/http") });
@@ -381,8 +455,8 @@ const release = archive({ "main.luau": script(RELEASED), "neocloud.json": manife
 
 /** The session of the whole story. */
 let s;
-/** Whether the app is ours to remove. */
-let isOurs = false;
+/** The apps that are ours to remove. */
+const ours = new Set();
 /** What the editor had when version 1 was deployed. */
 let example;
 /** Of the version with `@neocloud/env`. */
@@ -494,7 +568,7 @@ const scenarios = {
     await shot(s.page, "04-create");
 
     const deploying = s.hold("POST", appApi("/create"));
-    isOurs = true;
+    ours.add(APP);
     await click(s, "deploy-submit");
     await deploying.arrived();
     await says(s, "deploy-submit", "Deploying…");
@@ -646,8 +720,14 @@ const scenarios = {
   },
 
   async "I deploy version 2"() {
+    const { apps } = (await api("GET", "/api/apps")).body;
+    assert(apps.every((app) => !("revision" in app)), "the list has revisions for who does not ask for them");
+    const revision = await revisionOf();
+    const start = s.requests.length;
     await deploySource(s, script(SECOND));
     await says(s, "project-notice", `Version 2 of ${APP} is deployed`, CHANGE);
+    assert.deepEqual(changesBy(s, start), [{ method: "POST", where: appApi("/replace"), revision }]);
+    assert.notEqual(await revisionOf(), revision, "another version is live under the same revision");
     await says(s, "project-version", "Version 2");
     await runs(2, SECOND);
 
@@ -679,7 +759,7 @@ const scenarios = {
   },
 
   async "A version that does not start changes nothing, and the page says why"() {
-    s.expect("POST", appApi("/deployments"), 422);
+    s.expect("POST", appApi("/replace"), 422);
     await deploySource(s, BROKEN);
     await says(s, "deploy-failure", "this does not start", CHANGE);
     await runs(2, SECOND);
@@ -714,13 +794,14 @@ const scenarios = {
 
   async "An update that asks for more waits for my grant"() {
     const choose = async () => {
+      await isCurrent(s);
       await click(s, "deploy-project");
       await at(s, "app-package").setInputFiles(upload);
       await says(s, "deploy-archive", "2 files");
       await says(s, "deploy-impact", "@neocloud/env");
       await click(s, "deploy-submit");
     };
-    s.expect("POST", appApi("/deployments"), 409);
+    s.expect("POST", appApi("/replace"), 409);
     await choose();
     await says(s, "deploy-failure", "@neocloud/env", CHANGE);
     await runs(2, SECOND);
@@ -834,11 +915,46 @@ const scenarios = {
     await runs(third, "mode fast, key set");
   },
 
+  async "An access change that a proxy answers with 503 is not called refused"() {
+    await click(s, "tab-access");
+    const setMode = async (value) => {
+      await click(s, "access-replace-MODE");
+      await at(s, "access-value").fill(value);
+      await click(s, "access-add");
+      await says(s, "access-row-MODE-changed", "will be replaced");
+      await saveAccess(s);
+    };
+    await setMode("slow");
+    const before = s.requests.length;
+    const lost = s.lose("POST", appApi("/access"), { status: 503 });
+    await click(s, "confirm-access");
+    await says(s, "access-page-error", "unknown whether the change was made", CHANGE);
+    lost.end();
+    assert(!(await at(s, "access-page-error").textContent()).includes("Nothing has changed"), "the page calls a change refused that was made");
+    await runs(third, "mode slow, key set");
+
+    // It is not only that nothing is left to save: nothing can be entered either.
+    for (const id of ["save-access", "access-replace-MODE", "access-name", "access-value", "access-add", "grant-neocloud-http"]) await isOff(s, id);
+    await counts(s, ["access-row-MODE-changed", "access-dialog"], 0);
+    await at(s, "access-form").evaluate((form) => form.requestSubmit());
+    assert.deepEqual(sentBy(s, before), [appApi("/access")], "the page sends the change again");
+    await isOperable(s.page);
+    await shot(s.page, "14-access-unknown");
+
+    await click(s, "access-reload");
+    await seesNo(s, "access-page-error");
+    await setMode("fast");
+    await click(s, "confirm-access");
+    await says(s, "access-page-notice", "Access saved", CHANGE);
+    await runs(third, "mode fast, key set");
+  },
+
   async "A deployment whose answer is lost is not sent again"() {
+    await isCurrent(s);
     await click(s, "deploy-project");
     await at(s, "app-package").setInputFiles(upload);
     await says(s, "deploy-archive", "2 files");
-    const lost = s.lose("POST", appApi("/deployments"), upload.buffer);
+    const lost = s.lose("POST", appApi("/replace"), { content: upload.buffer });
     const before = s.requests.length;
     // The page looks at once what the server has, and that fails too.
     const unread = s.fail("GET", appApi("/deployments"), 500);
@@ -898,7 +1014,7 @@ const scenarios = {
     await click(s, "tab-deployments");
     await sees(s, `history-row-${made}`);
     await says(s, "project-version", `Version ${made}`, CHANGE);
-    assert.deepEqual(sentBy(s, before), [appApi("/deployments")], "the page sends the deployment again");
+    assert.deepEqual(sentBy(s, before), [appApi("/replace")], "the page sends the deployment again");
     // Unlike its number, its answer is that of the version before, so the release comes upon the same app as without this scenario.
     third = made;
     await runs(third, "mode fast, key set");
@@ -951,16 +1067,59 @@ const scenarios = {
     await counts(other, ["create-project", "nav-new"], 0);
     await click(other, `project-${APP}`);
     await sees(other, "deploy-project");
+    // A new version is as safe as ever, because that needs neither of the two.
+    await opensEditor(other);
+    await at(other, "app-code").fill(script("never sent"));
+    assert(await at(other, "deploy-submit").isEnabled(), "a new version cannot be deployed");
     await click(other, "tab-invoke");
     await sees(other, "invoke-isolated-unsupported");
     assert.equal(await at(other, "invoke-version").locator("option").count(), 1, "a version is offered that cannot be tested apart");
     await isOperable(other.page);
-    await other.page.evaluate(() => { location.hash = "#/new"; });
+    await goes(other, "#/new");
     await says(other, "section-unsupported", "cannot create a project without the risk of replacing one");
     await counts(other, ["deploy-form"], 0);
     assert.deepEqual(sentBy(other), []);
     await other.settle();
     await other.close();
+    sessions.pop();
+  },
+
+  async "A server that cannot replace safely is sent no new version"() {
+    const other = await open({ mask: ["POST /api/apps/{app}/replace"] });
+    await other.page.goto(CONSOLE);
+    await connect(other);
+    await click(other, `project-${APP}`);
+    await sees(other, "overview-page");
+    await counts(other, ["deploy-project"], 0);
+    await goes(other, `#/p/${APP}/deploy`);
+    await sees(other, "section-unsupported");
+    await counts(other, ["deploy-form"], 0);
+    // To create an app is as safe as ever.
+    await goes(other, "#/new");
+    await at(other, "app-name").fill(OTHER);
+    assert(await at(other, "deploy-submit").isEnabled(), "a new app cannot be created");
+    assert.deepEqual(sentBy(other), []);
+    await other.settle();
+    await other.close();
+    sessions.pop();
+
+    // This one has the operation, and does not say what is live.
+    const blind = await open({ hidesRevisions: true });
+    await blind.page.goto(CONSOLE);
+    await connect(blind);
+    await sees(blind, `project-${APP}`);
+    await goes(blind, `#/p/${APP}/deploy`);
+    await says(blind, "deploy-outdated", "not known yet what is live");
+    await at(blind, "app-code").fill(script("never sent"));
+    await isOff(blind, "deploy-submit");
+    await click(blind, "deploy-outdated-reread");
+    await says(blind, "deploy-outdated-problem", "did not identify the live version");
+    await isOff(blind, "deploy-submit");
+    await at(blind, "deploy-form").evaluate((form) => form.requestSubmit());
+    await isOperable(blind.page);
+    assert.deepEqual(sentBy(blind), [], "the page sends a new version without a revision");
+    await blind.settle();
+    await blind.close();
     sessions.pop();
   },
 
@@ -993,13 +1152,12 @@ const scenarios = {
     await isOperable(other.page);
     await shot(other.page, "16-read-only");
 
-    const goes = (hash) => other.page.evaluate((to) => { location.hash = to; }, hash);
     for (const page of ["logs", "invoke", "deploy"]) {
-      await goes(`#/p/${APP}/${page}`);
+      await goes(other, `#/p/${APP}/${page}`);
       await sees(other, "section-unsupported");
       await counts(other, [`${page}-page`, "deploy-form"], 0);
     }
-    await goes("#/new");
+    await goes(other, "#/new");
     await says(other, "section-unsupported", "cannot create a project");
 
     // A server from before there were releases.
@@ -1009,7 +1167,7 @@ const scenarios = {
     await click(other, `project-${APP}`);
     await sees(other, "overview-page");
     await counts(other, ["tab-releases"], 0);
-    await goes(`#/p/${APP}/releases`);
+    await goes(other, `#/p/${APP}/releases`);
     await sees(other, "section-unsupported");
     await counts(other, ["releases-page"], 0);
 
@@ -1129,7 +1287,127 @@ const scenarios = {
     await counts(s, [`project-${APP}`, "remove-dialog"], 0);
     assert.equal((await api("GET", appApi())).status, 404);
     assert.equal((await answer()).status, 404);
-    isOurs = false;
+    ours.delete(APP);
+  },
+
+  async "I create an app that names its modules in long brackets"() {
+    await click(s, "create-project");
+    await at(s, "app-name").fill(OTHER);
+    await at(s, "app-code").fill(LONG_BRACKETS);
+    const modules = ["@neocloud/env", "@neocloud/http"];
+    await says(s, "deploy-impact", modules[0]);
+    const shown = (await at(s, "deploy-impact").innerText()).match(/@neocloud\/[\w-]+/g);
+    assert.deepEqual(shown.sort(), modules, "the page shows other modules than the script requires");
+    ours.add(OTHER);
+    await click(s, "deploy-submit");
+    await says(s, "project-notice", `Version 1 of ${OTHER} is deployed`, CHANGE);
+    const { requested, granted } = (await api("GET", appApi("/access", OTHER))).body;
+    assert.deepEqual([requested.sort(), granted.sort()], [modules, modules], "the manifest has other modules than the page has shown");
+    await runs(1, "long brackets, mode nil, texts true", OTHER);
+
+    await click(s, "tab-invoke");
+    await invoke(s);
+    await says(s, "invoke-status", /^200$/);
+    await says(s, "invoke-response", "long brackets, mode nil, texts true");
+  },
+
+  async "A new version never brings back an app that was removed"() {
+    const revision = await opensEditor(s, OTHER);
+    await at(s, "app-code").fill(script("Hello from a removed app"));
+    const replacing = s.hold("POST", appApi("/replace", OTHER));
+    const before = s.requests.length;
+    await click(s, "deploy-submit");
+    await replacing.arrived();
+    // The page must not see that the app is gone before the answer, since that would close its form.
+    const polling = s.hold("GET", "/api/apps");
+    assert.equal((await api("DELETE", appApi("", OTHER))).status, 204);
+    s.expect("POST", appApi("/replace", OTHER), 409);
+    replacing.release();
+    await sees(s, "deploy-failure", CHANGE);
+    await counts(s, ["deploy-success", "deploy-unconfirmed"], 0);
+    assert.deepEqual(changesBy(s, before), [{ method: "POST", where: appApi("/replace", OTHER), revision }], "the page tries something else after the refusal");
+    assert.equal((await api("GET", appApi("", OTHER))).status, 404, "the app is back");
+    assert.equal((await answer(OTHER)).status, 404);
+    await shot(s.page, "21-removed-meanwhile");
+
+    polling.release();
+    await polls(s);
+    await sees(s, "project-missing");
+    await goes(s, "#/");
+    await sees(s, "projects-empty");
+  },
+
+  async "A new version never replaces another app that has got the name"() {
+    const create = async (text) => {
+      const { status, body } = await api("POST", appApi("/create", OTHER), packageOf(OTHER, text));
+      assert.deepEqual([status, body.version], [201, 1], `${OTHER} could not be created`);
+    };
+    /** The next app has the same name, version and state. */
+    const recreate = async (text) => {
+      assert.equal((await api("DELETE", appApi("", OTHER))).status, 204);
+      await create(text);
+    };
+    /** What I have entered is still there, and is not sent. */
+    const isStopped = async () => {
+      await sees(s, "deploy-outdated");
+      assert.equal(await at(s, "app-code").inputValue(), source, "the form has started anew");
+      await isOff(s, "deploy-submit");
+      await at(s, "deploy-form").evaluate((form) => form.requestSubmit());
+    };
+    /** Only this makes the form be for the app that is there now. */
+    const goesOn = async () => {
+      await click(s, "deploy-outdated-reread");
+      await seesNo(s, "deploy-outdated");
+      assert(await at(s, "deploy-submit").isEnabled(), "a new version cannot be deployed after I have asked for what is live");
+    };
+    const source = script("Hello from the form");
+    await create("Hello from the first app");
+    const first = await opensEditor(s, OTHER);
+    await at(s, "app-code").fill(source);
+    const before = s.requests.length;
+
+    // The page gets to know of the second app before I deploy. It never sees the moment without an app, which would close its form.
+    const polling = s.hold("GET", "/api/apps");
+    await polls(s);
+    await polling.arrived();
+    await recreate("Hello from the second app");
+    polling.release();
+    const second = await isCurrent(s, OTHER);
+    assert.notEqual(second, first, "another app has the same revision");
+    await isStopped();
+    await isOperable(s.page);
+    await shot(s.page, "22-recreated-meanwhile");
+    assert.deepEqual(changesBy(s, before), [], "the page sends a new version for an app that I have not seen");
+    await goesOn();
+
+    // The third one comes while my new version is on its way to the second, so only the server can tell.
+    const replacing = s.hold("POST", appApi("/replace", OTHER));
+    await click(s, "deploy-submit");
+    await replacing.arrived();
+    await recreate("Hello from the third app");
+    const third = await revisionOf(OTHER);
+    assert.equal(new Set([first, second, third]).size, 3, "another app has the same revision");
+    s.expect("POST", appApi("/replace", OTHER), 409);
+    replacing.release();
+    await sees(s, "deploy-failure", CHANGE);
+    await counts(s, ["deploy-success", "deploy-unconfirmed"], 0);
+    await isStopped();
+    const sent = (revision) => ({ method: "POST", where: appApi("/replace", OTHER), revision });
+    assert.deepEqual(changesBy(s, before), [sent(second)], "the page has to name what I have seen, and to send it once");
+    await runs(1, "Hello from the third app", OTHER);
+
+    await goesOn();
+    await click(s, "deploy-submit");
+    await says(s, "project-notice", `Version 2 of ${OTHER} is deployed`, CHANGE);
+    assert.deepEqual(changesBy(s, before), [sent(second), sent(third)]);
+    await runs(2, "Hello from the form", OTHER);
+
+    await goes(s, "#/");
+    await sees(s, `project-${OTHER}`);
+    assert.equal((await api("DELETE", appApi("", OTHER))).status, 204);
+    ours.delete(OTHER);
+    await click(s, "projects-refresh");
+    await sees(s, "projects-empty");
   },
 
   async "A token that is no longer valid ends the session"() {
@@ -1144,12 +1422,19 @@ const scenarios = {
 
 // ---- The run
 
-/** Removes the app of this run, and nothing else. */
+/** Removes the apps of this run, and nothing else. If one cannot be removed, the other still is. */
 async function cleanUp() {
-  if (!isOurs) return;
-  const { status } = await api("DELETE", appApi());
-  assert([204, 404].includes(status), `${APP} could not be removed: ${status}`);
-  isOurs = false;
+  const problems = [];
+  for (const app of [...ours]) {
+    try {
+      const { status } = await api("DELETE", appApi("", app));
+      assert([204, 404].includes(status), `the server answers ${status}`);
+      ours.delete(app);
+    } catch (error) {
+      problems.push(`${app} could not be removed: ${error.message}`);
+    }
+  }
+  assert.equal(problems.length, 0, problems.join("; "));
 }
 
 async function main() {

@@ -367,6 +367,7 @@ Feature: Find out why a release fails
     And the server names the operation `GET /api/apps/{app}/deployments/{version}/code`
     And the server names the operation `POST /api/apps/{app}/deployments`
     And the server names the operation `POST /api/apps/{app}/create`
+    And the server names the operation `POST /api/apps/{app}/replace`
     And the server names the operation `POST /api/apps/{app}/invoke`
     And the server names the operation `POST /api/apps/{app}/invoke-isolated`
     And the server names the operation `DELETE /api/apps/{app}`
@@ -389,3 +390,4 @@ Feature: Find out why a release fails
       | POST /api/apps/shop/invoke       | Authorization: Bearer guessed |
       | POST /api/apps/shop/invoke-isolated | Authorization: Bearer guessed |
       | POST /api/apps/shop/create       | Authorization: Bearer guessed |
+      | POST /api/apps/shop/replace      | Authorization: Bearer guessed |

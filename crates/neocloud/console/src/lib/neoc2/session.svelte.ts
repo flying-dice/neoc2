@@ -112,7 +112,7 @@ export class Session {
     if (this.#changing === 0 && this.#listing === 0) await this.#list(true);
   };
 
-  /** Shows a deployment before the next list arrives. */
+  /** Shows a deployment before the next list arrives. Its revision is only in that list, so until then there is none, and never the one from before. */
   put(app: App) {
     const others = (this.apps ?? []).filter((other) => other.name !== app.name);
     this.apps = [...others, app].sort((a, b) => (a.name < b.name ? -1 : 1));

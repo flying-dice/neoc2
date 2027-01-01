@@ -20,8 +20,8 @@ type Options = {
   /** What the server cannot do. */
   without?: string[];
   load?: "never" | "fails";
-  /** How the server answers a change. `unsure` is a broken connection. */
-  change?: "never" | "refused" | "unsure";
+  /** How the server answers a change. `unsure` is a broken connection, and `unavailable` a proxy's 503 for a change that the server has made. */
+  change?: "never" | "refused" | "unsure" | "unavailable";
   /** Another app is deployed under the name after the first look. */
   redeployed?: boolean;
   /** Another version goes live after the first look. The panel then asks the shell to refresh, which calls this. */
@@ -77,6 +77,7 @@ export function panel({ access: first, without = [], load, change: answer, redep
       state: unmet.length > 0 ? "failed" : "running",
       problem: unmet.length > 0 ? `the app needs a grant for ${unmet.map((name) => `\`${name}\``).join(", ")}` : null,
     };
+    if (answer === "unavailable") throw refusal(503, "The server can't be reached right now.");
     return access;
   };
   return {

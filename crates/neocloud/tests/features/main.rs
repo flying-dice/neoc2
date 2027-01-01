@@ -55,6 +55,9 @@ struct World {
     postgresql: Option<postgresql::Server>,
     database_url: String,
     last_response: Option<Response>,
+    /// Of an app, from the list of apps.
+    #[cfg(unix)]
+    seen_revision: String,
     under_way: Option<JoinHandle<Response>>,
     /// Connections whose requests the server holds on to.
     holding: Vec<TcpStream>,
@@ -85,6 +88,8 @@ impl World {
             postgresql: None,
             database_url: String::new(),
             last_response: None,
+            #[cfg(unix)]
+            seen_revision: String::new(),
             under_way: None,
             holding: Vec::new(),
             #[cfg(unix)]

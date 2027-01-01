@@ -9,7 +9,7 @@ use axum::{
     body::{self, Bytes, HttpBody},
     extract::{Request, State},
     http::{
-        HeaderName, HeaderValue, StatusCode,
+        HeaderMap, HeaderName, HeaderValue, StatusCode,
         header::{CONNECTION, CONTENT_LENGTH, LOCATION, TRAILER, TRANSFER_ENCODING, UPGRADE},
     },
     response::{IntoResponse, Response},
@@ -57,6 +57,9 @@ const WORKER_SCOPE: &str = "service-worker-allowed";
 /// No answer of an app has this header either. A page of an app that has the same policy as the console stays connected to the console that it opens in a
 /// window, and could read the token there. Without it, the policy of the console separates the two.
 const OPENER_POLICY: &str = "cross-origin-opener-policy";
+/// A browser sends this header when it fetches the script of a service worker, and pages cannot set it. No app gets a worker, because one could answer for the
+/// pages of its app with the headers that [`response_of`] drops. This does not remove a worker that a browser already has.
+const WORKER_SCRIPT: &str = "service-worker";
 
 /// The URL of an app, without the server.
 pub fn path_of(app: &Name) -> String {
@@ -111,6 +114,8 @@ async fn answer_from_app(apps: &Apps, request: Request) -> Result<Response, Refu
     let Some(path) = parts.uri.path().strip_prefix(APPS) else {
         return Err(not_found(format!("apps are at `{APPS}NAME/`")));
     };
+    // Before anything of the app answers, also its files.
+    refuse_worker(&parts.headers)?;
     // The path goes to the app as it was sent, so nothing decodes it here.
     let (name, path) = path.split_at(path.find('/').unwrap_or(path.len()));
     let no_app = || not_found(format!("there is no app `{}`", name.escape_debug()));
@@ -149,6 +154,15 @@ async fn answer_from_app(apps: &Apps, request: Request) -> Result<Response, Refu
     let room = app.rooms.bodies.clone();
     let body = read_body(body, LONGEST_BODY, room, NO_ROOM).await?;
     ask(&app, head, body).await
+}
+
+/// Whatever the value is, since only `script` has a meaning and no app needs another.
+fn refuse_worker(headers: &HeaderMap) -> Result<(), Refusal> {
+    if headers.contains_key(WORKER_SCRIPT) {
+        let problem = "apps cannot have service workers".to_owned();
+        return Err((StatusCode::FORBIDDEN, problem));
+    }
+    Ok(())
 }
 
 pub fn no_room() -> Refusal {
@@ -264,7 +278,10 @@ fn response_of(answer: Answer) -> Option<Response> {
 
 #[cfg(test)]
 mod tests {
+    use hyper::service::Service;
+
     use super::*;
+    use crate::kv_store::KvStore;
 
     fn answer_with(headers: &[(&str, &str)]) -> Answer {
         let headers = headers.iter();
@@ -294,6 +311,32 @@ mod tests {
             assert_eq!(response.status(), StatusCode::OK, "{name}");
             assert!(!response.headers().contains_key(WORKER_SCOPE), "{name}");
             assert_eq!(response.headers()["content-type"], "text/javascript");
+        }
+    }
+
+    #[tokio::test]
+    async fn no_app_is_asked_for_the_script_of_a_worker() {
+        let apps = Arc::new(Apps::new(1, 0, None, KvStore::in_memory()));
+        let service = TowerToHyperService::new(router(apps));
+        // There is no such app, so 403 instead of 404 shows that the refusal comes before the app is looked for.
+        for (path, header, expected) in [
+            ("/apps/shop/worker.js", None, 404),
+            (
+                "/apps/shop/worker.js",
+                Some(("Service-Worker", "script")),
+                403,
+            ),
+            ("/apps/shop/", Some(("service-worker", "")), 403),
+            ("/apps/shop", Some(("Service-Worker", "other")), 403),
+            ("/apps/shop/", Some(("X-Service-Worker", "script")), 404),
+        ] {
+            let mut request = Request::get(path);
+            if let Some((name, value)) = header {
+                request = request.header(name, value);
+            }
+            let request = request.body(body::Body::empty()).unwrap();
+            let status = service.call(request).await.unwrap().status();
+            assert_eq!(status.as_u16(), expected, "{path} {header:?}");
         }
     }
 

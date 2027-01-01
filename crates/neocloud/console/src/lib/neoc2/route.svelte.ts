@@ -9,7 +9,8 @@ export const sections = [
   { id: "invoke", title: "Test request", group: "Activity", needs: "POST /api/apps/{app}/invoke" },
 ] as const;
 export const sectionGroups = ["Build", "Activity"] as const;
-export const DEPLOY = "POST /api/apps/{app}/deployments";
+/** Replaces only the live version that its revision names. Without it, no new version is offered: a plain deployment could bring back an app that was removed. */
+export const REPLACE = "POST /api/apps/{app}/replace";
 export const REMOVE = "DELETE /api/apps/{app}";
 
 export type Section = (typeof sections)[number]["id"];

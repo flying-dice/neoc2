@@ -13,13 +13,18 @@
   import { Textarea } from "$lib/components/ui/textarea";
   import { bytes, plural } from "$lib/format";
   import { isRefusal } from "./AccessChange";
-  import { ApiError, messageOf, type App, type PanelProps } from "./api";
+  import { ApiError, REVISION_HEADER, messageOf, type App, type PanelProps } from "./api";
   import {
     CREATE, EXAMPLE, MAIN, MANIFEST, isApp, nameProblem, packSource, readApps, readOutcome, readPackage, readSource, requestedApis,
     type Outcome, type Package, type Unconfirmed,
   } from "./deploy";
   import { when } from "./InspectTypes";
-  import { DEPLOY } from "./route.svelte";
+  import { REPLACE } from "./route.svelte";
+
+  /** The live version that a replacement is for, as the operator has seen it. */
+  type Base = { version: number; revision: string };
+  const baseOf = (one: App | undefined): Base | undefined =>
+    one?.revision && /^[0-9a-f]{32}$/.test(one.revision) ? { version: one.version, revision: one.revision } : undefined;
 
   /** Deploys a new app, or a new version of `app`, from one script or a `.tar.gz`. Nothing is sent before the operator submits. */
   let { app, api, can, oncomplete, unconfirmed = new SvelteSet() }: {
@@ -49,14 +54,34 @@
   let lookProblem = $state("");
   let found = $state.raw<Outcome & { of: Unconfirmed }>();
 
+  /** Kept while the list of apps is polled, so that only what the operator has seen is replaced. It changes after a deployment, or when they ask for it. */
+  let base = $state.raw(untrack(() => baseOf(app)));
+  /** What the list said when `base` was taken. The list can be behind it. */
+  let listed = $state(untrack(() => app?.revision));
+  /** The server refused `base`, or an operator has seen that it is gone. */
+  let isOutdated = $state(false);
+  let rereading = $state(false);
+  let rereadProblem = $state("");
+  let note = $state("");
+
   let isAlive = true;
   /** Counts the choices of a file, so that a slow read never replaces a later one. */
   let choice = 0;
   onDestroy(() => (isAlive = false));
 
-  const allowed = $derived(can(app ? DEPLOY : CREATE));
+  const allowed = $derived(can(app ? REPLACE : CREATE));
   const name = $derived(app?.name ?? newName.trim());
   const busy = $derived(stage !== "idle");
+  const version = $derived(base?.version ?? app?.version);
+  const hasMoved = $derived(Boolean(app && base && (isOutdated || (app.revision && app.revision !== base.revision && app.revision !== listed))));
+
+  // After a deployment, the revision of the new version comes with the next list.
+  $effect(() => {
+    if (base || busy) return;
+    const first = baseOf(app);
+    if (first) take(first);
+  });
+
   const pending = $derived([...unconfirmed].find((sent) => (app ? sent.name === app.name : sent.isNew)));
   /** Only what was read for this very deployment counts as its review. */
   const outcome = $derived(found && found.of === pending ? found : undefined);
@@ -64,12 +89,56 @@
   const manifest = $derived(chosen?.preview.manifest);
   const mismatch = $derived(name && manifest?.app && manifest.app !== name ? `This archive is for the app “${manifest.app}”, not “${name}”.` : "");
   const requests = $derived(chosen ? manifest?.requests : requestedApis(code));
-  const ready = $derived(Boolean(allowed && !pending && name && !invalidName && !reading && !fileProblem && !mismatch && (chosen || code.trim())));
+  const ready = $derived(Boolean(allowed && !pending && (!app || (base && !hasMoved)) && name && !invalidName && !reading && !fileProblem && !mismatch && (chosen || code.trim())));
 
   function edited() {
     failure = "";
     deployed = undefined;
     refreshProblem = "";
+    note = "";
+  }
+
+  function take(next: Base) {
+    base = next;
+    listed = app?.revision;
+    isOutdated = false;
+    rereadProblem = "";
+  }
+
+  /** A 409 can also be about access. Only the list tells whether the app has changed. */
+  async function compare(refused: Base) {
+    let isSame = false;
+    try {
+      isSame = (await readApps(api)).find((other) => other.name === name)?.revision === refused.revision;
+    } catch {
+      // Then the operator has to read it.
+    }
+    if (base === refused) isOutdated = !isSame;
+  }
+
+  /** Goes on from what is live now, because the operator asked for it. */
+  async function reread() {
+    if (rereading) return;
+    rereading = true;
+    rereadProblem = "";
+    try {
+      const now = (await readApps(api)).find((other) => other.name === name);
+      const next = baseOf(now);
+      if (next) {
+        edited();
+        take(next);
+        note = `This form now replaces version ${next.version}.`;
+        // The button that had the focus is gone.
+        await tick();
+        submitButton?.focus();
+      } else {
+        rereadProblem = now ? "The server did not identify the live version, so it cannot be replaced safely from here." : `There is no app “${name}” on the server now. A new version cannot bring it back. To have it again, create a new project.`;
+      }
+    } catch (error) {
+      rereadProblem = `What is live now could not be read. ${messageOf(error)}`;
+    } finally {
+      rereading = false;
+    }
   }
 
   function clearFile() {
@@ -117,6 +186,8 @@
     if (!ready || busy) return;
     const target = name;
     const isNew = !app;
+    // Before anything is awaited: this is what the operator saw when they submitted.
+    const replaced = isNew ? undefined : base;
     edited();
     stage = "checking";
     let body: Blob;
@@ -135,19 +206,20 @@
 
     stage = "deploying";
     // Kept from here on, so that the form knows of it also if this page is left before the answer.
-    const sent: Unconfirmed = { name: target, isNew, before: app?.version };
+    const sent: Unconfirmed = { name: target, isNew, before: replaced?.version };
     unconfirmed.add(sent);
     let answer: App;
     try {
-      const given = await api<unknown>(`/api/apps/${encodeURIComponent(target)}/${isNew ? "create" : "deployments"}`, { method: "POST", headers: { "Content-Type": "application/gzip" }, body });
+      const headers: Record<string, string> = { "Content-Type": "application/gzip" };
+      if (replaced) headers[REVISION_HEADER] = replaced.revision;
+      const given = await api<unknown>(`/api/apps/${encodeURIComponent(target)}/${isNew ? "create" : "replace"}`, { method: "POST", headers, body });
       if (!isApp(given) || given.name !== target) throw new Error("The server's answer does not say what was deployed.");
       answer = given;
     } catch (error) {
       const isOpen = unconfirmed.delete(sent);
-      // A proxy can answer 503 after it has passed the deployment on, and nothing tells that from the server's own 503.
-      const isUnavailable = error instanceof ApiError && error.status === 503;
-      if (isRefusal(error) && !isUnavailable) {
+      if (isRefusal(error)) {
         failure = messageOf(error);
+        if (replaced && error instanceof ApiError && error.status === 409 && isAlive) void compare(replaced);
       } else if (isOpen) {
         // The server finishes a deployment that has arrived, so this one can be live.
         const lost: Unconfirmed = { ...sent, problem: messageOf(error), isStoreFailure: error instanceof ApiError && error.status === 500 };
@@ -160,6 +232,8 @@
     unconfirmed.delete(sent);
     if (!isAlive) return;
     deployed = answer;
+    // It is not live any more. The next deployment from here is for what the refreshed list has.
+    base = undefined;
     try {
       await oncomplete(answer);
     } catch {
@@ -186,6 +260,12 @@
 
   async function accept() {
     if (!pending || !outcome || looking) return;
+    if (app) {
+      // The next one is for the version that was just reviewed, which the list of the page can be behind.
+      const reviewed = baseOf(outcome.app);
+      if (reviewed) take(reviewed);
+      else isOutdated = true;
+    }
     unconfirmed.delete(pending);
     found = undefined;
     // The button that had the focus is gone.
@@ -197,12 +277,12 @@
 <Card.Root data-testid="deploy-panel">
   <Card.Header>
     <Card.Title>{app ? `Deploy a new version of ${app.name}` : "Deploy a new app"}</Card.Title>
-    <Card.Description>{app ? `Replaces version ${app.version} once the new one has started.` : "Start from the example, paste a script, or upload an archive."}</Card.Description>
+    <Card.Description>{app ? `Replaces version ${version} once the new one has started.` : "Start from the example, paste a script, or upload an archive."}</Card.Description>
   </Card.Header>
   <Card.Content>
     {#if !allowed}
       <p data-testid="deploy-unavailable" role="status" class="text-sm text-muted-foreground">
-        {app ? "This server does not offer deployments." : "This server cannot create an app without the risk of replacing one that has the same name. Update the server to create apps here."}
+        {app ? "This server cannot deploy a new version without the risk of undoing what someone else has changed. Update the server to deploy new versions here." : "This server cannot create an app without the risk of replacing one that has the same name. Update the server to create apps here."}
       </p>
     {:else}
       <form data-testid="deploy-form" onsubmit={submit} aria-busy={busy} class="grid grid-cols-1 gap-6">
@@ -251,7 +331,7 @@
                 aria-describedby="deploy-code-hint" class="field-sizing-fixed min-h-56 resize-y font-mono text-[13px] leading-relaxed whitespace-pre [tab-size:2] md:text-[13px]" />
               <p id="deploy-code-hint" class="text-xs text-muted-foreground">
                 Deployed with a generated {MANIFEST} that requests each <code>@neocloud</code> module the script requires by name.
-                {#if app}The files and variables of version {app.version} are not carried over. Upload an archive to deploy more than one file.{/if}
+                {#if app}The files and variables of version {version} are not carried over. Upload an archive to deploy more than one file.{/if}
               </p>
             </div>
           {/if}
@@ -286,7 +366,8 @@
           </div>
           <ul class="grid list-disc gap-1 pl-4 text-xs text-muted-foreground">
             {#if app}
-              <li>Version {app.version} stays live if the new one does not start. Settings, secrets and stored data are kept.</li>
+              <li>Version {version} stays live if the new one does not start. Settings, secrets and stored data are kept.</li>
+              <li>If {app.name} is changed, removed or recreated before this arrives, the server refuses it and nothing changes.</li>
               <li>If it requests access that has not been granted, the server refuses it and nothing changes.</li>
             {:else}
               <li>The first deployment grants the access that the app requests.</li>
@@ -341,6 +422,20 @@
             </div>
           </section>
         {/if}
+        {#if app && !pending && !busy && (hasMoved || !base)}
+          <section data-testid="deploy-outdated" aria-labelledby="deploy-outdated-title" class="grid grid-cols-1 gap-3 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+            <h3 id="deploy-outdated-title" class="font-medium break-words">{base ? `Version ${base.version} of ${app.name} may not be live any more` : `It is not known yet what is live of ${app.name}`}</h3>
+            <p role="status" class="text-xs text-muted-foreground">
+              {#if base}
+                Someone may have deployed, rolled back, removed or recreated this app since you opened this form. What you entered is kept, and nothing is sent until you go on from what is live now.
+              {:else}
+                A new version can be deployed once the server has identified the one that it replaces.
+              {/if}
+            </p>
+            <Failure error={rereadProblem} variant="inline" testid="deploy-outdated-problem" />
+            <div><Button data-testid="deploy-outdated-reread" variant="outline" size="sm" disabled={rereading} onclick={reread} class="h-auto min-h-8 max-w-full whitespace-normal">{rereading ? "Reading…" : base ? "Use the version that is live now" : "Read what is live now"}</Button></div>
+          </section>
+        {/if}
         {#if deployed}
           <Notice testid="deploy-success">Version {deployed.version} of {deployed.name} is deployed and {deployed.state}.</Notice>
           <Failure error={refreshProblem} variant="inline" testid="deploy-refresh-problem" />
@@ -348,7 +443,7 @@
 
         <div class="flex flex-wrap items-center justify-end gap-3">
           <p data-testid="deploy-progress" role="status" class="text-xs text-muted-foreground">
-            {#if stage === "deploying" && !deployed}Starting the app. This can take a few minutes, so keep this page open.{/if}
+            {#if stage === "deploying" && !deployed}Starting the app. This can take a few minutes, so keep this page open.{:else}{note}{/if}
           </p>
           <Button bind:ref={submitButton} data-testid="deploy-submit" type="submit" disabled={!ready || busy} class="max-w-full">
             {#if busy}<IconLoader2 class="animate-spin" aria-hidden="true" />{:else}<IconRocket aria-hidden="true" />{/if}

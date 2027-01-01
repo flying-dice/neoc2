@@ -6,7 +6,7 @@ import type { App, Transport } from "./api";
 export const STORY_TOKEN = "story-token";
 
 const operations = [
-  "GET /api/health", "GET /api/capabilities", "GET /api/apps", "GET /api/apps/{app}", "DELETE /api/apps/{app}", "POST /api/apps/{app}/create",
+  "GET /api/health", "GET /api/capabilities", "GET /api/apps", "GET /api/apps/{app}", "DELETE /api/apps/{app}", "POST /api/apps/{app}/create", "POST /api/apps/{app}/replace",
   "GET /api/apps/{app}/deployments", "POST /api/apps/{app}/deployments", "GET /api/apps/{app}/deployments/{version}",
   "POST /api/apps/{app}/rollback", "GET /api/apps/{app}/logs", "POST /api/apps/{app}/invoke", "POST /api/apps/{app}/invoke-isolated",
   "GET /api/apps/{app}/access", "POST /api/apps/{app}/access", "GET /api/apps/{app}/source", "POST /api/apps/{app}/source",
@@ -36,6 +36,10 @@ export type Options = {
 export function serverInMemory(options: Options = {}): Transport {
   let now = options.apps ?? apps;
   const supported = options.can ?? operations;
+  /** A new one each time that something goes live, and never one from before. */
+  let made = 0;
+  const nextRevision = () => (++made).toString(16).padStart(32, "0");
+  const revisions = new Map(now.map((one) => [one.name, nextRevision()]));
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const refuse = (status: number, error: string) => json({ error }, status);
 
@@ -53,14 +57,21 @@ export function serverInMemory(options: Options = {}): Transport {
     }
     if (pathname === "/api/apps") {
       if (options.isLoading) return new Promise<Response>(() => {});
-      return options.listProblem ? refuse(500, options.listProblem) : json({ apps: now });
+      const isAsked = new Headers(init.headers).get("x-neocloud-revisions") === "1" && supported.includes("POST /api/apps/{app}/replace");
+      return options.listProblem ? refuse(500, options.listProblem) : json({ apps: isAsked ? now.map((one) => ({ ...one, revision: revisions.get(one.name) })) : now });
     }
 
     const [, name, rest = ""] = /^\/api\/apps\/([^/]+)(\/.*)?$/.exec(pathname) ?? [];
     const found = now.find((one) => one.name === name);
-    if (method === "POST" && (rest === "/deployments" || rest === "/create") && name) {
+    if (method === "POST" && (rest === "/deployments" || rest === "/create" || rest === "/replace") && name) {
       if (rest === "/create" && found) return refuse(409, `the name \`${name}\` is taken: nothing has changed`);
+      if (rest === "/replace") {
+        const revision = new Headers(init.headers).get("x-neocloud-revision") ?? "";
+        if (!/^[0-9a-f]{32}$/.test(revision)) return refuse(400, "a replacement has to name the revision that it replaces");
+        if (!found || revisions.get(name) !== revision) return refuse(409, `\`${name}\` is not what it was: nothing has changed`);
+      }
       const deployed = app(name, "running", (found?.version ?? 0) + 1);
+      revisions.set(name, nextRevision());
       now = [...now.filter((one) => one !== found), deployed].sort((a, b) => a.name.localeCompare(b.name));
       if (options.losesDeployments) throw new TypeError("Failed to fetch");
       return json(deployed, 201);
@@ -73,6 +84,7 @@ export function serverInMemory(options: Options = {}): Transport {
     if (method === "DELETE") {
       if (options.removalProblem) return refuse(500, options.removalProblem);
       now = now.filter((one) => one !== found);
+      revisions.delete(found.name);
       return new Response(null, { status: 204 });
     }
     if (rest === "") return json({ ...found, problem });
@@ -84,6 +96,7 @@ export function serverInMemory(options: Options = {}): Transport {
       const { version } = JSON.parse(String(init.body)) as { version: number };
       const back = { ...found, version, state: "running" };
       now = now.map((one) => (one === found ? back : one));
+      revisions.set(found.name, nextRevision());
       return json(back);
     }
     if (rest === "/logs") {
@@ -104,5 +117,7 @@ export function serverInMemory(options: Options = {}): Transport {
   };
 }
 
-/** A server from before releases, access, test requests and the safe creation of an app. */
+/** A server without releases, access, test requests and the safe creation of an app. It can still replace one safely. */
 export const olderOperations = operations.filter((operation) => !/create|access|source|sync|preview|promote|invoke/.test(operation));
+/** A server from before the safe replacement of an app too. */
+export const oldestOperations = olderOperations.filter((operation) => !operation.endsWith("/replace"));

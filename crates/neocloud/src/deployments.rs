@@ -19,7 +19,7 @@ pub use releases::{NotReleased, Promotion, SourceChange};
 use crate::{
     access::AccessChange,
     app::{App, Name, Version},
-    apps::{AnyError, Apps, Live, NotStarted, State},
+    apps::{AnyError, Apps, Live, NotStarted, Revision, State},
     body::Body,
     feed::{self, Feed},
     github::Source,
@@ -227,6 +227,18 @@ pub enum NotCreated {
     NotDeployed(NotDeployed),
 }
 
+pub enum NotReplaced {
+    /// The app is gone, or is not as it was seen any more. Nothing has changed.
+    Changed,
+    NotDeployed(NotDeployed),
+}
+
+impl From<NotDeployed> for NotReplaced {
+    fn from(problem: NotDeployed) -> Self {
+        Self::NotDeployed(problem)
+    }
+}
+
 /// What the live version of an app requests and gets.
 pub struct Review {
     pub version: Version,
@@ -289,6 +301,7 @@ impl<S: Store> Deployments<S> {
         let Some(Live {
             version,
             state: State::Starting,
+            ..
         }) = self.apps.get(&name)
         else {
             // An operator was faster.
@@ -408,6 +421,45 @@ impl<S: Store> Deployments<S> {
         deployed.map_err(NotCreated::NotDeployed)
     }
 
+    /// Like [`Self::deploy`], but only in place of the live version that has the revision `seen` once it is the turn of this change. So it is never the first
+    /// deployment of an app, which would get all that it requests.
+    pub async fn replace(
+        &self,
+        name: Name,
+        seen: Revision,
+        archive: Body,
+    ) -> Result<Version, NotReplaced> {
+        // Held from the check to the end, so that no other change can come in between.
+        let mut revisions = self.changing.lock().await;
+        let live = self.apps.get(&name);
+        if live.is_none_or(|live| live.revision != seen) {
+            return Err(NotReplaced::Changed);
+        }
+        let replaced = self.unpack_and_replace(&mut revisions, name.clone(), archive);
+        let replaced = replaced.await;
+        // That it has changed is no problem of the app that has the name.
+        if let Err(NotReplaced::NotDeployed(problem)) = &replaced {
+            self.note_failure(&name, None, problem.failure());
+        }
+        replaced
+    }
+
+    /// The caller holds `changing`, which has `revisions`.
+    async fn unpack_and_replace(
+        &self,
+        revisions: &mut Revisions,
+        name: Name,
+        archive: Body,
+    ) -> Result<Version, NotReplaced> {
+        let app = unpack(name, archive).await?;
+        let policy = self.policy_before(&app.name).await;
+        let policy = policy.map_err(NotDeployed::NotStored)?;
+        // Without one, the store has removed the app and not confirmed that, so this server still has it. What it was granted is gone.
+        let policy = policy.ok_or(NotReplaced::Changed)?;
+        let replaced = self.take_over(revisions, app, &policy, None, None).await;
+        replaced.map_err(NotReplaced::NotDeployed)
+    }
+
     /// Also by an app that only has a source, and by one that only the store has after [`NotStored::Unsure`]: each version there has a policy. The caller
     /// holds `changing`.
     async fn is_taken(&self, name: &Name) -> Result<bool, AnyError> {
@@ -437,12 +489,7 @@ impl<S: Store> Deployments<S> {
         name: Name,
         archive: Body,
     ) -> Result<Version, NotDeployed> {
-        let unpacked = spawn_blocking(move || App::from_archive(name, archive.as_ref())).await;
-        let app = unpacked.unwrap_or_else(|error| Err(error.to_string()));
-        let app = app.map_err(|problem| {
-            let failure = Reason::InvalidApp.into();
-            NotDeployed::DoesNotRun(NotServing { problem, failure })
-        })?;
+        let app = unpack(name, archive).await?;
         let policy = self.policy_before(&app.name).await;
         let policy = match policy.map_err(NotDeployed::NotStored)? {
             Some(policy) => policy,
@@ -722,11 +769,11 @@ impl<S: Store> Deployments<S> {
         app: &App,
         policy: &Policy,
     ) -> Result<Review, NotReviewed> {
-        let Live { version, state } = self.apps.get(&app.name).ok_or(NotReviewed::NoApp)?;
+        let live = self.apps.get(&app.name).ok_or(NotReviewed::NoApp)?;
         let report = policy.report(app, revisions.get(&app.name).copied());
         Ok(Review {
-            version,
-            state,
+            version: live.version,
+            state: live.state,
             report: report.map_err(NotReviewed::Refused)?,
             problem: None,
         })
@@ -759,6 +806,15 @@ impl<S: Store> Deployments<S> {
         }
         Ok(was_there)
     }
+}
+
+async fn unpack(name: Name, archive: Body) -> Result<App, NotDeployed> {
+    let unpacked = spawn_blocking(move || App::from_archive(name, archive.as_ref())).await;
+    let app = unpacked.unwrap_or_else(|error| Err(error.to_string()));
+    app.map_err(|problem| {
+        let failure = Reason::InvalidApp.into();
+        NotDeployed::DoesNotRun(NotServing { problem, failure })
+    })
 }
 
 #[cfg(test)]
@@ -1508,6 +1564,233 @@ mod tests {
         assert_eq!(problem["event"], "deployment_failed");
         assert!(create(&deployments, "created").await.is_ok());
         assert!(problem_of(&deployments).is_none());
+    }
+
+    fn revision_of(deployments: &Deployments<Kept>) -> Revision {
+        let live = deployments.apps.get(&Name::new("shop").unwrap());
+        live.expect("there is no such app").revision
+    }
+
+    async fn replace(
+        deployments: &Deployments<Kept>,
+        seen: Revision,
+        answer: &str,
+    ) -> Result<Version, NotReplaced> {
+        let name = Name::new("shop").unwrap();
+        let archive = archive_of(&script(answer));
+        deployments.replace(name, seen, archive).await
+    }
+
+    #[tokio::test]
+    async fn only_the_first_of_two_replacements_at_once_is_made() {
+        let deployments = with_store(Kept::default());
+        deploy(&deployments, "shop").await;
+        let seen = revision_of(&deployments);
+        let changing = deployments.changing.lock().await;
+        let mut first = pin!(replace(&deployments, seen, "first"));
+        let mut second = pin!(replace(&deployments, seen, "second"));
+        assert_waits(first.as_mut());
+        assert_waits(second.as_mut());
+        drop(changing);
+        let (first, second) = tokio::join!(first, second);
+        assert!(first.is_ok());
+        assert!(matches!(second, Err(NotReplaced::Changed)));
+        assert_eq!(answer_of(&deployments, "shop").await, b"first");
+        assert!(problem_of(&deployments).is_none());
+        // Whoever has seen the first one can replace it.
+        let seen = revision_of(&deployments);
+        assert!(replace(&deployments, seen, "third").await.is_ok());
+        assert_eq!(answer_of(&deployments, "shop").await, b"third");
+    }
+
+    #[tokio::test]
+    async fn a_replacement_does_not_bring_back_an_app_removed_before_its_turn() {
+        let deployments = with_store(Kept::default());
+        deploy(&deployments, "shop").await;
+        let seen = revision_of(&deployments);
+        let before = keeping(&deployments);
+        let changing = deployments.changing.lock().await;
+        let mut removed = pin!(remove(&deployments, "shop"));
+        let mut replaced = pin!(replace(&deployments, seen, "replaced"));
+        assert_waits(removed.as_mut());
+        assert_waits(replaced.as_mut());
+        drop(changing);
+        let ((), replaced) = tokio::join!(removed, replaced);
+        assert!(matches!(replaced, Err(NotReplaced::Changed)));
+        assert_eq!(live_version(&deployments), None);
+        assert_eq!(keeping(&deployments), before);
+        assert!(deployments.store.policies().is_empty());
+        // Nor does it leave logs of an app that is not there.
+        let shop = Name::new("shop").unwrap();
+        assert!(deployments.apps.logs.read(&shop, 1).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_replacement_does_not_take_an_app_created_again_before_its_turn() {
+        let deployments = with_store(Kept::default());
+        deploy(&deployments, "shop").await;
+        let seen = revision_of(&deployments);
+        let changing = deployments.changing.lock().await;
+        let mut removed = pin!(remove(&deployments, "shop"));
+        let mut created = pin!(create(&deployments, "created"));
+        let mut replaced = pin!(replace(&deployments, seen, "replaced"));
+        assert_waits(removed.as_mut());
+        assert_waits(created.as_mut());
+        assert_waits(replaced.as_mut());
+        drop(changing);
+        let ((), created, replaced) = tokio::join!(removed, created, replaced);
+        // With the same version as the one that was seen.
+        assert!(created.is_ok_and(|created| created == version(2)));
+        assert!(matches!(replaced, Err(NotReplaced::Changed)));
+        assert_eq!(answer_of(&deployments, "shop").await, b"created");
+    }
+
+    #[tokio::test]
+    async fn a_replacement_does_not_take_an_app_that_has_started_since() {
+        let deployments = restoring(&["shop"], "shop").await;
+        let seen = revision_of(&deployments);
+        let replaced = during_a_load(&deployments, replace(&deployments, seen, "replaced")).await;
+        assert!(matches!(replaced, Err(NotReplaced::Changed)));
+        assert_eq!(answer_of(&deployments, "shop").await, b"kept 1");
+    }
+
+    #[tokio::test]
+    async fn a_rollback_and_an_access_change_make_another_revision() {
+        let deployments = restoring(&["shop"], "").await;
+        answer_of(&deployments, "shop").await;
+        for attempt in ["roll back", "change"] {
+            let seen = revision_of(&deployments);
+            if attempt == "roll back" {
+                // To the version that is live.
+                assert!(roll_back(&deployments, 1).await.is_ok());
+            } else {
+                change(&deployments, "shop", r#"{ "grant": ["@neocloud/kv"] }"#).await;
+            }
+            assert_eq!(live_version(&deployments), Some(1));
+            let replaced = replace(&deployments, seen, "replaced").await;
+            assert!(matches!(replaced, Err(NotReplaced::Changed)), "{attempt}");
+            assert_eq!(answer_of(&deployments, "shop").await, b"kept 1");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_replacement_that_fails_leaves_the_app_and_its_revision() {
+        let deployments = with_store(Kept::default());
+        deploy(&deployments, "shop").await;
+        let seen = revision_of(&deployments);
+        let shop = Name::new("shop").unwrap();
+        let broken = deployments.replace(shop, seen, archive_of(br#"error("no")"#));
+        assert!(matches!(
+            broken.await,
+            Err(NotReplaced::NotDeployed(NotDeployed::DoesNotRun(_)))
+        ));
+        let problem = problem_of(&deployments).unwrap();
+        assert_eq!(problem["event"], "deployment_failed");
+        assert_eq!(answer_of(&deployments, "shop").await, b"deployed");
+        assert_eq!(revision_of(&deployments), seen);
+        assert!(replace(&deployments, seen, "replaced").await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_replacement_gets_no_more_than_was_granted() {
+        let deployments = with_manifests(BTreeMap::new()).await;
+        let seen = revision_of(&deployments);
+        // Without a manifest, it asks for more.
+        let refused = replace(&deployments, seen, "replaced").await;
+        assert!(matches!(
+            refused,
+            Err(NotReplaced::NotDeployed(NotDeployed::NotAllowed(
+                PolicyError::NotGranted(_)
+            )))
+        ));
+        assert_eq!(keeping(&deployments), []);
+        assert_eq!(answer_of(&deployments, "shop").await, b"none");
+    }
+
+    #[tokio::test]
+    async fn a_replacement_is_no_first_deployment_if_the_store_has_removed_the_app() {
+        // As after a removal that the store has made without an answer: only the server still has the app.
+        let deployments = with_store(Kept::default());
+        let gone = Name::new("gone").unwrap();
+        let apps = &deployments.apps;
+        apps.set(gone.clone(), Version::FIRST, State::Failed);
+        let seen = apps.get(&gone).unwrap().revision;
+        let archive = archive_of(&script("replaced"));
+        let replaced = deployments.replace(gone.clone(), seen, archive).await;
+        assert!(matches!(replaced, Err(NotReplaced::Changed)));
+        assert_eq!(keeping(&deployments), []);
+        assert!(deployments.store.policies().is_empty());
+        assert!(apps.logs.problem(&gone).is_none());
+    }
+
+    #[tokio::test]
+    async fn clients_replace_what_they_have_seen_and_others_see_no_revision() {
+        const WANTS: &str = "X-NeoCloud-Revisions";
+        const REVISION: &str = "X-NeoCloud-Revision";
+
+        let deployments = with_store(Kept::default());
+        let router = api::router(deployments.clone(), "token".to_owned());
+        let service = TowerToHyperService::new(router);
+        let send = async |sent: &str, headers: &[(&str, &str)], body: Vec<u8>| {
+            let (method, path) = sent.split_once(' ').unwrap();
+            let mut request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("authorization", "Bearer token");
+            for (name, value) in headers {
+                request = request.header(*name, *value);
+            }
+            let request = request.body(axum::body::Body::from(body)).unwrap();
+            let answer = service.call(request).await.unwrap();
+            let status = answer.status().as_u16();
+            let answer = to_bytes(answer.into_body(), 1 << 10).await.unwrap();
+            (status, serde_json::from_slice::<Value>(&answer).unwrap())
+        };
+        let list = "GET /api/apps";
+        let replace = "POST /api/apps/shop/replace";
+        let archive = || archive_of(&script("replaced")).content;
+        deploy(&deployments, "shop").await;
+
+        let running =
+            json!({ "name": "shop", "path": "/apps/shop/", "state": "running", "version": 2 });
+        let plain = json!({ "apps": [running.clone()] });
+        assert_eq!(send(list, &[], Vec::new()).await, (200, plain.clone()));
+        let other = send(list, &[(WANTS, "2")], Vec::new()).await;
+        assert_eq!(other, (200, plain));
+        let seen = revision_of(&deployments).to_string();
+        let mut with_revision = running.clone();
+        with_revision["revision"] = json!(seen);
+        let listed = send(list, &[(WANTS, "1")], Vec::new()).await;
+        assert_eq!(listed, (200, json!({ "apps": [with_revision] })));
+
+        let seen = seen.as_str();
+        let quoted = format!("\"{seen}\"");
+        let upper = "A".repeat(32);
+        let wrong: [&[(&str, &str)]; 6] = [
+            &[],
+            &[(REVISION, "")],
+            &[(REVISION, "2")],
+            &[(REVISION, quoted.as_str())],
+            &[(REVISION, upper.as_str())],
+            &[(REVISION, seen), (REVISION, seen)],
+        ];
+        for headers in wrong {
+            let (status, _) = send(replace, headers, archive()).await;
+            assert_eq!(status, 400, "{headers:?}");
+        }
+        assert_eq!(answer_of(&deployments, "shop").await, b"deployed");
+
+        let replaced = send(replace, &[(REVISION, seen)], archive()).await;
+        assert_eq!(replaced, (201, running));
+        assert_eq!(answer_of(&deployments, "shop").await, b"replaced");
+        // The one has changed, and the other was never there.
+        for sent in [replace, "POST /api/apps/blog/replace"] {
+            let (status, refusal) = send(sent, &[(REVISION, seen)], archive()).await;
+            assert_eq!(status, 409, "{sent}");
+            assert!(refusal["error"].is_string());
+        }
+        let blog = Name::new("blog").unwrap();
+        assert!(deployments.apps.get(&blog).is_none());
     }
 
     #[tokio::test]
