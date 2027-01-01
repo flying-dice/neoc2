@@ -1,5 +1,6 @@
 //! What operators reach with the server's token.
 
+mod guarded;
 mod releases;
 
 use std::{
@@ -22,12 +23,13 @@ use axum::{
 };
 use serde_json::{Value, json};
 use subtle::ConstantTimeEq;
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::{
     access::{self, AccessChange},
     app::{App, Name, Version},
     apps::{self, AnyError, Revision},
+    body::Body,
     deployments::{
         Deployments, KeptVersion, NotCreated, NotDeployed, NotReplaced, NotReviewed, NotRolledBack,
         NotStored, NotTested, NotThere, Review, Store, Tested,
@@ -48,9 +50,9 @@ const ROOM_FOR_UPLOADS: usize = 64 << 20;
 const NO_ROOM: &str = "the server has no room for the upload now";
 /// So many wait or are made at the same time. Together they take no more than half of [`ROOM_FOR_UPLOADS`].
 const MOST_ACCESS_CHANGES: usize = 16;
-/// A header. With `1`, [`list`] also gives the revision of each app.
+/// A header. With `1`, what reads the apps, or the access or the source of one, also gives the revision.
 const WANTS_REVISIONS: &str = "x-neocloud-revisions";
-/// A header, with the revision of the app that [`replace`] takes the place of.
+/// A header, with the revision of the app that [`replace`] takes the place of, or that something in [`guarded`] is for.
 const REVISION: &str = "x-neocloud-revision";
 
 /// With one permit for each of [`MOST_ACCESS_CHANGES`].
@@ -76,7 +78,7 @@ where
 }
 
 /// All that this server can do. Both its routes and what it says about itself come from here, so that they are the same.
-fn operations<S: Store>() -> [Operation<S>; 22] {
+fn operations<S: Store>() -> [Operation<S>; 29] {
     const APP: &str = "/api/apps/{app}";
     const ACCESS: &str = "/api/apps/{app}/access";
     const DEPLOYMENTS: &str = "/api/apps/{app}/deployments";
@@ -123,6 +125,41 @@ fn operations<S: Store>() -> [Operation<S>; 22] {
             Method::POST,
             "/api/apps/{app}/promote",
             releases::promote::<S>,
+        ),
+        operation(
+            Method::DELETE,
+            "/api/apps/{app}/guarded",
+            guarded::remove::<S>,
+        ),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/guarded/access",
+            guarded::change_access::<S>,
+        ),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/guarded/source",
+            releases::set_source_seen::<S>,
+        ),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/guarded/sync",
+            releases::sync_seen::<S>,
+        ),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/guarded/promote",
+            releases::promote_seen::<S>,
+        ),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/guarded/rollback",
+            guarded::roll_back::<S>,
+        ),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/guarded/invoke",
+            guarded::invoke::<S>,
         ),
     ]
 }
@@ -310,13 +347,23 @@ async fn capabilities(Extension(Names(operations)): Extension<Names>) -> Json<Va
     }))
 }
 
+fn wants_revisions(headers: &HeaderMap) -> bool {
+    let wanted = headers.get(WANTS_REVISIONS);
+    wanted.is_some_and(|wanted| wanted == "1")
+}
+
+/// `null` for an app that has no version yet.
+fn with_revision(mut view: Value, revision: Option<Revision>) -> Json<Value> {
+    view["revision"] = revision.map(|revision| revision.to_string()).into();
+    Json(view)
+}
+
 /// The revisions only for who asks for them, so that the answer to others stays as it was.
 async fn list<S: Store>(
     State(deployments): State<Arc<Deployments<S>>>,
     headers: HeaderMap,
 ) -> Json<Value> {
-    let wanted = headers.get(WANTS_REVISIONS);
-    let has_revisions = wanted.is_some_and(|wanted| wanted == "1");
+    let has_revisions = wants_revisions(&headers);
     let apps = deployments.apps.list();
     let apps = apps.iter().map(|(name, live)| {
         let mut view = view(name, name_of_state(&live.state), live.version);
@@ -518,6 +565,10 @@ async fn answer_to_test(
             let problem = "this version is live, so it cannot be tested in isolation".to_owned();
             return Err(Refusal(StatusCode::CONFLICT, problem));
         }
+        Err(NotTested::NotLive) => {
+            let problem = "this tests only the live version: leave out `version`".to_owned();
+            return Err(Refusal(StatusCode::BAD_REQUEST, problem));
+        }
         Err(NotTested::NotAllowed(problem)) => return Err(NotDeployed::NotAllowed(problem).into()),
         Err(NotTested::NotThere(problem)) => {
             let problem_of_store =
@@ -576,10 +627,7 @@ async fn replace<S: Store>(
     request: Request,
 ) -> Result<Response, Refusal> {
     let name = name_of(&app)?;
-    let seen = revision_in(request.headers()).ok_or_else(|| {
-        let problem = "the header `X-NeoCloud-Revision` has to be the `revision` of the app";
-        Refusal(StatusCode::BAD_REQUEST, problem.to_owned())
-    })?;
+    let seen = seen_in(request.headers())?;
     let archive = read_body(request.into_body(), LONGEST_UPLOAD, room, NO_ROOM).await?;
     let replaced = name.clone();
     let version = to_its_end(async move {
@@ -595,6 +643,14 @@ async fn replace<S: Store>(
     });
     let answer = view(&name, RUNNING, version.await?);
     Ok((StatusCode::CREATED, Json(answer)).into_response())
+}
+
+/// The revision that a request has to name.
+fn seen_in(headers: &HeaderMap) -> Result<Revision, Refusal> {
+    revision_in(headers).ok_or_else(|| {
+        let problem = "the header `X-NeoCloud-Revision` has to be the `revision` of the app";
+        Refusal(StatusCode::BAD_REQUEST, problem.to_owned())
+    })
 }
 
 /// `None` also if there is more than one.
@@ -631,6 +687,23 @@ fn version_in(body: &[u8]) -> Option<Version> {
     version_of(body.get("version")?)
 }
 
+/// The version that a rollback is to.
+async fn read_version(room: Arc<Semaphore>, request: Request) -> Result<Version, Refusal> {
+    let body = read_body(request.into_body(), LONGEST_UPLOAD, room, NO_ROOM).await?;
+    version_in(body.as_ref()).ok_or_else(|| {
+        let problem = r#"the body has to name a version, such as `{"version":3}`"#;
+        Refusal(StatusCode::BAD_REQUEST, problem.to_owned())
+    })
+}
+
+fn not_rolled_back(name: &Name, version: Version, problem: NotRolledBack) -> Refusal {
+    match problem {
+        NotRolledBack::NoApp => no_app(name),
+        NotRolledBack::NoVersion => no_version(name, version),
+        NotRolledBack::NotDeployed(problem) => problem.into(),
+    }
+}
+
 async fn roll_back<S: Store>(
     State(deployments): State<Arc<Deployments<S>>>,
     Path(app): Path<String>,
@@ -638,19 +711,11 @@ async fn roll_back<S: Store>(
     request: Request,
 ) -> Result<Json<Value>, Refusal> {
     let name = name_of(&app)?;
-    let body = read_body(request.into_body(), LONGEST_UPLOAD, room, NO_ROOM).await?;
-    let version = version_in(body.as_ref()).ok_or_else(|| {
-        let problem = r#"the body has to name a version, such as `{"version":3}`"#;
-        Refusal(StatusCode::BAD_REQUEST, problem.to_owned())
-    })?;
+    let version = read_version(room, request).await?;
     let answer = view(&name, RUNNING, version);
     to_its_end(async move {
         let rolled_back = deployments.roll_back(&name, version).await;
-        rolled_back.map_err(|problem| match problem {
-            NotRolledBack::NoApp => no_app(&name),
-            NotRolledBack::NoVersion => no_version(&name, version),
-            NotRolledBack::NotDeployed(problem) => problem.into(),
-        })
+        rolled_back.map_err(|problem| not_rolled_back(&name, version, problem))
     })
     .await?;
     Ok(Json(answer))
@@ -684,15 +749,43 @@ fn not_reviewed(name: &Name, problem: NotReviewed) -> Refusal {
 async fn review_access<S: Store>(
     State(deployments): State<Arc<Deployments<S>>>,
     Path(app): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Json<Value>, Refusal> {
     let name = name_of(&app)?;
+    let has_revision = wants_revisions(&headers);
     // It can keep the first policy of an app from before there were any.
     to_its_end(async move {
         let review = deployments.review_access(&name).await;
         let review = review.map_err(|problem| not_reviewed(&name, problem))?;
-        Ok(Json(view_of_access(&name, &review)))
+        let view = view_of_access(&name, &review);
+        if has_revision {
+            return Ok(with_revision(view, Some(review.revision)));
+        }
+        Ok(Json(view))
     })
     .await
+}
+
+/// With the body, whose room is taken for as long as the change is there.
+async fn read_access_change(
+    room: Arc<Semaphore>,
+    request: Request,
+) -> Result<(Body, AccessChange), Refusal> {
+    let body = read_body(request.into_body(), LONGEST_ACCESS_CHANGE, room, NO_ROOM).await?;
+    if body.content.len() > LARGEST_ACCESS_CHANGE {
+        let problem = format!("the body has more than {} MiB", LARGEST_ACCESS_CHANGE >> 20);
+        return Err(Refusal(StatusCode::PAYLOAD_TOO_LARGE, problem));
+    }
+    let change = AccessChange::parse(body.as_ref());
+    let change = change.map_err(|problem| Refusal(StatusCode::BAD_REQUEST, problem))?;
+    Ok((body, change))
+}
+
+fn place_of(AccessChanges(places): AccessChanges) -> Result<OwnedSemaphorePermit, Refusal> {
+    places.try_acquire_owned().map_err(|_| {
+        let problem = "too many access changes wait: send it again later".to_owned();
+        Refusal(StatusCode::SERVICE_UNAVAILABLE, problem)
+    })
 }
 
 /// Also succeeds if the app does not run with the change, which is kept. The `state` and the `problem` of the answer say so.
@@ -700,17 +793,11 @@ async fn change_access<S: Store>(
     State(deployments): State<Arc<Deployments<S>>>,
     Path(app): Path<String>,
     Extension(room): Extension<Arc<Semaphore>>,
-    Extension(AccessChanges(places)): Extension<AccessChanges>,
+    Extension(places): Extension<AccessChanges>,
     request: Request,
 ) -> Result<Json<Value>, Refusal> {
     let name = name_of(&app)?;
-    let mut body = read_body(request.into_body(), LONGEST_ACCESS_CHANGE, room, NO_ROOM).await?;
-    if body.content.len() > LARGEST_ACCESS_CHANGE {
-        let problem = format!("the body has more than {} MiB", LARGEST_ACCESS_CHANGE >> 20);
-        return Err(Refusal(StatusCode::PAYLOAD_TOO_LARGE, problem));
-    }
-    let change = AccessChange::parse(body.as_ref());
-    let change = change.map_err(|problem| Refusal(StatusCode::BAD_REQUEST, problem))?;
+    let (mut body, change) = read_access_change(room, request).await?;
     if let Err(problem) = change.check() {
         let problem = match deployments.apps.get(&name) {
             Some(_) => NotReviewed::Refused(problem),
@@ -718,10 +805,7 @@ async fn change_access<S: Store>(
         };
         return Err(not_reviewed(&name, problem));
     }
-    let place = places.try_acquire_owned().map_err(|_| {
-        let problem = "too many access changes wait: send it again later".to_owned();
-        Refusal(StatusCode::SERVICE_UNAVAILABLE, problem)
-    })?;
+    let place = place_of(places)?;
     // `change` has copies of its texts, which take up the room of the body from here on.
     body.content = Vec::new();
     to_its_end(async move {
@@ -924,13 +1008,20 @@ mod tests {
         let answer: Value = serde_json::from_slice(&answer).unwrap();
         let names = answer["operations"].as_array().unwrap();
         let names: BTreeSet<_> = names.iter().map(|name| name.as_str().unwrap()).collect();
-        assert_eq!(names.len(), 22);
+        assert_eq!(names.len(), 29);
         for name in [
             "POST /api/apps/{app}/deployments",
             "POST /api/apps/{app}/create",
             "POST /api/apps/{app}/replace",
             "POST /api/apps/{app}/invoke",
             "POST /api/apps/{app}/invoke-isolated",
+            "DELETE /api/apps/{app}/guarded",
+            "POST /api/apps/{app}/guarded/access",
+            "POST /api/apps/{app}/guarded/source",
+            "POST /api/apps/{app}/guarded/sync",
+            "POST /api/apps/{app}/guarded/promote",
+            "POST /api/apps/{app}/guarded/rollback",
+            "POST /api/apps/{app}/guarded/invoke",
         ] {
             assert!(names.contains(name), "{name}");
         }
@@ -961,6 +1052,9 @@ mod tests {
             ("POST", "/api/apps/shop/create", None, 401),
             ("POST", "/api/apps/shop/replace", None, 401),
             ("POST", "/api/apps/shop/invoke-isolated", None, 401),
+            ("DELETE", "/api/apps/shop/guarded", None, 401),
+            ("DELETE", "/api/apps/shop/guarded", Some("token"), 400),
+            ("POST", "/api/apps/shop/guarded/access", None, 401),
             (
                 "GET",
                 "/api/apps/shop/deployments/1/code",
