@@ -94,10 +94,23 @@ An assistant can use MCP again, with [`neocloud mcp`](neocloud-mcp.md). It is a 
 The server itself has no `/mcp`, so a client that is set up with that URL has to change. Of the original tools, `neocloud mcp` has only `platform_info`, `list_apps`, `list_revisions`, `get_revision`, `read_logs`,
 `deploy_app` and `rollback_app`, and the new `get_app`. Their arguments and answers are those in its guide, not the original ones.
 
-The other clients are planned: the CLI in [#20] and the console in [#38]. This server has no `/console/`.
+Operators have a command line again too, in `neocloud` itself: [Operate NeoCloud from the command line](neocloud-cli.md). Scripts for the original one need changes:
+
+| Before | Now |
+| --- | --- |
+| `apps` | `list`, and `status NAME` for one app |
+| `apps rm` | `remove NAME --yes` |
+| `deploy` | `deploy NAME FOLDER_OR_TGZ`, without `--grant` |
+| `rollback` | `rollback NAME VERSION`, without `--accept`. `history NAME` lists the versions |
+| `logs` | `logs NAME` |
+| `secret set`, `list` and `delete` | `secret NAME KEY` with the value on stdin, `access NAME` and `unset NAME KEY`. `setting NAME KEY` is for values that are not secret |
+| `install` | `source`, `sync` and `promote` |
+
+`access` shows grants. The first `deploy` of an app grants what it requests, and `promote` what its approval names. Any other change of grants needs the API. Previews of a release, test requests, the files of a version, health and capabilities have no command, and are in the API too.
+
+The console is planned in [#38]. This server has no `/console/`.
 
 [#17]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/17
-[#20]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/20
 [#37]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/37
 [#38]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/38
 [#42]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/42
