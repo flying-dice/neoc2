@@ -372,6 +372,16 @@ const goes = (s, hash) => s.page.evaluate((to) => { location.hash = to; }, hash)
 /** Makes the page look at the server now, and not only when its next turn comes. */
 const polls = (s) => s.page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
 
+/** Lets the page get the list of apps a few times more. */
+async function pollsAgain(s) {
+  for (let turn = 0; turn < 3; turn += 1) {
+    const listed = s.page.waitForResponse((response) => new URL(response.url()).pathname === "/api/apps");
+    await polls(s);
+    await listed;
+    await s.page.waitForTimeout(50); // for the page to take it
+  }
+}
+
 /** Waits until the page knows what is live now, and gives its revision. A form that is opened then is for that, and for nothing else. */
 async function isCurrent(s, app = APP) {
   const revision = await revisionOf(app);
@@ -1759,6 +1769,71 @@ const scenarios = {
     const sent = (rest, revision) => ({ method: "POST", where: guarded(rest, OTHER), revision });
     const expected = [sent("/promote", promoted), sent("/sync", synced), sent("/rollback", rolledBack), sent("/invoke", tested), sent("/invoke", now)];
     assert.deepEqual(changesBy(s, before), expected, "the page has to name what I have seen, and to send each once");
+    await removes();
+  },
+
+  async "The code of an app is not shown for another one that has got the name"() {
+    const textOf = (who) => `Hello from the ${who} app`;
+    const where = appApi("/deployments/1", OTHER);
+    await creates(packageOf(OTHER, textOf("first")));
+    const first = await opensAnew(s, "code", OTHER);
+    await sees(s, "code-files");
+    await viewsCode(s, script(textOf("first")));
+    await pollsAgain(s);
+    await counts(s, ["code-source"], 1); // nothing has changed, so it stays
+
+    // The page never sees the moment without an app, which would close the code.
+    const polling = s.hold("GET", "/api/apps");
+    await polls(s);
+    await polling.arrived();
+    await recreates(packageOf(OTHER, textOf("second")));
+    const before = s.requests.length;
+    const reading = s.hold("GET", where);
+    polling.release();
+    await reading.arrived();
+    for (const id of ["code-source", "code-files", "code-detail"]) await seesNo(s, id);
+    await sees(s, "code-loading");
+    reading.release();
+    await sees(s, "code-files");
+    assert.notEqual(await isCurrent(s, OTHER), first, "another app has the same revision");
+
+    const { files } = (await api("GET", where)).body;
+    const shown = await at(s, "code-file").evaluateAll((rows) => rows.map((row) => ({ path: row.dataset.path, bytes: Number(row.dataset.bytes) })));
+    assert.deepEqual(shown, files, "the page shows the files of the first app");
+    await counts(s, ["code-source", "code-source-loading"], 0);
+    const reads = s.requests.slice(before).map((request) => request.where).filter((path) => path.startsWith(appApi("/", OTHER)));
+    assert.deepEqual(reads.sort(), [appApi("/deployments", OTHER), where], "the page has to read the versions and the files once, and no source by itself");
+    await viewsCode(s, script(textOf("second")));
+    await goes(s, "#/");
+    await removes();
+  },
+
+  async "The history is read again only when something has changed"() {
+    const where = appApi("/deployments", OTHER);
+    await creates(packageOf(OTHER, "Hello from version 1"));
+    const first = await opensAnew(s, "deployments", OTHER);
+    await sees(s, "history-row-1");
+    const before = s.requests.length;
+    const reads = () => s.requests.slice(before).filter((request) => request.where === where).length;
+    await pollsAgain(s);
+    assert.equal(reads(), 0, "the page reads the history again although nothing has changed");
+
+    // The same app and version, under another revision.
+    const reading = s.hold("GET", where);
+    await changes("/access", { settings: { MODE: "theirs" } });
+    assert.notEqual(await isCurrent(s, OTHER), first, "another access has the same revision");
+    await reading.arrived();
+    reading.release();
+    await pollsAgain(s);
+    assert.equal(reads(), 1, "the page has to read the history once for the new revision");
+
+    const refreshing = s.hold("GET", where);
+    await click(s, "refresh-deployments");
+    await refreshing.arrived();
+    refreshing.release();
+    await says(s, "refresh-deployments", /^\s*Refresh\s*$/);
+    assert.equal(reads(), 2, "the page has to read the history once when I ask for it");
+    await goes(s, "#/");
     await removes();
   },
 

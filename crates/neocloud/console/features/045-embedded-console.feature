@@ -251,6 +251,21 @@ Feature: Run an app from the console in the server
     When I send a test request, and the same happens
     Then the server refuses it, and the page sends no other before I have asked for what is live now
 
+  Scenario: The code of an app is not shown for another one that has got the name
+    Given I have viewed the source of an app
+    When somebody removes the app and creates another one with the same name and version, and the page sees that one
+    Then the page drops the source and the files, and reads the versions and the files again
+    And it reads the source of the other app only when I view the code again
+
+  Scenario: The history is read again only when something has changed
+    Given the page shows the deployments of an app
+    When the page gets the list of apps again and nothing has changed
+    Then it does not read the history again
+    When somebody changes the access of the app
+    Then the page reads the history once
+    When I refresh the history
+    Then the page reads it again
+
   Scenario: The server refuses each guarded change of what has changed since
     Given an app whose access has changed since a client has read its revision
     When the client sends each of the changes below `/api/apps/{app}/guarded` with that revision
