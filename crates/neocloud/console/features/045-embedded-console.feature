@@ -6,7 +6,7 @@ Feature: Run an app from the console in the server
 
   `node scripts/lifecycle.mjs` runs these scenarios in this order, in Chromium, against a real server with a PostgreSQL of its own.
   Each `Scenario` here has a function with the same title there, and the run fails if one of the two is missing. They are one story: each goes on
-  where the one before has stopped, with one app whose name is new for each run.
+  where the one before has stopped, with one app whose name is new for each run. After that is removed, a second one is for what others do meanwhile.
 
   What the page shows after a change is compared with what the API and the app answer without the browser. Two things come from the test and not from the server:
   answers that are late or lost, and answers that are failures. A change that succeeds has always been made by the server.
@@ -80,6 +80,7 @@ Feature: Run an app from the console in the server
   Scenario: I deploy version 2
     When I edit the source and deploy it
     Then version 2 runs and answers the new text
+    And the page has named the revision that it replaces, which the list of apps has only for who asks for it
     And the code of each version is its own
     And version 1 still answers a test request with its own text, apart from the live version
 
@@ -113,6 +114,13 @@ Feature: Run an app from the console in the server
     When I grant it again
     Then the app runs
 
+  Scenario: An access change that a proxy answers with 503 is not called refused
+    When I replace a setting, and the server does it but a proxy answers 503
+    Then the page says that it is unknown whether the change was made, and not that nothing has changed
+    And I can change nothing, and the change was sent once
+    When I load the access again
+    Then I can change it again
+
   Scenario: A deployment whose answer is lost is not sent again
     When I deploy a new version, and the server makes it but its answer does not arrive
     Then the page says that it is not confirmed, and I cannot deploy again
@@ -135,7 +143,15 @@ Feature: Run an app from the console in the server
   Scenario: An older server is not asked for more than it can do safely
     When the server has neither `POST /api/apps/{app}/create` nor `POST /api/apps/{app}/invoke-isolated`
     Then I can create no app, and test only the live version
-    And I can still deploy a new version of an app
+    And I can still deploy a new version of an app, because the server has `POST /api/apps/{app}/replace`
+
+  Scenario: A server that cannot replace safely is sent no new version
+    When the server has `POST /api/apps/{app}/deployments` but not `POST /api/apps/{app}/replace`
+    Then I can deploy no new version, also if I open the address of the form
+    And I can still create an app
+    When the server has both, but its list of apps has no revisions
+    Then I can deploy no new version either
+    And nothing but reads is sent
 
   Scenario: What the server cannot do is not offered
     When the server says that it can only read
@@ -169,6 +185,26 @@ Feature: Run an app from the console in the server
     Then the page says that it was not confirmed, and the app is still there
     When I remove it again
     Then it is gone from the page and from the server
+
+  Scenario: I create an app that names its modules in long brackets
+    When I enter a script that requires modules as in `require([==[@neocloud/http]==])`, and names another one only in comments and texts
+    Then the page shows the modules that the script requires, and not the other one
+    When I deploy it
+    Then the app has been granted just these, and answers a test request
+
+  Scenario: A new version never brings back an app that was removed
+    When I deploy a new version, and somebody removes the app before the server gets it
+    Then the server refuses it, and the page says so
+    And the app stays removed, and the page sends nothing else
+
+  Scenario: A new version never replaces another app that has got the name
+    Given I have entered a new version
+    When somebody removes the app and creates another one with the same name and version, and the page sees that one
+    Then the page keeps what I have entered, and I cannot deploy it
+    When I ask for what is live now and deploy, and the same happens again before the server gets it
+    Then the server refuses it, and the other app stays as it is
+    When I ask for what is live now and deploy
+    Then the new version is live
 
   Scenario: A token that is no longer valid ends the session
     When the server answers 401 to who was connected

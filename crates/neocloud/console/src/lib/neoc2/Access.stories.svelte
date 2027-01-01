@@ -109,6 +109,25 @@
     await expect(page().getByTestId("save-access")).toBeDisabled();
   }
 
+  /** A proxy can answer 503 for a change that the server has made, so the page does not call it a refusal. */
+  async function isUnavailable() {
+    await addSecret();
+    await confirm();
+    const problem = await page().findByTestId("access-page-error");
+    await expect(problem).toHaveTextContent("unknown whether");
+    await expect(problem).not.toHaveTextContent("Nothing has changed");
+    await expect(page().queryByTestId("access-row-TOKEN-missing")).toBeNull();
+    await expect(page().getByTestId("access-value")).toHaveValue("");
+    await expect(page().getByTestId("access-add")).toBeDisabled();
+    await expect(page().getByTestId("save-access")).toBeDisabled();
+    // The dialog blocks the pointer until it has closed.
+    await waitFor(() => userEvent.click(page().getByTestId("access-reload")));
+    await expect(await page().findByTestId("access-row-TOKEN")).toBeVisible();
+    await waitFor(() => expect(page().getByTestId("grant-neocloud-sql")).toBeEnabled());
+    await expect(page().getByTestId("save-access")).toBeDisabled();
+    await expect(sent).toHaveLength(1);
+  }
+
   async function asks() {
     await addSecret();
     await click("access-remove-MODE");
@@ -172,4 +191,5 @@
 <Story name="Refused" args={panel({ change: "refused" })} play={isRefused} />
 <Story name="Refused without a secret" args={panel({ change: "refused" })} play={isRefusedWithoutSecret} />
 <Story name="Outcome unknown" args={panel({ change: "unsure" })} play={isUnsure} />
+<Story name="Unavailable after sending" args={panel({ change: "unavailable" })} play={isUnavailable} />
 <Story name="A secret stays secret" args={panel()} play={keepsSecret} />

@@ -1,20 +1,24 @@
 <script module lang="ts">
   import { defineMeta } from "@storybook/addon-svelte-csf";
-  import { expect, userEvent, within } from "storybook/test";
+  import { expect, userEvent, waitFor, within } from "storybook/test";
   import Console from "./Console.svelte";
-  import { type Options, STORY_TOKEN, olderOperations, serverInMemory } from "./ConsoleFixtures";
+  import { type Options, STORY_TOKEN, olderOperations, oldestOperations, serverInMemory } from "./ConsoleFixtures";
   import { router } from "./route.svelte";
   import { Session } from "./session.svelte";
 
   /** The console as the server embeds it, on a server in memory: no network. Deploying, rolling back and removing work in it. */
   const { Story } = defineMeta({ title: "NeoC2/Console", component: Console, parameters: { layout: "fullscreen" } });
 
-  let session = new Session(serverInMemory());
+  let server = serverInMemory();
+  let session = new Session(server);
+  /** What another operator does on the same server. */
+  const elsewhere = (method: string, path: string) => server(path, { method, headers: { authorization: `Bearer ${STORY_TOKEN}` } });
 
   /** Opens `hash` on a new server, signed in unless `token` is null. */
   const at = (hash: string, options: Options = {}, token: string | null = STORY_TOKEN) => async () => {
     router.hash = hash;
-    session = new Session(serverInMemory(options));
+    server = serverInMemory(options);
+    session = new Session(server);
     if (token === null) return;
     const connecting = session.connect(token);
     if (!options.isLoading) await connecting;
@@ -52,6 +56,30 @@
   await expect(canvas.getByTestId("deploy-unconfirmed-accept")).toBeDisabled();
   await expect(canvas.getByTestId("deploy-submit")).toBeDisabled();
 }} />
+<Story name="Recreated while deploying" beforeEach={at("#/p/status-page/deploy")} {template} play={async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+  const canvas = within(canvasElement);
+  await userEvent.type(await canvas.findByTestId("app-code"), "return 1");
+  await expect(canvas.getByTestId("deploy-submit")).toBeEnabled();
+  // The same name and version again, but not the same app.
+  await elsewhere("DELETE", "/api/apps/status-page");
+  await elsewhere("POST", "/api/apps/status-page/create");
+  await session.poll();
+  await expect(await canvas.findByTestId("deploy-outdated")).toBeVisible();
+  await expect(canvas.getByTestId("deploy-submit")).toBeDisabled();
+  await expect(canvas.getByTestId("app-code")).toHaveValue("return 1");
+}} />
+<Story name="Deployed twice" beforeEach={at("#/p/shop/deploy")} {template} play={async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+  const canvas = within(canvasElement);
+  for (const version of [13, 14]) {
+    router.go("#/p/shop/deploy");
+    await userEvent.type(await canvas.findByTestId("app-code"), "return 1");
+    await waitFor(() => expect(canvas.getByTestId("deploy-submit")).toBeEnabled());
+    await userEvent.click(canvas.getByTestId("deploy-submit"));
+    await waitFor(() => expect(canvas.getByTestId("project-notice")).toHaveTextContent(`Version ${version} of shop`));
+  }
+}} />
 <Story name="New project on an older server" beforeEach={at("#/new", { can: olderOperations })} {template} />
 <Story name="Older server" beforeEach={at("#/p/shop", { can: olderOperations })} {template} />
+<Story name="New version on an older server" beforeEach={at("#/p/shop/deploy", { can: olderOperations })} {template} />
+<Story name="New version on the oldest server" beforeEach={at("#/p/shop/deploy", { can: oldestOperations })} {template} />
 <Story name="Section not offered" beforeEach={at("#/p/shop/access", { can: olderOperations })} {template} />

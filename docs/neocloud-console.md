@@ -24,7 +24,19 @@ ssh -L 8080:127.0.0.1:8080 USER@SERVER
 
 The page warns you if others on the network could read the token. Anyone who reaches the server can load the page, but it shows nothing without the token.
 
-**Apps and the console have the same address**, so a browser treats them as one site. Deploy only apps that you trust, and disconnect before you open one that you do not know.
+### Apps share the address of the console
+
+**Apps and the console have the same address**, so a browser treats them as one site. Deploy only apps that you trust, and disconnect before you open one that you do not know. Better still, open it in another browser profile.
+
+The server makes it harder for an app to reach the console. It does not let an app choose how its windows connect to the console, and it answers 403 when a browser asks an app for the script of a service worker, so apps cannot use them.
+**This does not isolate the console from apps.** Only separate addresses would:
+
+- It changes nothing that a browser already has. A service worker from before this protection, or from other software at the same address, such as another server on `127.0.0.1:8080`, can stay active. If an app that you do not trust was open at
+  this address before, close its tabs, and clear the browser's site data and cached files for the address before you enter the token.
+- Apps and the console share what the browser stores for the address. The console keeps no token there, but if your browser has saved the token as a password, it can offer it to a page of an app too.
+- It depends on headers, so what is in front of the server must pass them on as they are.
+
+If an app may have seen the token, start the server with another `NEOCLOUD_API_TOKEN`.
 
 ## Deploy your first app
 
@@ -42,8 +54,8 @@ tar -czf hello.tar.gz -C hello .
 
 ## Look after an app
 
-Choose a project to open it. Each page shows only what your server can do, so an older server can have fewer of them. New projects, and test requests to versions that are not live, each need an operation that older servers do not have.
-Without it, the console does not offer that action, and does not send the older request without the safeguard in its place. New versions of an app and test requests to its live version do not need these operations.
+Choose a project to open it. Each page shows only what your server can do, so an older server can have fewer of them. New projects, new versions of an app, and test requests to versions that are not live each need an operation that older servers do not have.
+Without it, the console does not offer that action, and does not send the older request without the safeguard in its place. A server can have some of these operations without the others. Test requests to the live version need none of them.
 
 | Page | What it is for |
 | --- | --- |
@@ -59,6 +71,9 @@ Without it, the console does not offer that action, and does not send the older 
 
 Open the app, and choose **Deploy**. The version before goes on until the new one has started, and stays if it does not start. The form starts empty. A script replaces the whole app, so upload an archive for an app with several files.
 
+**The new version replaces only what was live when you opened the form.** If somebody has removed the app, created it again or changed what is live since, the server refuses the deployment, and nothing changes, even if the name and the version
+number look the same. So it never becomes a first deployment, which would grant all that the app requests. Look at the list of projects and at **Deployments**, then open **Deploy** again if you still want to replace what is there.
+
 If the new version requests more than the app has been granted, the server refuses it, and nothing changes. Grant what you accept under **Access**, and deploy it again.
 
 ### Roll back
@@ -71,7 +86,12 @@ Under **Deployments**, choose the version to go back to, and confirm. The app ke
 2. Choose **Review and save**, and read the list of changes. It warns you if the app stops with them.
 3. Confirm. The app starts again with the change.
 
-The console never shows a value that the server has, only its name and kind. A secret that you enter leaves the page as soon as it is sent, so enter it again if the server refuses the change. To replace a credential that is in use, follow [Rotate settings and secrets](../requirements/NEOCLOUD.md#rotate-settings-and-secrets).
+The console never shows a value that the server has, only its name and kind. A secret that you enter leaves the page as soon as it is sent, so enter it again if the server refuses the change.
+
+If the answer is lost, or is a 503, which something in front of the server can also send, **the change can have been made all the same**. The console then says that this is unknown, and lets you change nothing until you choose **Reload**.
+That shows the grants and the names, but not whether a new value has arrived. Until you know, treat a withdrawn grant as still in use and a replaced secret as still needed. Before you send a secret again, make sure that this is still the same app.
+
+To replace a credential that is in use, follow [Rotate settings and secrets](../requirements/NEOCLOUD.md#rotate-settings-and-secrets).
 
 ### Follow releases
 
@@ -100,8 +120,9 @@ Choose **Remove** on the page of the app, and confirm. Its versions, release sou
 | The list may be out of date | The last refresh failed. Choose **Refresh projects** |
 | The state is **Failed** | Look at the problem under **Overview**, and at **Logs** for the file and the line. [The reasons](neocloud-api.md#logs) say what to look at |
 | A deployment is refused for its access | Grant it under **Access**, and deploy again |
+| A new version is refused because the app has changed or is gone | Somebody has changed, removed or recreated it since you opened the form. Look at the projects and at **Deployments**, then open **Deploy** again |
 | The name of a new project is taken | Choose another name, or open that project to deploy a new version of it |
-| A change was **not confirmed**, or its outcome is unknown | **Do not repeat it yet.** A second deployment can make another version and run its startup code again. Open or reload **Deployments** first, then compare the live version and the access. For a new project, look whether it is in the list. [The server can have made the change](neocloud-api.md#when-you-do-not-know-what-a-change-did) |
+| A change was **not confirmed**, or its outcome is unknown, also after a 503 | **Do not repeat it yet.** A second deployment can make another version and run its startup code again. Open or reload **Deployments** first, then compare the live version and the access. For a new project, look whether it is in the list. [The server can have made the change](neocloud-api.md#when-you-do-not-know-what-a-change-did) |
 | Logs or test answers hide the app's texts | The app has settings or secrets, and [the server hides them](neocloud-api.md#where-values-are-hidden) |
 | A page or an action is missing, or the console says that this server does not offer it | The server does not have the operation. Update it |
 | `/console/` answers 404 | The server is from before the console, or runs `neocloud dev`, which has none |

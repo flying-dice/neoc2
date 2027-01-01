@@ -15,7 +15,7 @@
   import Deploy from "./Deploy.svelte";
   import Inspect from "./Inspect.svelte";
   import Releases from "./Releases.svelte";
-  import { DEPLOY, type ProjectView, REMOVE, projectHref, sections, titleOf } from "./route.svelte";
+  import { type ProjectView, REMOVE, REPLACE, projectHref, sections, titleOf } from "./route.svelte";
 
   /** One project: what it is, what can be done to it, and the panel for `view`. */
   let { app, view, notice, api, can, refresh, unconfirmed, oncomplete, onremoved }: PanelProps & {
@@ -28,7 +28,7 @@
 
   const sidebar = Sidebar.useSidebar();
   const shown = $derived(sections.filter((s) => s.id === "overview" || can(s.needs)));
-  const isOffered = $derived(view === "deploy" ? can(DEPLOY) : shown.some((s) => s.id === view));
+  const isOffered = $derived(view === "deploy" ? can(REPLACE) : shown.some((s) => s.id === view));
   const panel = $derived({ app, api, can, refresh });
 
   /** The open section can be beyond the edge of a phone. */
@@ -50,7 +50,7 @@
       <p class="truncate text-xs text-muted-foreground"><span data-testid="project-version">Version {app.version}</span> · <span class="font-mono">{app.path}</span></p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      {#if can(DEPLOY)}
+      {#if can(REPLACE)}
         <Button data-testid="deploy-project" size="sm" href={projectHref(app.name, "deploy")} aria-current={view === "deploy" ? "page" : undefined}><IconRocket />Deploy</Button>
       {/if}
       {#if can(REMOVE)}<ConsoleRemove {app} {api} {refresh} {onremoved} />{/if}
@@ -70,7 +70,7 @@
   {#if notice}<div class="px-4 pt-4 lg:px-6"><Notice testid="project-notice">{notice}</Notice></div>{/if}
 
   {#if !isOffered}
-    <div class="px-4 py-4 lg:px-6"><EmptyPanel testid="section-unsupported" message="This server does not offer “{titleOf(view)}”." /></div>
+    <div class="px-4 py-4 lg:px-6"><EmptyPanel testid="section-unsupported" message={view === "deploy" ? "This server cannot deploy a new version without the risk of undoing what someone else has changed. Update the server to deploy new versions here." : `This server does not offer “${titleOf(view)}”.`} /></div>
   {:else if view === "deploy"}
     <div class="px-4 py-4 lg:px-6"><Deploy {app} {api} {can} {unconfirmed} {oncomplete} /></div>
   {:else}

@@ -74,11 +74,103 @@ export function nameProblem(name: string): string | undefined {
   return "Use 1 to 48 lowercase letters, digits and hyphens, with no hyphen at the start or end.";
 }
 
-/** The `@neocloud` modules that a script requires by a literal name, outside comments and texts. The server refuses those it does not have. */
+/** Where a text in quotes that goes on at `at` stops: at its closing quote, at the `{` of an expression in backticks, or at the end of the line or source if it is not closed. */
+function endOfText(source: string, at: number, quote: string): number {
+  for (; at < source.length; at++) {
+    const char = source[at];
+    if (char === quote || char === "\n" || char === "\r" || (char === "{" && quote === "`")) return at;
+    if (char !== "\\") continue;
+    at++;
+    if (source[at] === "\r" && source[at + 1] === "\n") at++;
+    // The brace of `\u{40}` starts no expression.
+    else if (source[at] === "u" && source[at + 1] === "{") at++;
+    else if (source[at] === "z") while (/[\t-\r ]/.test(source[at + 1] ?? "")) at++;
+  }
+  return source.length;
+}
+
+/** What a text in quotes says, as far as the name of a module can: what else an escape can stand for becomes a character that no name has. */
+function unescaped(text: string): string {
+  return text.replace(/\\(?:x([\da-fA-F]{2})|u\{0*([\da-fA-F]{1,2})\}|(\d{1,3})|z[\t-\r ]*|([\s\S]))/g, (escape, hex?: string, point?: string, decimal?: string, char?: string) => {
+    if (hex ?? point) return String.fromCharCode(parseInt((hex ?? point)!, 16));
+    if (decimal) return String.fromCharCode(Number(decimal));
+    if (char === undefined) return "";
+    return /[abfnrtv]/.test(char) ? "\0" : char;
+  });
+}
+
+/**
+ * The `@neocloud` modules that a script requires by a literal name, outside comments and texts. The server refuses those it does not have.
+ * Reads the source once from start to end, as Luau's lexer does. A field or method that is called `require` is another function.
+ */
 export function requestedApis(source: string): string[] {
-  const tokens = /--\[(=*)\[[\s\S]*?\]\1\]|--[^\n]*|\brequire\s*\(?\s*(["'])(@neocloud\/[\w-]+)\2|\[(=*)\[[\s\S]*?\]\4\]|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'/g;
-  const found = [...source.matchAll(tokens)].flatMap((match) => match[3] ?? []);
-  return [...new Set(found)].sort();
+  const found = new Set<string>();
+  const tokens = /--|["'`{}]|\[=*\[?|[A-Za-z_]\w*|\d[\w.]*|\.{2,3}|::|\S/g;
+  const longBracket = /\[(=*)\[/y;
+  const lineEnd = /[\r\n]|$/g;
+  /** For each open `{`, whether it is that of an expression in backticks. */
+  const braces: boolean[] = [];
+  /** Whether only `require`, parentheses and comments came before. */
+  let isArgument = false;
+  /** The last token that was no comment. */
+  let previous = "";
+  /** A name right after a parenthesis, until the next token shows that nothing is joined to it. */
+  let pending: string | undefined;
+
+  /** Moves past a long bracket with this many `=` and gives its content, if it is closed. */
+  const readLong = (from: number, level: number): string | undefined => {
+    const end = source.indexOf(`]${"=".repeat(level)}]`, from);
+    tokens.lastIndex = end < 0 ? source.length : end + level + 2;
+    return end < 0 ? undefined : source.slice(from, end);
+  };
+  /** Moves past a text in quotes, or a part of one in backticks, and gives its content, if it ends here. */
+  const readText = (from: number, quote: string): string | undefined => {
+    const end = endOfText(source, from, quote);
+    tokens.lastIndex = end + 1;
+    if (source[end] === "{") braces.push(true);
+    return source[end] === quote ? source.slice(from, end) : undefined;
+  };
+
+  for (let match = tokens.exec(source); match; match = tokens.exec(source)) {
+    const token = match[0];
+    const from = tokens.lastIndex;
+    if (token === "--") {
+      longBracket.lastIndex = from;
+      const opening = longBracket.exec(source);
+      if (opening) {
+        readLong(longBracket.lastIndex, opening[1].length);
+      } else {
+        lineEnd.lastIndex = from;
+        tokens.lastIndex = lineEnd.exec(source)?.index ?? source.length;
+      }
+      continue;
+    }
+
+    if (pending !== undefined && token !== "..") found.add(pending);
+    pending = undefined;
+
+    let name: string | undefined;
+    if (token === '"' || token === "'" || token === "`") {
+      const text = readText(from, token);
+      if (isArgument && text !== undefined) name = unescaped(text);
+    } else if (token.length > 1 && token.startsWith("[") && token.endsWith("[")) {
+      // Luau leaves out a line break right after the opening bracket.
+      const text = readLong(from, token.length - 2);
+      if (isArgument) name = text?.replace(/^\r?\n/, "");
+    } else if (token === "{") {
+      braces.push(false);
+    } else if (token === "}" && braces.pop()) {
+      readText(from, "`");
+    }
+    if (name !== undefined && /^@neocloud\/[\w-]+$/.test(name)) {
+      if (previous === "(") pending = name;
+      else found.add(name);
+    }
+    isArgument = (token === "require" && previous !== "." && previous !== ":") || (isArgument && token === "(");
+    previous = token;
+  }
+  if (pending !== undefined) found.add(pending);
+  return [...found].sort();
 }
 
 /** One ustar entry: an ordinary file with no owner and no time, so that the same source gives the same archive. */
