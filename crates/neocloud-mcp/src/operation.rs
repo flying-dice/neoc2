@@ -113,7 +113,12 @@ impl Operation {
             }
             Self::GetRevision { name, version } => {
                 let path = format!("/api/apps/{name}/deployments/{version}");
-                read(api, &path, |found| found["version"] == version)
+                read(api, &path, |found| {
+                    found["version"] == version
+                        && found["live"].is_boolean()
+                        && found["entry"].is_string()
+                        && found["files"].is_array()
+                })
             }
             Self::ReadLogs { name, limit } => {
                 let query = limit.map_or_else(String::new, |limit| format!("?limit={limit}"));
@@ -231,7 +236,8 @@ fn live_app(api: &impl Api, name: &str) -> Result<Value, String> {
 }
 
 fn version_of(app: &Value) -> Option<u32> {
-    app["version"].as_u64()?.try_into().ok()
+    let version = app["version"].as_u64()?.try_into().ok();
+    version.filter(|version| *version > 0)
 }
 
 fn read(api: &impl Api, path: &str, is_valid: impl Fn(&Value) -> bool) -> Result<Value, String> {
@@ -251,15 +257,11 @@ fn confirmed(answer: Answer, success: u16, name: &str) -> Result<u32, String> {
     let (status, app) =
         answer.map_err(|problem| format!("No confirmation arrived: {problem}. {LOOK_FIRST}"))?;
     match status {
-        _ if status == success => {
-            version_of(&app)
-                .filter(|_| app["name"] == name)
-                .ok_or_else(|| {
-                    format!(
-                        "HTTP {status}, but the answer does not confirm the change. {LOOK_FIRST}"
-                    )
-                })
-        }
+        _ if status == success => version_of(&app)
+            .filter(|_| app["name"] == name && app["state"] == "running")
+            .ok_or_else(|| {
+                format!("HTTP {status}, but the answer does not confirm the change. {LOOK_FIRST}")
+            }),
         300..=499 | 503 => Err(refusal(status)),
         _ => Err(format!("HTTP {status}: the change failed. {LOOK_FIRST}")),
     }
@@ -273,7 +275,7 @@ fn verified(api: &impl Api, name: &str, version: u32) -> Result<Value, String> {
     })?;
     if version_of(&app) != Some(version) || app["state"] != "running" {
         return Err(format!(
-            "{confirmed}, but the app has changed since or does not run. Do not repeat the change, let the user decide. It is now: {app}"
+            "{confirmed}, but the app has changed since or does not run. Do not repeat the change. Show the user what get_app says now, and let the user decide."
         ));
     }
     Ok(app)
@@ -375,6 +377,18 @@ pub mod tests {
         json!({ "name": "shop", "path": "/apps/shop/", "state": state, "version": version, "problem": null })
     }
 
+    fn revision_2() -> Value {
+        json!({
+            "version": 2,
+            "live": false,
+            "deployed_at": "2026-12-29T04:47:06Z",
+            "live_at": "2026-12-29T04:47:06Z",
+            "entry": "main.luau",
+            "apis": null,
+            "files": [{ "path": "main.luau", "bytes": 3 }],
+        })
+    }
+
     fn archive() -> String {
         STANDARD.encode([0x1f, 0x8b, 8, 0])
     }
@@ -404,7 +418,7 @@ pub mod tests {
                 "get_revision",
                 revision,
                 "/api/apps/shop/deployments/2",
-                json!({ "version": 2, "files": [] }),
+                revision_2(),
             ),
             (
                 "read_logs",
@@ -467,6 +481,13 @@ pub mod tests {
         let afterwards = [
             Ok((200, app(5, "running"))),
             Ok((200, app(2, "failed"))),
+            Ok((200, app(2, SECRET))),
+            Ok((200, app(0, "running"))),
+            Ok((
+                200,
+                json!({ "name": "blog", "state": "running", "version": 2 }),
+            )),
+            Ok((200, json!({ "error": SECRET }))),
             Ok((401, Value::Null)),
             Err("no answer".to_owned()),
         ];
@@ -475,6 +496,7 @@ pub mod tests {
             let problem = call("rollback_app", arguments(), answers).0.unwrap_err();
             assert!(problem.contains("confirmed version 2"), "{problem}");
             assert!(problem.contains("Do not repeat"), "{problem}");
+            assert!(!problem.contains(SECRET), "{problem}");
         }
     }
 
@@ -487,7 +509,13 @@ pub mod tests {
             Ok((504, Value::Null)),
             Ok((204, Value::Null)),
             Ok((200, Value::Null)),
-            Ok((200, json!({ "name": "blog", "version": 2 }))),
+            Ok((
+                200,
+                json!({ "name": "blog", "state": "running", "version": 2 }),
+            )),
+            Ok((200, json!({ "name": "shop", "version": 2 }))),
+            Ok((200, app(2, "failed"))),
+            Ok((200, app(0, "running"))),
             Ok((200, app(3, "running"))),
         ];
         for answer in unconfirmed {
@@ -495,6 +523,54 @@ pub mod tests {
             // `call` fails if there is a second request.
             let problem = call("rollback_app", arguments, [answer]).0.unwrap_err();
             assert!(problem.contains(LOOK_FIRST), "{problem}");
+        }
+    }
+
+    #[test]
+    fn unrelated_json_is_refused_even_with_the_expected_status() {
+        let health = json!({ "status": "ok" });
+        let name = json!({ "name": "shop" });
+        let revision = json!({ "name": "shop", "version": 2 });
+        let deployment = json!({ "name": "shop", "archive_base64": archive() });
+        let cases = [
+            ("platform_info", json!({}), vec![], 200),
+            ("platform_info", json!({}), vec![Ok((200, health))], 200),
+            ("list_apps", json!({}), vec![], 200),
+            ("get_app", name.clone(), vec![], 200),
+            ("list_revisions", name.clone(), vec![], 200),
+            ("get_revision", revision.clone(), vec![], 200),
+            ("read_logs", name, vec![], 200),
+            ("deploy_app", deployment, vec![], 201),
+            ("rollback_app", revision, vec![], 200),
+        ];
+        for (tool, arguments, mut answers, status) in cases {
+            answers.push(Ok((status, json!({ "error": "private" }))));
+            let problem = call(tool, arguments, answers).0.unwrap_err();
+            let start = format!("HTTP {status}, but");
+            assert!(problem.starts_with(&start), "{tool}: {problem}");
+            assert!(!problem.contains("private"), "{tool}: {problem}");
+        }
+    }
+
+    #[test]
+    fn answers_about_another_app_or_version_are_refused() {
+        let mut other_version = revision_2();
+        other_version["version"] = json!(3);
+        let other_app = json!({ "name": "blog", "state": "running", "version": 2 });
+        for (tool, answer) in [
+            ("get_app", other_app),
+            ("get_app", app(0, "running")),
+            ("get_app", json!({ "name": "shop", "version": 2 })),
+            ("get_revision", other_version),
+            ("get_revision", json!({ "version": 2 })),
+            ("get_revision", app(2, "running")),
+        ] {
+            let arguments = match tool {
+                "get_app" => json!({ "name": "shop" }),
+                _ => json!({ "name": "shop", "version": 2 }),
+            };
+            let problem = call(tool, arguments, [Ok((200, answer))]).0.unwrap_err();
+            assert!(problem.starts_with("HTTP 200, but"), "{tool}: {problem}");
         }
     }
 

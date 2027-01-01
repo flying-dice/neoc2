@@ -174,7 +174,7 @@ fn run() -> Outcome<()> {
         Command::Serve => match runtime()?.block_on(serve(&address(listen)))? {},
         // Returns once the assistant closes stdin. Stdout is only for the protocol.
         Command::Mcp => neocloud_mcp::run()?,
-        Command::Operate(call) => tell(&call.run()?),
+        Command::Operate(call) => call.run(io::stdout())?,
     }
     Ok(())
 }
