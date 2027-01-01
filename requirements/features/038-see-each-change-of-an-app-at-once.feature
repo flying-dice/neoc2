@@ -17,8 +17,9 @@ Feature: See each change of an app at once
   Limits:
   - Variables of a script start anew with each change, and `main.luau` runs again. What it writes with SQL or KV as it starts stays, also if it then fails.
   - The name of the app stays. For another `app` in the manifest, start `neocloud dev` again.
-  - Only other content is a change. After a failure from outside, such as of PostgreSQL, change a file to try again.
-  - A change while an app starts waits until that has started or failed.
+  - Only other content is a change. But if the app's database cannot be opened, NeoCloud tries the same files again every few seconds, and reports the same failure only once.
+    After any other failure, also of SQL that `main.luau` runs as it starts, change a file to try again.
+  - A change while an app starts waits until that has started or failed. Only a repeated try, as above, is given up for it.
   - An open page in a browser does not load itself again.
 
   Background:
