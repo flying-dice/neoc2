@@ -308,9 +308,9 @@ If the old key may have leaked, rotate the secrets themselves too.
 
 An app can [follow the releases of a repository on GitHub](features/043-follow-the-releases-of-an-app.feature). The server fetches a public release when it is told to, or takes the archive from CI:
 
-- The first release of a source waits for an operator, who can preview it and then promotes exactly that content with all that it asks for.
+- The first release of a source waits for an operator, who can preview it and then promotes exactly that content from that source, with all that it asks for.
 - Later ones wait too, or take over by themselves with `automatic`. One that asks for more than the live version has always waits.
-- The live version goes on until the next one has started. A release that is announced again is not deployed again.
+- The live version goes on until the next one has started. A release that is announced again is not deployed again, and does not replace a newer one.
 - A pin keeps the app on one release, and a rollback pauses automatic updates until an operator resumes them or promotes a release.
 
 [Follow the releases of an app](../docs/neocloud-releases.md) has the requests, from the first installation to a rollback.

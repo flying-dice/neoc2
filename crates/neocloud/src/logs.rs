@@ -88,6 +88,8 @@ pub enum Reason {
     TooSlow,
     Script,
     Stopped,
+    /// The tag of the release has another content in the feed.
+    TagReplaced,
     Database,
     /// The change may have been made.
     Unconfirmed,
@@ -102,6 +104,7 @@ impl Reason {
             Self::TooSlow => "start_too_slow",
             Self::Script => "script_error",
             Self::Stopped => "stopped",
+            Self::TagReplaced => "tag_replaced",
             Self::Database => "database_failed",
             Self::Unconfirmed => "unconfirmed",
         }
@@ -117,6 +120,7 @@ impl Reason {
             Self::TooSlow => "it had no handler for requests in time",
             Self::Script => "a script raised an error",
             Self::Stopped => "it stopped",
+            Self::TagReplaced => "the tag of the release has another content now",
             Self::Database => "the database of the server fails",
             Self::Unconfirmed => "the database of the server did not confirm the change",
         }

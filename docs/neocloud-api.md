@@ -342,6 +342,7 @@ api "$app/deployments/2"
 | `no_handler` | `main.luau` ended without `serve` or `on_request` |
 | `start_too_slow` | It took more than 10 seconds to get there |
 | `stopped` | The app closed its server, or its thread ended |
+| `tag_replaced` | The version is a release whose tag [has other content now](neocloud-releases.md#roll-back) |
 | `database_failed` | PostgreSQL of the server |
 | `unconfirmed` | [Whether the change was made](#when-you-do-not-know-what-a-change-did) |
 

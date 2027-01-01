@@ -13,7 +13,7 @@ Feature: Follow the releases of an app
   | `POST /api/apps/NAME/source`  | Sets the whole source. `pinned` is a tag or `null`, and `resume` ends the pause after a rollback.                 |
   | `POST /api/apps/NAME/sync`    | Takes the archive in the body as the release `tag` of `repository` and `asset`, as from CI.                       |
   | `POST /api/apps/NAME/preview` | Lets the candidate answer one `GET` of `path`, without the data of the app.                                       |
-  | `POST /api/apps/NAME/promote` | Makes the candidate live. The body names its `tag`, its `sha256` and in `grant` all that it asks for.             |
+  | `POST /api/apps/NAME/promote` | Makes the candidate live. Names its `repository`, `asset`, `tag` and `sha256`, and in `grant` all it asks for.    |
 
   The first release of a source always waits for a promotion. Later ones take over by themselves if `automatic` is true. `held_for` says why one does not:
 
@@ -53,16 +53,67 @@ Feature: Follow the releases of an app
       And the source of `shop` has `{"live":"v1","candidate":null}`
 
     Scenario: A promotion is only for the content that the operator has seen
-      When I send `POST /api/apps/shop/promote` with the token and the body `{"tag":"v1","sha256":"0000000000000000000000000000000000000000000000000000000000000000","grant":["@neocloud/http"]}`
-      Then the API refuses it
+      When I send `POST /api/apps/shop/promote` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz","tag":"v1","sha256":"0000000000000000000000000000000000000000000000000000000000000000","grant":["@neocloud/http"]}`
+      Then the API answers 409
       When I promote `v2` of `shop` with `@neocloud/http`
-      Then the API refuses it
+      Then the API answers 409
       And `GET /apps/shop/` answers 404 with "there is no app `shop`"
 
-    Scenario: A deletion takes the source and the candidate, even if the app was never live
+    Scenario: A promotion is only for the source that the operator has seen
+      When I promote `v1` of `shop` with `@neocloud/http` from `flying-dice/shop` and `other.tar.gz`
+      Then the API answers 409
+      When I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/mirror","asset":"shop.tar.gz","automatic":true,"pinned":null}`
+      # The same archive under the same tag.
+      And I sync the folder `v1` as release `v1` of `shop` from `flying-dice/mirror`
+      And I promote `v1` of `shop` with `@neocloud/http` from `flying-dice/shop` and `shop.tar.gz`
+      Then the API answers 409
+      And `GET /apps/shop/` answers 404 with "there is no app `shop`"
+      And the source of `shop` has `{"live":null,"candidate":{"tag":"v1","approved":false}}`
+      When I promote `v1` of `shop` with `@neocloud/http`
+      Then the API answers 200
+      And `GET /apps/shop/` answers 200 with "v1"
+
+    Scenario Outline: A promotion without its <field> is refused
+      When I send `POST /api/apps/shop/promote` with the token and the body `{<given>,"tag":"v1","sha256":"0000000000000000000000000000000000000000000000000000000000000000","grant":["@neocloud/http"]}`
+      Then the API answers 400
+
+      Examples:
+        | field      | given                           |
+        | repository | "asset":"shop.tar.gz"           |
+        | asset      | "repository":"flying-dice/shop" |
+
+    Scenario: An app that was deployed by hand shows only what a release asks for in addition
+      Given a file `v3/neocloud.json` containing:
+        """
+        { "apis": ["@neocloud/http", "@neocloud/kv"] }
+        """
+      When I deploy the folder `v1` as `blog`
+      Then the API answers 201
+      When I send `POST /api/apps/blog/source` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":true,"pinned":null}`
+      And I sync the folder `v2` as release `v2` of `blog`
+      Then the source of `blog` has `{"live":null,"candidate":{"tag":"v2","new_grants":[],"held_for":["new_source"]}}`
+      When I sync the folder `v3` as release `v3` of `blog`
+      Then the source of `blog` has `{"live":null,"candidate":{"tag":"v3","new_grants":["@neocloud/kv"],"held_for":["new_source","more_grants"]}}`
+      And `GET /apps/blog/` answers 200 with "v1"
+
+    Scenario: A deletion takes the source, the candidate and the logs, even if the app was never live
+      Given a file `v2/main.luau` containing:
+        """
+        error("no")
+        """
+      When I sync the folder `v2` as release `v2` of `shop`
+      And I promote `v2` of `shop` with `@neocloud/http`
+      Then the API answers 422
+      When I send `GET /api/apps/shop/logs`
+      Then the API answers 200
       When I send `DELETE /api/apps/shop`
-      And I send `GET /api/apps/shop/source`
+      Then the API answers 204
+      When I send `GET /api/apps/shop/logs`
+      Then the API answers 404 with `{"error":"there is no app `shop`"}`
+      When I send `GET /api/apps/shop/source`
       Then the API answers 404 with `{"error":"the app has no source of releases"}`
+      When I send `DELETE /api/apps/shop`
+      Then the API answers 404 with `{"error":"there is no app `shop`"}`
       When the server starts again
       And I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":true,"pinned":null}`
       Then the source of `shop` has `{"live":null,"candidate":null}`
@@ -94,6 +145,29 @@ Feature: Follow the releases of an app
       Then `GET /apps/shop/` answers 200 with "v2"
       And the source of `shop` has `{"live":"v2","candidate":null,"problem":null}`
       And the versions of `shop` are `2 (live), 1`
+
+    Scenario: An older release that is announced again does not replace a newer one
+      When I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":false,"pinned":null}`
+      And I sync the folder `v2` as release `v2` of `shop`
+      And I sync the folder `v3` as release `v3` of `shop`
+      And I sync the folder `v2` as release `v2` of `shop`
+      Then the API answers 200
+      And the source of `shop` has `{"live":"v1","candidate":{"tag":"v3"}}`
+      When I promote `v3` of `shop` with `@neocloud/http`
+      And I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":true,"pinned":null}`
+      And I sync the folder `v2` as release `v2` of `shop`
+      Then the API answers 200
+      And the source of `shop` has `{"live":"v3","candidate":null,"problem":null}`
+      And `GET /apps/shop/` answers 200 with "v3"
+
+    Scenario: A release that a pin has dropped can come back
+      When I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":false,"pinned":null}`
+      And I sync the folder `v2` as release `v2` of `shop`
+      And I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":false,"pinned":"v1"}`
+      Then the source of `shop` has `{"live":"v1","candidate":null}`
+      When I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":true,"pinned":null}`
+      And I sync the folder `v2` as release `v2` of `shop`
+      Then `GET /apps/shop/` answers 200 with "v2"
 
     Scenario: Manual updates wait for a promotion
       When I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":false,"pinned":null}`
@@ -199,6 +273,37 @@ Feature: Follow the releases of an app
       Then `GET /apps/shop/` answers 200 with "v3"
       And the source of `shop` has `{"paused":false,"live":"v3","candidate":null}`
       And the versions of `shop` are `3 (live), 2, 1`
+
+    Scenario: A rollback finds its release again after the source was another one
+      When I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/other","asset":"shop.tar.gz","automatic":true,"pinned":null}`
+      And I sync the folder `v3` as release `v1` of `shop` from `flying-dice/other`
+      And I promote `v1` of `shop` with `@neocloud/http`
+      Then `GET /apps/shop/` answers 200 with "v3"
+      When I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":true,"pinned":null}`
+      And I go back to version 1 of `shop`
+      Then the source of `shop` has `{"paused":true,"live":"v1","candidate":null}`
+      When the server starts again
+      And I sync the folder `v1` as release `v1` of `shop`
+      Then the API answers 200
+      And the source of `shop` has `{"paused":true,"live":"v1","candidate":null,"problem":null}`
+      And `GET /apps/shop/` answers 200 with "v1"
+      And the versions of `shop` are `2, 1 (live)`
+
+    Scenario: A rollback to a release whose tag has another content now is refused
+      When I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/other","asset":"shop.tar.gz","automatic":true,"pinned":null}`
+      And I sync the folder `v3` as release `v1` of `shop` from `flying-dice/other`
+      And I promote `v1` of `shop` with `@neocloud/http`
+      Then `GET /apps/shop/` answers 200 with "v3"
+      When I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":true,"pinned":null}`
+      # Version 1 is release `v1` of this source too, with the content of the folder `v1`.
+      And I sync the folder `v2` as release `v1` of `shop`
+      Then the API answers 200
+      When I go back to version 1 of `shop`
+      Then the API answers 409 with `{"error":"the release came before with another content: nothing has changed"}`
+      When the server starts again
+      Then `GET /apps/shop/` answers 200 with "v3"
+      And the versions of `shop` are `2 (live), 1`
+      And the source of `shop` has `{"paused":false,"live":null,"candidate":{"tag":"v1","held_for":["new_source"]},"problem":null}`
 
     Scenario: A manual deployment pauses automatic updates
       When I deploy the folder `v2` as `shop`

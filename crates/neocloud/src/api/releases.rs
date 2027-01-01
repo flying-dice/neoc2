@@ -25,7 +25,7 @@ use crate::{
 };
 
 const SOURCE_BODY: &str = r#"the body has to be such as `{"repository":"owner/repo","asset":"shop.tar.gz"}`, and can also have `automatic`, `pinned` and `resume`"#;
-const PROMOTION_BODY: &str = r#"the body has to be such as `{"tag":"v1","sha256":"...","grant":[]}`, with the `sha256` of the candidate in 64 lowercase digits"#;
+const PROMOTION_BODY: &str = r#"the body has to be such as `{"repository":"owner/repo","asset":"shop.tar.gz","tag":"v1","sha256":"...","grant":[]}`, with the `sha256` of the candidate in 64 lowercase digits"#;
 const PUSH_QUERY: &str =
     "the query has to be empty, or have `repository`, `asset` and `tag` once each and nothing else";
 
@@ -87,7 +87,8 @@ fn source_change(body: &[u8]) -> Result<SourceChange, Refusal> {
 
 fn promotion(body: &[u8]) -> Result<Promotion, Refusal> {
     let wrong = || bad(PROMOTION_BODY);
-    let object = object(body, &["tag", "sha256", "grant"]).ok_or_else(wrong)?;
+    let known = ["repository", "asset", "tag", "sha256", "grant"];
+    let object = object(body, &known).ok_or_else(wrong)?;
     let text = |name: &str| object.get(name).and_then(Value::as_str).ok_or_else(wrong);
     let sha256 = text("sha256")?;
     let is_digit = |byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
@@ -99,6 +100,7 @@ fn promotion(body: &[u8]) -> Result<Promotion, Refusal> {
     let grant = grant.map(|name| name.as_str().and_then(Capability::parse));
     let grant = grant.collect::<Option<BTreeSet<_>>>();
     Ok(Promotion {
+        source: Source::new(text("repository")?, text("asset")?).map_err(bad)?,
         tag: checked_tag(text("tag")?)?,
         sha256: sha256.to_owned(),
         grant: grant.ok_or_else(|| bad("`grant` has something that is no capability"))?,
@@ -195,7 +197,7 @@ pub(super) async fn preview<S: Store>(
         return Err(Refusal(StatusCode::PAYLOAD_TOO_LARGE, problem));
     }
     // The problem is left out because it could have a part of the body in it.
-    let test = TestRequest::parse(body.as_ref())
+    let test = TestRequest::parse(&name, body.as_ref())
         .map_err(|_| bad("the body is no valid request for a preview"))?;
     if test.version.is_some() {
         return Err(bad(
@@ -280,13 +282,27 @@ mod tests {
     }
 
     #[test]
-    fn a_promotion_names_one_content_and_its_grants() {
-        let good = json!({ "tag": "v1", "sha256": "0a".repeat(32), "grant": [] });
+    fn a_promotion_names_its_source_one_content_and_its_grants() {
+        let good = json!({
+            "repository": "a/shop", "asset": "shop.tar.gz",
+            "tag": "v1", "sha256": "0a".repeat(32), "grant": [],
+        });
         let read = promotion(good.to_string().as_bytes());
         let read = read.ok().expect("it is refused");
+        assert_eq!(read.source, Source::new("a/shop", "shop.tar.gz").unwrap());
         assert_eq!((read.tag.as_str(), read.sha256.len()), ("v1", 64));
         assert!(read.grant.is_empty());
+        for name in ["repository", "asset", "tag", "sha256", "grant"] {
+            let mut body = good.clone();
+            body.as_object_mut().unwrap().remove(name);
+            let body = body.to_string();
+            assert_refused(promotion(body.as_bytes()), &body);
+        }
         for (name, value) in [
+            ("repository", json!(SECRET)),
+            ("repository", Value::Null),
+            ("asset", json!(SECRET)),
+            ("asset", json!(1)),
             ("tag", json!(SECRET)),
             ("tag", Value::Null),
             ("sha256", json!(SECRET)),

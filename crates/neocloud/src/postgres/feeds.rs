@@ -9,8 +9,8 @@ use sqlx::PgConnection;
 
 use crate::{
     app::{App, Name},
-    feed::{Feed, Grants},
-    github::Source,
+    feed::{Feed, Grants, Refusal, is_sha256},
+    github::{Source, is_tag},
     policy::Capability,
 };
 
@@ -57,71 +57,104 @@ pub(super) async fn write_feed(
 }
 
 /// For a version that an operator has made live, and not the feed. `app` is that version. Nothing happens without a feed.
+/// Gives a [`Refusal`] if the release of that version has the tag of another content in the feed. The caller then has to undo the
+/// whole change.
 pub(super) async fn pause_feed(
     connection: &mut PgConnection,
     app: &App,
     version: i64,
-) -> sqlx::Result<()> {
+) -> sqlx::Result<Result<(), Refusal>> {
     let Some((mut feed, archive)) = read_feed(connection, &app.name).await? else {
-        return Ok(());
+        return Ok(Ok(()));
     };
     let requested = Capability::requested_by(app);
     let grants = Grants::new(requested.iter().map(Capability::to_string)).map_err(unreadable)?;
     let release = read_release(connection, &app.name, version).await?;
     // The same tag means something else in another source.
-    let release = release.filter(|(source, _)| source == feed.wanted().0);
-    feed.rolled_back(release.as_ref().map(|(_, tag)| tag.as_str()), grants);
+    let release = release.filter(|release| release.source == *feed.wanted().0);
+    let release = release
+        .as_ref()
+        .map(|release| (release.tag.as_str(), release.sha256.as_deref()));
+    if let Err(refusal) = feed.rolled_back(release, grants) {
+        return Ok(Err(refusal));
+    }
     // The candidate goes if it is the release that is live now.
     let archive = archive.filter(|_| feed.candidate().is_some());
-    write_feed(connection, &app.name, &feed, archive.as_deref()).await
+    write_feed(connection, &app.name, &feed, archive.as_deref()).await?;
+    Ok(Ok(()))
 }
 
-pub(super) async fn delete_feed(connection: &mut PgConnection, name: &str) -> sqlx::Result<()> {
-    sqlx::query("DELETE FROM neocloud.feeds WHERE app = $1")
+/// `false` if there is none.
+pub(super) async fn delete_feed(connection: &mut PgConnection, name: &str) -> sqlx::Result<bool> {
+    let deleted = sqlx::query("DELETE FROM neocloud.feeds WHERE app = $1")
         .bind(name)
         .execute(connection)
         .await?;
-    Ok(())
+    Ok(deleted.rows_affected() > 0)
 }
 
-/// Notes where a version comes from, which has to be there already. This goes with the version.
+/// Notes where a version comes from, which has to be there already. This goes with the version. `sha256` is of the archive.
 pub(super) async fn write_release(
     connection: &mut PgConnection,
     name: &Name,
     version: i64,
     source: &Source,
     tag: &str,
+    sha256: &str,
 ) -> sqlx::Result<()> {
     let insert = "
-        INSERT INTO neocloud.version_releases (app, version, repository, asset, tag)
-        VALUES ($1, $2, $3, $4, $5)";
+        INSERT INTO neocloud.version_releases (app, version, repository, asset, tag, sha256)
+        VALUES ($1, $2, $3, $4, $5, $6)";
     sqlx::query(insert)
         .bind(name.to_string())
         .bind(version)
         .bind(source.repository())
         .bind(source.asset())
         .bind(tag)
+        .bind(sha256)
         .execute(connection)
         .await?;
     Ok(())
 }
 
-/// The source and the tag of a version, or `None` if it was not deployed from a release.
+/// What a version was deployed from.
+struct KeptRelease {
+    source: Source,
+    tag: String,
+    /// `None` for a version from before this was kept.
+    sha256: Option<String>,
+}
+
+/// `None` if the version was not deployed from a release.
 async fn read_release(
     connection: &mut PgConnection,
     name: &Name,
     version: i64,
-) -> sqlx::Result<Option<(Source, String)>> {
+) -> sqlx::Result<Option<KeptRelease>> {
     let select = "
-        SELECT repository, asset, tag FROM neocloud.version_releases WHERE app = $1 AND version = $2";
-    let release: Option<(String, String, String)> = sqlx::query_as(select)
+        SELECT repository, asset, tag, sha256 FROM neocloud.version_releases
+        WHERE app = $1 AND version = $2";
+    let release: Option<(String, String, String, Option<String>)> = sqlx::query_as(select)
         .bind(name.to_string())
         .bind(version)
         .fetch_optional(connection)
         .await?;
-    let Some((repository, asset, tag)) = release else {
+    let Some((repository, asset, tag, sha256)) = release else {
         return Ok(None);
     };
     let source = Source::new(&repository, &asset).map_err(unreadable)?;
-    Ok(Some((source, tag)))
+    // The feed takes both over, and could not be read again otherwise.
+    let is_usable = sha256
+        .as_deref()
+        .is_none_or(|sha256| is_tag(&tag) && is_sha256(sha256));
+    if !is_usable {
+        return Err(unreadable(
+            "the release of a version has a wrong tag or digest",
+        ));
+    }
+    Ok(Some(KeptRelease {
+        source,
+        tag,
+        sha256,
+    }))
 }

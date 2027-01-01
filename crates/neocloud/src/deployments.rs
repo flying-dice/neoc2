@@ -21,7 +21,7 @@ use crate::{
     app::{App, Name, Version},
     apps::{AnyError, Apps, Live, NotStarted, State},
     body::Body,
-    feed::Feed,
+    feed::{self, Feed},
     github::Source,
     logs::{Event, Failure, Reason},
     policy::{Change, Policy, PolicyError, Report, SecretKey},
@@ -63,6 +63,7 @@ pub trait Store: Send + Sync + 'static {
         release: Option<(&Feed, &Source, &str)>,
     ) -> impl Future<Output = Result<Version, NotStored>> + Send;
     /// Makes a version that is kept the live one, and pauses a feed that the app has. `app` is that version. Fails if the version is not there.
+    /// If the feed refuses the release of that version, the error in [`NotStored::Failed`] is its [`crate::feed::Refusal`].
     fn make_live(
         &self,
         app: &App,
@@ -100,8 +101,8 @@ pub trait Store: Send + Sync + 'static {
         feed: &Feed,
         archive: Option<&[u8]>,
     ) -> impl Future<Output = Result<(), NotStored>> + Send;
-    /// All its versions, its policy and its feed. Nothing happens if there is none.
-    fn remove(&self, name: &Name) -> impl Future<Output = Result<(), NotStored>> + Send;
+    /// All its versions, its policy and its feed. Nothing happens if there is none. Gives whether there was a feed.
+    fn remove(&self, name: &Name) -> impl Future<Output = Result<bool, NotStored>> + Send;
 }
 
 /// For each app that runs, the revision of the policy that it has started with.
@@ -185,7 +186,12 @@ impl NotDeployed {
             Self::DoesNotRun(not_serving) => not_serving.failure.clone(),
             // `GET /api/apps/{app}/access` says what is missing.
             Self::NotAllowed(_) => Reason::NotAllowed.into(),
-            Self::NotStored(NotStored::Failed(_)) => Reason::Database.into(),
+            Self::NotStored(NotStored::Failed(error)) => {
+                match error.downcast_ref::<feed::Refusal>() {
+                    Some(feed::Refusal::TagReplaced) => Reason::TagReplaced.into(),
+                    _ => Reason::Database.into(),
+                }
+            }
             Self::NotStored(NotStored::Unsure(_)) => Reason::Unconfirmed.into(),
         }
     }
@@ -640,12 +646,12 @@ impl<S: Store> Deployments<S> {
         Ok((!kept.is_empty()).then_some((version, kept)))
     }
 
-    /// `false` if there is none.
+    /// `false` if there is none. An app that only has a source, and no version yet, is there too.
     pub async fn remove(&self, name: &Name) -> Result<bool, NotStored> {
         let mut revisions = self.changing.lock().await;
-        self.store.remove(name).await?;
+        let had_feed = self.store.remove(name).await?;
         revisions.remove(name);
-        let was_there = self.apps.remove(name).await;
+        let was_there = self.apps.remove(name).await || had_feed;
         if was_there {
             self.apps.logs.remove(name);
         }
@@ -680,6 +686,7 @@ mod tests {
     use crate::{
         api,
         app::{AppFiles, MAIN},
+        feed::Refusal,
         kv_store::KvStore,
         manifest,
         policy::Capability,
@@ -878,10 +885,10 @@ mod tests {
             Ok(())
         }
 
-        async fn remove(&self, name: &Name) -> Result<(), NotStored> {
-            self.feeds().remove(name);
+        async fn remove(&self, name: &Name) -> Result<bool, NotStored> {
+            let had_feed = self.feeds().remove(name).is_some();
             self.policies().remove(name);
-            Ok(())
+            Ok(had_feed)
         }
     }
 
@@ -1331,6 +1338,29 @@ mod tests {
         assert!(deployments.apps.logs.read(&shop, 1).is_none());
     }
 
+    #[tokio::test]
+    async fn a_rollback_to_a_replaced_tag_is_no_problem_of_the_database() {
+        for (failure, reason) in [
+            (
+                (|_| NotStored::Failed(Refusal::TagReplaced.into())) as fn(AnyError) -> NotStored,
+                "tag_replaced",
+            ),
+            (NotStored::Failed, "database_failed"),
+        ] {
+            let deployments = with_store(Kept {
+                names: Some(&["shop"]),
+                failure: Some(failure),
+                ..Kept::default()
+            });
+            assert!(deployments.restore().await.is_ok());
+            answer_of(&deployments, "shop").await;
+            assert!(roll_back(&deployments, 3).await.is_err());
+            let problem = problem_of(&deployments).unwrap();
+            assert_eq!(problem["event"], "rollback_failed");
+            assert_eq!(problem["reason"], reason);
+        }
+    }
+
     /// `shop` and `notes`, with manifests, as after a start of the server with these policies.
     async fn with_manifests(policies: BTreeMap<Name, Policy>) -> Arc<Deployments<Kept>> {
         let deployments = with_store(Kept {
@@ -1485,7 +1515,9 @@ mod tests {
         grant: &[Capability],
     ) -> Result<Value, NotReleased> {
         let text = |name: &str| seen["candidate"][name].as_str().unwrap().to_owned();
+        let of_source = |name: &str| seen[name].as_str().unwrap();
         let promotion = Promotion {
+            source: Source::new(of_source("repository"), of_source("asset")).unwrap(),
             tag: text("tag"),
             sha256: text("sha256"),
             grant: BTreeSet::from_iter(grant.iter().copied()),
@@ -1494,18 +1526,84 @@ mod tests {
         deployments.promote(&shop, promotion).await
     }
 
-    /// An app that is new, with automatic updates.
-    async fn following() -> Arc<Deployments<Kept>> {
-        let deployments = with_store(Kept::default());
+    /// Lets `shop` follow a repository, with automatic updates.
+    async fn follow(deployments: &Deployments<Kept>, repository: &str) {
         let change = SourceChange {
-            source: Source::new("flying-dice/shop", "shop.tar.gz").unwrap(),
+            source: Source::new(repository, "shop.tar.gz").unwrap(),
             automatic: true,
             pinned: None,
             resume: false,
         };
         let shop = Name::new("shop").unwrap();
         assert!(deployments.set_source(&shop, change).await.is_ok());
+    }
+
+    /// An app that is new, with automatic updates.
+    async fn following() -> Arc<Deployments<Kept>> {
+        let deployments = with_store(Kept::default());
+        follow(&deployments, "flying-dice/shop").await;
         deployments
+    }
+
+    #[tokio::test]
+    async fn a_promotion_is_only_for_the_source_that_was_seen() {
+        let deployments = following().await;
+        let shop = Name::new("shop").unwrap();
+        let seen = push(&deployments, "v1", &script("one")).await;
+        follow(&deployments, "flying-dice/mirror").await;
+        let mirror = Source::new("flying-dice/mirror", "shop.tar.gz").unwrap();
+        let archive = archive_of(&script("one"));
+        let pushed = deployments.push(&shop, mirror, "v1".to_owned(), archive);
+        let now = pushed.await.ok().expect("the release is refused");
+        // Only the source tells them apart.
+        assert_eq!(now["candidate"]["sha256"], seen["candidate"]["sha256"]);
+
+        let refused = promote(&deployments, &seen, &[Capability::Legacy]).await;
+        assert!(matches!(
+            refused,
+            Err(NotReleased::Refused(Refusal::OtherSource))
+        ));
+        assert_eq!(live_version(&deployments), None);
+        let source = deployments.source(&shop).await.ok().unwrap();
+        assert_eq!(source, now);
+
+        let promoted = promote(&deployments, &now, &[Capability::Legacy]).await;
+        assert_eq!(promoted.ok().unwrap()["live"], "v1");
+    }
+
+    #[tokio::test]
+    async fn the_first_source_of_a_live_app_starts_with_the_grants_of_its_version() {
+        let deployments = with_store(Kept::default());
+        deploy(&deployments, "shop").await;
+        follow(&deployments, "flying-dice/shop").await;
+        let seen = push(&deployments, "v1", &script("one")).await;
+        assert_eq!(seen["candidate"]["held_for"], json!(["new_source"]));
+        assert_eq!(seen["candidate"]["new_grants"], json!([]));
+
+        // The policy still counts.
+        change(&deployments, "shop", r#"{ "withdraw": ["legacy"] }"#).await;
+        let shop = Name::new("shop").unwrap();
+        let seen = deployments.source(&shop).await.ok().unwrap();
+        let holds = json!(["new_source", "more_grants"]);
+        assert_eq!(seen["candidate"]["held_for"], holds);
+        assert_eq!(seen["candidate"]["new_grants"], json!(["legacy"]));
+    }
+
+    #[tokio::test]
+    async fn an_app_that_only_has_a_source_can_be_removed() {
+        let deployments = following().await;
+        let shop = Name::new("shop").unwrap();
+        let seen = push(&deployments, "v1", br#"error("no")"#).await;
+        let promoted = promote(&deployments, &seen, &[Capability::Legacy]).await;
+        assert!(promoted.is_err());
+        assert_eq!(live_version(&deployments), None);
+        assert!(deployments.apps.logs.read(&shop, 1).is_some());
+
+        remove(&deployments, "shop").await;
+        assert!(deployments.store.feeds().is_empty());
+        assert!(deployments.apps.logs.read(&shop, 1).is_none());
+        let again = deployments.remove(&shop).await;
+        assert!(matches!(again, Ok(false)));
     }
 
     #[tokio::test]

@@ -32,6 +32,7 @@ use crate::{
         Deployments, NotDeployed, NotReviewed, NotRolledBack, NotStored, NotTested, NotThere,
         Review, Store,
     },
+    feed,
     http::{LARGEST_BODY, path_of, read_body},
     invoke::{LARGEST_ANSWER, LARGEST_REQUEST, TestRequest, version_of},
     logs,
@@ -152,6 +153,13 @@ fn database_failed(error: &AnyError, problem: &str) -> Refusal {
 
 impl From<NotStored> for Refusal {
     fn from(problem: NotStored) -> Self {
+        // The database works then, and the operator can do something about it.
+        if let NotStored::Failed(error) = &problem
+            && let Some(refusal) = error.downcast_ref::<feed::Refusal>()
+        {
+            let problem = format!("{refusal}: nothing has changed");
+            return Self(StatusCode::CONFLICT, problem);
+        }
         let (error, problem) = match problem {
             NotStored::Failed(error) => (
                 error,
@@ -396,7 +404,7 @@ async fn invoke<S: Store>(
         let problem = format!("a test request has more than {size} MiB");
         return Err(Refusal(StatusCode::PAYLOAD_TOO_LARGE, problem));
     }
-    let request = TestRequest::parse(body.as_ref());
+    let request = TestRequest::parse(&name, body.as_ref());
     let request = request.map_err(|problem| Refusal(StatusCode::BAD_REQUEST, problem))?;
     drop(body);
     let wanted = request.version;
@@ -664,7 +672,7 @@ mod tests {
             unreachable!()
         }
 
-        async fn remove(&self, _: &Name) -> Result<(), NotStored> {
+        async fn remove(&self, _: &Name) -> Result<bool, NotStored> {
             unreachable!()
         }
     }

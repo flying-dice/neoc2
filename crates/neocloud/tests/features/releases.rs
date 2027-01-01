@@ -68,16 +68,35 @@ fn source_of(world: &World, app: &str) -> Value {
     serde_json::from_str(&response.body).unwrap()
 }
 
-/// Names the digest that the source shows, as an operator does who has looked at it.
-#[when(regex = "^I promote `([^`]+)` of `([^`]+)` with `([^`]+)`$")]
-fn promote(world: &mut World, tag: String, app: String, grants: String) {
+/// Names what the source shows, as an operator does who has looked at it. A step can name another repository and asset, with the digest that waits.
+#[when(
+    regex = "^I promote `([^`]+)` of `([^`]+)` with `([^`]+)`(?: from `([^`]+)` and `([^`]+)`)?$"
+)]
+fn promote(
+    world: &mut World,
+    tag: String,
+    app: String,
+    grants: String,
+    repository: String,
+    asset: String,
+) {
     let source = source_of(world, &app);
     let sha256 = source["candidate"]["sha256"].as_str();
     let sha256 = sha256.unwrap_or_else(|| panic!("nothing waits: {source}"));
     let grants: Vec<_> = grants.split(", ").collect();
-    let body = json!({ "tag": tag, "sha256": sha256, "grant": grants }).to_string();
+    let mut body = json!({
+        "repository": source["repository"],
+        "asset": source["asset"],
+        "tag": tag,
+        "sha256": sha256,
+        "grant": grants,
+    });
+    if !repository.is_empty() {
+        body["repository"] = repository.into();
+        body["asset"] = asset.into();
+    }
     let sent = format!("POST /api/apps/{app}/promote");
-    world.send(&sent, &with_token(), body.as_bytes());
+    world.send(&sent, &with_token(), body.to_string().as_bytes());
 }
 
 /// `actual` can have more fields, also in the objects in it.

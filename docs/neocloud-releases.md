@@ -111,14 +111,14 @@ To try it with data, use a second server with its own PostgreSQL.
 
 ### 5. Promote it
 
-Name the `tag` and `sha256` that you have inspected, and in `grant` everything from `requested_grants`:
+Name the `repository`, `asset`, `tag` and `sha256` that you have inspected, and in `grant` everything from `requested_grants`. All five are required, and without one it answers 400:
 
 ```sh
-api --json '{"tag":"v1.0.0","sha256":"SHA256","grant":["@neocloud/http"]}' "$shop/promote"
+api --json '{"repository":"flying-dice/shop","asset":"shop.tar.gz","tag":"v1.0.0","sha256":"SHA256","grant":["@neocloud/http"]}' "$shop/promote"
 ```
 
 `grant` must match `requested_grants` exactly, in any order. This holds for each promotion: the first one, one after a change of the source, and one that asks for nothing new. With something missing it answers 409, and with
-something extra 422. If another candidate has arrived since you looked, it answers 409. The live version and its grants stay in each case.
+something extra 422. If another candidate has arrived or the source has changed since you looked, it answers 409, also if the new source has the same archive under the same tag. The live version and its grants stay in each case.
 
 A 200 means that the release is live. What you have granted is then added to [the grants of the app](neocloud-api.md#decide-what-an-app-may-use), where you can also withdraw it.
 
@@ -166,9 +166,10 @@ api --json '{"repository":"flying-dice/shop","asset":"shop.tar.gz","automatic":t
 | `tried_before` | It was live before, or did not start |
 
 - **More access needs a promotion**, also with `automatic`, and also if `/access` grants it already. If a release gives up a module and a later one asks for it again, that one waits too.
-- **A promotion approves one content**, by its `tag` and `sha256`. It does not approve a later candidate. If the release does not start, it needs another promotion.
+- **A promotion approves one content from one source**, by its `repository`, `asset`, `tag` and `sha256`. It does not approve a later candidate. If the release does not start, it needs another promotion.
 - **Releases count in the order in which they arrive**, not by the version in their tags. The last new one takes the place of the candidate that waits, so `v1.0.1` can follow `v1.1.0`. Send them in the order that you want, or pin one.
-- A release that is announced again, also at the same time or after a restart, is deployed once. The server remembers the last 256 releases of the source, always with the live one. An older one that is announced again counts as new.
+- A release that is announced again, also at the same time or after a restart, is deployed once. If a newer one has taken its place, it does not come back unless you pin it, so an old CI job can run again.
+- The server remembers the last 256 releases of the source, always with the live one. One from before them that is announced again counts as new.
 
 ### Promote updates yourself
 
@@ -178,7 +179,7 @@ Leave `automatic` out. Each update then waits, and you go through the same steps
 api --json '{"repository":"flying-dice/shop","asset":"shop.tar.gz"}' "$shop/source"
 api --data '' "$shop/sync"
 api --json '{"path":"/"}' "$shop/preview"
-api --json '{"tag":"v1.1.0","sha256":"SHA256","grant":["@neocloud/http"]}' "$shop/promote"
+api --json '{"repository":"flying-dice/shop","asset":"shop.tar.gz","tag":"v1.1.0","sha256":"SHA256","grant":["@neocloud/http"]}' "$shop/promote"
 ```
 
 ### Pin a version
@@ -193,7 +194,9 @@ The sync fetches that release, and others are refused. It takes over under the s
 ### Change the source
 
 Send `POST /source` with another `repository` or `asset`. The live version goes on, and the candidate of the old source is dropped. The first release of the new source waits for a promotion with its complete
-`grant`, also if it asks for nothing new.
+`grant`, also if it asks for nothing new. The same holds for the first source of an app that you have deployed by hand: `new_grants` then has only what its live version does not have.
+
+To remove the source, delete the app with `DELETE /api/apps/NAME`. This answers 204 also if no release was ever live, and 404 if there is neither an app nor a source.
 
 ### Deploy by hand
 
@@ -210,7 +213,10 @@ api --json '{"version":1}' "$shop/rollback"
 ```
 
 This pauses automatic updates: `paused` is `true`, and it stays so after a restart. Syncs still bring new candidates, which wait with `rolled_back`. The app keeps its current data, grants,
-settings and secrets, so a version that needs a withdrawn grant answers 409.
+settings and secrets, so a version that needs a withdrawn grant answers 409. If the version is a release of the current source, `live` names it, also if the app had another source in between.
+
+If the current source has since sent other content under the tag of that version, the rollback answers 409 with `the release came before with another content: nothing has changed`. The live version, the candidate and `paused` stay as they are.
+To get the older content back, publish it under a new tag and promote that, or [deploy it by hand](#deploy-by-hand).
 
 There are two ways to go on:
 

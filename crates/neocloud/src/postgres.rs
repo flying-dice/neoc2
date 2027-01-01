@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, error::Error, time::Duration};
 use sqlx::{Connection, PgConnection, Transaction, postgres::PgConnectOptions};
 use tokio::time::timeout;
 
-use self::feeds::{delete_feed, pause_feed, read_feed, write_feed, write_release};
+use self::feeds::{delete_feed, pause_feed, read_feed, unreadable, write_feed, write_release};
 use crate::{
     app::{App, AppFiles, Name, Version},
     deployments::{KeptVersion, NotStored, Store},
@@ -37,6 +37,8 @@ const VERSIONS_KEPT: i64 = 20;
 /// keep new ones where this server does not look. If there are such apps all the same, only the operator knows which ones count, so this server does not start.
 ///
 /// `written` is the [`Policy::stamp`]. It is from a sequence, so that it does not come again after an app was removed.
+///
+/// `sha256` is of the archive of a release. It is null for versions from before it was kept.
 const TABLES: &str = "
     CREATE SCHEMA IF NOT EXISTS neocloud;
     CREATE TABLE IF NOT EXISTS neocloud.versions (
@@ -92,6 +94,7 @@ const TABLES: &str = "
         PRIMARY KEY (app, version),
         FOREIGN KEY (app, version) REFERENCES neocloud.versions ON DELETE CASCADE
     );
+    ALTER TABLE neocloud.version_releases ADD COLUMN IF NOT EXISTS sha256 text;
     CREATE TABLE IF NOT EXISTS neocloud.feeds (
         app text PRIMARY KEY,
         record text NOT NULL,
@@ -269,11 +272,16 @@ impl Store for Postgres {
                 return Ok(None);
             }
             if let Some((feed, source, tag)) = release {
-                write_release(&mut transaction, &app.name, number, source, tag).await?;
+                let sha256 = feed
+                    .digest(tag)
+                    .ok_or_else(|| unreadable(format!("the feed has no release `{tag}`")))?;
+                write_release(&mut transaction, &app.name, number, source, tag, sha256).await?;
                 // The candidate is live now, so that none is left.
                 write_feed(&mut transaction, &app.name, feed, None).await?;
             } else {
-                pause_feed(&mut transaction, app, number).await?;
+                // A new version is from no release yet, so that the feed has nothing to refuse.
+                let paused = pause_feed(&mut transaction, app, number).await?;
+                paused.map_err(unreadable)?;
             }
             Ok(Some((transaction, number)))
         };
@@ -311,11 +319,15 @@ impl Store for Postgres {
                 .bind(number)
                 .execute(&mut *transaction)
                 .await?;
-            pause_feed(&mut transaction, app, number).await?;
-            Ok(Some((transaction, updated.rows_affected())))
+            let paused = pause_feed(&mut transaction, app, number).await?;
+            // After a refusal, the transaction ends here without a `COMMIT`.
+            let changed = paused.map(|()| (transaction, updated.rows_affected()));
+            Ok(Some(changed))
         };
         let changed = in_time(change).await.map_err(NotStored::Failed)?;
-        let (transaction, updated) = changed.ok_or_else(|| outdated(&app.name))?;
+        let changed = changed.ok_or_else(|| outdated(&app.name))?;
+        let (transaction, updated) =
+            changed.map_err(|refusal| NotStored::Failed(refusal.into()))?;
         if updated == 0 {
             let problem = format!("version {version} of `{}` is not there", app.name);
             return Err(NotStored::Failed(problem.into()));
@@ -428,7 +440,7 @@ impl Store for Postgres {
         commit(transaction).await
     }
 
-    async fn remove(&self, name: &Name) -> Result<(), NotStored> {
+    async fn remove(&self, name: &Name) -> Result<bool, NotStored> {
         let name = name.to_string();
         let mut connection = self.connect_to_change().await?;
         let change = async {
@@ -444,10 +456,11 @@ impl Store for Postgres {
                 .execute(&mut *transaction)
                 .await?;
             // An app can have a feed before its first version.
-            delete_feed(&mut transaction, &name).await?;
-            Ok(transaction)
+            let had_feed = delete_feed(&mut transaction, &name).await?;
+            Ok((transaction, had_feed))
         };
-        let transaction = in_time(change).await.map_err(NotStored::Failed)?;
-        commit(transaction).await
+        let (transaction, had_feed) = in_time(change).await.map_err(NotStored::Failed)?;
+        commit(transaction).await?;
+        Ok(had_feed)
     }
 }

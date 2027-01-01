@@ -4,7 +4,7 @@
 //! [`Feed::activated`] or [`Feed::did_not_start`] is stored. The store has to keep the deployed version and the feed in one
 //! transaction, or else a restart between them deploys the release again.
 
-use std::{collections::BTreeSet, fmt};
+use std::{collections::BTreeSet, error::Error, fmt};
 
 use serde_json::{Value, json};
 
@@ -125,6 +125,8 @@ impl fmt::Display for Refusal {
     }
 }
 
+impl Error for Refusal {}
+
 #[derive(Debug, Eq, PartialEq)]
 pub enum Staged {
     /// It is the candidate now, and its archive has to be kept in place of the one before.
@@ -226,8 +228,10 @@ impl Feed {
         }
         let is_waiting = self.candidate.as_ref().is_some_and(|it| it.tag == *tag);
         let is_live = self.live.as_ref() == Some(tag);
-        // Only an operator who pins such a release can want it again.
-        let is_over = self.pinned.is_none() && seen.as_ref().is_some_and(|seen| seen.tried);
+        let is_newest = self.seen.last().is_some_and(|last| last.tag == *tag);
+        // Only an operator who pins such a release can want it again. The newest one can come back after a pin has dropped it.
+        let is_over =
+            self.pinned.is_none() && seen.as_ref().is_some_and(|seen| seen.tried || !is_newest);
         if is_waiting || is_live || is_over {
             // The sync has worked, but that does not make a candidate start.
             self.problem = self.problem.filter(|it| *it == Problem::DidNotStart);
@@ -303,10 +307,20 @@ impl Feed {
         Ok(())
     }
 
-    /// An operator has made another version live, with these grants. `tag` is the one of its release, if it came from one.
-    /// Nothing is automatic until [`Self::resume`] or the next promotion.
-    pub fn rolled_back(&mut self, tag: Option<&str>, grants: Grants) {
-        let release = tag.and_then(|tag| self.seen(tag));
+    /// An operator has made another version live, with these grants. `release` is the tag of the one that it came from, if that
+    /// is from this source, with the digest of its archive, which older versions do not have. Without the digest, the release
+    /// is only found if it is still known here. Nothing is automatic until [`Self::resume`] or the next promotion.
+    ///
+    /// Fails, and changes nothing, if the tag has come with another content since.
+    pub fn rolled_back(
+        &mut self,
+        release: Option<(&str, Option<&str>)>,
+        grants: Grants,
+    ) -> Result<(), Refusal> {
+        if let Some((tag, Some(sha256))) = release {
+            self.restore(tag, sha256)?;
+        }
+        let release = release.and_then(|(tag, _)| self.seen(tag));
         self.live = release
             .filter(|seen| seen.tried)
             .map(|seen| seen.tag.clone());
@@ -316,6 +330,18 @@ impl Feed {
         // One that waited to come back is there now.
         let live = self.live.as_ref();
         self.candidate.take_if(|it| Some(&it.tag) == live);
+        Ok(())
+    }
+
+    /// For an app that was live before it got this feed: these are the grants of that version. Releases that ask for no more
+    /// than these are not held for [`Hold::MoreGrants`].
+    pub fn set_baseline(&mut self, grants: Grants) {
+        self.grants = grants;
+    }
+
+    /// The digest of the archive that came with this tag, if it is still known.
+    pub fn digest(&self, tag: &str) -> Option<&str> {
+        self.seen(tag).map(|seen| seen.sha256.as_str())
     }
 
     pub fn resume(&mut self) {
@@ -429,9 +455,8 @@ impl Feed {
                 sha256: text(entry, "sha256")?.to_owned(),
                 tried: flag(entry, "tried")?,
             };
-            let is_digit = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
-            let is_sha256 = entry.sha256.len() == 64 && entry.sha256.bytes().all(is_digit);
-            if !github::is_tag(&entry.tag) || !is_sha256 || feed.seen(&entry.tag).is_some() {
+            let is_release = github::is_tag(&entry.tag) && is_sha256(&entry.sha256);
+            if !is_release || feed.seen(&entry.tag).is_some() {
                 return Err(wrong("seen"));
             }
             feed.seen.push(entry);
@@ -529,6 +554,38 @@ impl Feed {
             tried: false,
         });
     }
+
+    /// Notes that a release was live, even if it is not known here any more. Fails if its tag has another content here.
+    fn restore(&mut self, tag: &str, sha256: &str) -> Result<(), Refusal> {
+        if let Some(seen) = self.seen.iter_mut().find(|seen| seen.tag == tag) {
+            if seen.sha256 != sha256 {
+                return Err(Refusal::TagReplaced);
+            }
+            seen.tried = true;
+            return Ok(());
+        }
+        if self.seen.len() >= MOST_SEEN {
+            let waiting = self.candidate.as_ref().map(|candidate| &candidate.tag);
+            let oldest = self.seen.iter().position(|seen| Some(&seen.tag) != waiting);
+            if let Some(oldest) = oldest {
+                self.seen.remove(oldest);
+            }
+        }
+        // It came before all that is known here.
+        let seen = Seen {
+            tag: tag.to_owned(),
+            sha256: sha256.to_owned(),
+            tried: true,
+        };
+        self.seen.insert(0, seen);
+        Ok(())
+    }
+}
+
+/// Whether `text` is such as [`github::hash`] gives.
+pub fn is_sha256(text: &str) -> bool {
+    let is_digit = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+    text.len() == 64 && text.bytes().all(is_digit)
 }
 
 fn text<'a>(value: &'a Value, name: &str) -> Result<&'a str, String> {
@@ -728,7 +785,8 @@ mod tests {
         let mut feed = installed();
         stage(&mut feed, "v2").unwrap();
         feed.activated("v2").unwrap();
-        feed.rolled_back(Some("v1"), of(&[HTTP]));
+        // As for a version from before digests were kept.
+        feed.rolled_back(Some(("v1", None)), of(&[HTTP])).unwrap();
         assert_eq!(feed.summary()["live"], "v1");
         assert_eq!(stage(&mut feed, "v2"), Ok(Staged::Repeated));
         assert_eq!(ready(&feed), None);
@@ -748,7 +806,7 @@ mod tests {
         let sha256 = github::hash(&release("v2").archive);
         feed.promote("v2", &sha256).unwrap();
         // A version that was not deployed from the feed.
-        feed.rolled_back(None, Grants::default());
+        feed.rolled_back(None, Grants::default()).unwrap();
         assert_eq!(ready(&feed), None);
         assert_eq!(held_for(&feed), json!(["rolled_back", "more_grants"]));
         assert_eq!(feed.summary()["live"], Value::Null);
@@ -781,10 +839,11 @@ mod tests {
         assert_eq!(stage(&mut feed, "v2"), Err(Refusal::OtherTag));
         stage(&mut feed, "v3").unwrap();
         feed.activated("v3").unwrap();
-        // It was never live, so that it is still new.
+        // It was never live, but a newer one is.
         feed.pin(None).unwrap();
-        assert_eq!(stage(&mut feed, "v2"), Ok(Staged::New));
-        assert_eq!(ready(&feed), Some("v2"));
+        assert_eq!(stage(&mut feed, "v2"), Ok(Staged::Repeated));
+        assert_eq!(feed.candidate(), None);
+        assert_eq!(feed.summary()["live"], "v3");
     }
 
     #[test]
@@ -797,10 +856,145 @@ mod tests {
         assert_eq!(ready(&feed), None);
         assert_eq!(held_for(&feed), json!(["tried_before"]));
         let mut rolled_back = feed.clone();
-        rolled_back.rolled_back(Some("v1"), of(&[HTTP]));
+        let release = Some(("v1", None));
+        rolled_back.rolled_back(release, of(&[HTTP])).unwrap();
         assert_eq!(rolled_back.summary()["candidate"], Value::Null);
         promote(&mut feed, "v1");
         assert_eq!(feed.summary()["live"], "v1");
+    }
+
+    #[test]
+    fn a_superseded_release_does_not_come_back_by_itself() {
+        let mut feed = Feed::new(source(), true);
+        stage(&mut feed, "v1").unwrap();
+        stage(&mut feed, "v2").unwrap();
+        // While the newer one waits, and once it is live.
+        let waiting = feed.clone();
+        assert_eq!(stage(&mut feed, "v1"), Ok(Staged::Repeated));
+        assert_eq!(feed, waiting);
+        promote(&mut feed, "v2");
+        let live = feed.clone();
+        assert_eq!(stage(&mut feed, "v1"), Ok(Staged::Repeated));
+        assert_eq!(feed, live);
+        let mut read = Feed::from_json(&feed.to_json(), None).unwrap();
+        assert_eq!(stage(&mut read, "v1"), Ok(Staged::Repeated));
+
+        // An operator can still want it.
+        feed.pin(Some("v1")).unwrap();
+        assert_eq!(stage(&mut feed, "v1"), Ok(Staged::New));
+        assert_eq!(feed.candidate().unwrap().tag, "v1");
+    }
+
+    #[test]
+    fn a_release_that_a_pin_has_dropped_comes_back_until_a_newer_one_comes() {
+        let mut feed = installed();
+        feed.set_automatic(false);
+        stage(&mut feed, "v2").unwrap();
+        feed.pin(Some("v1")).unwrap();
+        assert_eq!(feed.candidate(), None);
+        feed.pin(None).unwrap();
+        assert_eq!(stage(&mut feed, "v2"), Ok(Staged::New));
+
+        // The newer one came while it was pinned, and still waits.
+        feed.pin(Some("v3")).unwrap();
+        stage(&mut feed, "v3").unwrap();
+        feed.pin(None).unwrap();
+        assert_eq!(stage(&mut feed, "v2"), Ok(Staged::Repeated));
+        assert_eq!(feed.candidate().unwrap().tag, "v3");
+        // Once a pin has dropped that too, only the newest one comes back.
+        feed.pin(Some("v1")).unwrap();
+        feed.pin(None).unwrap();
+        assert_eq!(stage(&mut feed, "v2"), Ok(Staged::Repeated));
+        assert_eq!(feed.candidate(), None);
+        assert_eq!(stage(&mut feed, "v3"), Ok(Staged::New));
+    }
+
+    /// With `v1` live before the source was another one for a while.
+    fn returned() -> Feed {
+        let mut feed = installed();
+        let other = Source::new("flying-dice/other", "shop.tar.gz").unwrap();
+        feed.change_source(other);
+        feed.change_source(source());
+        assert_eq!(feed.digest("v1"), None);
+        feed
+    }
+
+    #[test]
+    fn a_rollback_restores_a_release_that_was_forgotten() {
+        let sha256 = github::hash(&release("v1").archive);
+        let mut feed = returned();
+        stage(&mut feed, "v2").unwrap();
+        let mut without = feed.clone();
+        let kept = Some(("v1", Some(sha256.as_str())));
+        feed.rolled_back(kept, of(&[HTTP])).unwrap();
+        assert_eq!(feed.summary()["live"], "v1");
+        assert_eq!(feed.digest("v1"), Some(sha256.as_str()));
+        assert_eq!(feed.candidate().unwrap().tag, "v2");
+        assert_eq!(stage(&mut feed, "v1"), Ok(Staged::Repeated));
+        let archive = release("v2").archive;
+        assert_eq!(Feed::from_json(&feed.to_json(), Some(&archive)), Ok(feed));
+
+        // A version from before digests were kept.
+        without
+            .rolled_back(Some(("v1", None)), of(&[HTTP]))
+            .unwrap();
+        assert_eq!(without.summary()["live"], Value::Null);
+    }
+
+    #[test]
+    fn a_rollback_takes_the_same_release_that_waits() {
+        let sha256 = github::hash(&release("v1").archive);
+        let mut feed = returned();
+        stage(&mut feed, "v1").unwrap();
+        let kept = Some(("v1", Some(sha256.as_str())));
+        feed.rolled_back(kept, of(&[HTTP])).unwrap();
+        assert_eq!(feed.summary()["live"], "v1");
+        assert_eq!(feed.candidate(), None);
+        assert_eq!(stage(&mut feed, "v1"), Ok(Staged::Repeated));
+        assert_eq!(Feed::from_json(&feed.to_json(), None), Ok(feed));
+    }
+
+    #[test]
+    fn a_rollback_to_a_tag_with_another_content_is_refused() {
+        let mut feed = returned();
+        stage(&mut feed, "v1").unwrap();
+        let before = feed.clone();
+        let other = github::hash(b"other");
+        let kept = Some(("v1", Some(other.as_str())));
+        let refused = feed.rolled_back(kept, Grants::default());
+        assert_eq!(refused, Err(Refusal::TagReplaced));
+        assert_eq!(feed, before);
+    }
+
+    #[test]
+    fn a_restored_release_keeps_the_limit_and_the_candidate() {
+        let mut feed = returned();
+        for number in 2..MOST_SEEN + 2 {
+            stage(&mut feed, &format!("v{number}")).unwrap();
+        }
+        // The oldest one waits.
+        feed.pin(Some("v2")).unwrap();
+        stage(&mut feed, "v2").unwrap();
+        let sha256 = github::hash(&release("v1").archive);
+        let kept = Some(("v1", Some(sha256.as_str())));
+        feed.rolled_back(kept, of(&[HTTP])).unwrap();
+        assert_eq!(feed.seen.len(), MOST_SEEN);
+        assert!(feed.seen("v2").is_some() && feed.seen("v3").is_none());
+        let archive = release("v2").archive;
+        assert_eq!(Feed::from_json(&feed.to_json(), Some(&archive)), Ok(feed));
+    }
+
+    #[test]
+    fn a_baseline_is_what_the_live_version_has() {
+        let mut feed = Feed::new(source(), true);
+        feed.set_baseline(of(&[HTTP]));
+        stage(&mut feed, "v1").unwrap();
+        assert_eq!(held_for(&feed), json!(["new_source"]));
+        assert_eq!(feed.needed_grants(), Grants::default());
+        let more = of(&[HTTP, SQL]);
+        feed.stage(&source(), &release("v2"), more).unwrap();
+        assert_eq!(held_for(&feed), json!(["new_source", "more_grants"]));
+        assert_eq!(feed.needed_grants(), of(&[SQL]));
     }
 
     #[test]

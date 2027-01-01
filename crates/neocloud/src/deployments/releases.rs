@@ -51,6 +51,8 @@ pub struct SourceChange {
 
 /// What an operator has seen of the candidate, and approves.
 pub struct Promotion {
+    /// Another one can have the same content under the same tag, but its later releases are not what was approved.
+    pub source: Source,
     pub tag: String,
     pub sha256: String,
     /// Exactly what the candidate asks for.
@@ -128,7 +130,11 @@ impl<S: Store> Deployments<S> {
         let (mut feed, archive) = match self.kept(name).await {
             Ok(kept) => (kept.feed, kept.archive),
             Err(NotReleased::NoSource) => {
-                (Feed::new(change.source.clone(), change.automatic), None)
+                let mut feed = Feed::new(change.source.clone(), change.automatic);
+                if let Some(grants) = self.live_grants(name).await? {
+                    feed.set_baseline(grants);
+                }
+                (feed, None)
             }
             Err(problem) => return Err(problem),
         };
@@ -240,9 +246,17 @@ impl<S: Store> Deployments<S> {
     /// Makes the candidate live, if it is the one that the operator has seen, with all that it asks for. Only this grants anything, and only once the
     /// candidate is live.
     pub async fn promote(&self, name: &Name, promotion: Promotion) -> Result<Value, NotReleased> {
-        let Promotion { tag, sha256, grant } = promotion;
+        let Promotion {
+            source,
+            tag,
+            sha256,
+            grant,
+        } = promotion;
         let mut revisions = self.changing.lock().await;
         let mut kept = self.kept(name).await?;
+        if source != *kept.feed.wanted().0 {
+            return Err(Refusal::OtherSource.into());
+        }
         // Only in memory, so that no approval outlasts a failure.
         kept.feed.promote(&tag, &sha256)?;
         let release = kept.take_candidate()?;
@@ -274,6 +288,20 @@ impl<S: Store> Deployments<S> {
         let kept = self.store.feed(name).await.map_err(NotStored::Failed)?;
         let (feed, archive) = kept.ok_or(NotReleased::NoSource)?;
         Ok(Kept { feed, archive })
+    }
+
+    /// What the live version asks for, for the first feed of an app. `None` if there is no such version. The caller holds `changing`.
+    async fn live_grants(&self, name: &Name) -> Result<Option<Grants>, NotReleased> {
+        let Some(version) = self.apps.get(name).map(|live| live.version) else {
+            return Ok(None);
+        };
+        let live = self.store.load(name, version).await;
+        let Some(live) = live.map_err(NotStored::Failed)? else {
+            return Ok(None);
+        };
+        let grants = grants_of(&Capability::requested_by(&live));
+        let grants = grants.map_err(|problem| NotStored::Failed(problem.into()))?;
+        Ok(Some(grants))
     }
 
     /// The caller holds `changing`, because this can keep the first policy of an app.
@@ -312,8 +340,7 @@ impl<S: Store> Deployments<S> {
         let Arrived { app, release } = arrived;
         let before = feed.clone();
         let requested = Capability::requested_by(&app);
-        let grants = Grants::new(requested.iter().map(Capability::to_string));
-        let grants = grants.map_err(|_| unusable(BAD_ARCHIVE))?;
+        let grants = grants_of(&requested).map_err(|_| unusable(BAD_ARCHIVE))?;
         if let Err(refusal) = feed.stage(source, &release, grants) {
             if feed != before {
                 let put = self.store.put_feed(name, &feed, archive.as_deref());
@@ -394,6 +421,10 @@ impl<S: Store> Deployments<S> {
         self.store.put_feed(name, &failed, archive).await?;
         Ok(failed)
     }
+}
+
+fn grants_of(requested: &BTreeSet<Capability>) -> Result<Grants, String> {
+    Grants::new(requested.iter().map(Capability::to_string))
 }
 
 /// Holds no lock of the apps.
