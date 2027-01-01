@@ -28,6 +28,8 @@ export default {
     await capture.caption("Inspect the files in version 1")
     await click("tab-code")
     await show("code-files")
+    await click("code-view")
+    await show("code-source", "Breakfast")
     await capture.caption("Publish a new menu from the editor")
     await click("deploy-project")
     await deploy("Lunch", 2)
