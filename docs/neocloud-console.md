@@ -87,7 +87,7 @@ The page does not upload the archive of a release. For a private repository, or 
 
 ### Remove an app
 
-Choose **Remove** on the page of the app, and confirm. Its versions, grants, settings, secrets and logs are deleted, and nothing brings them back. Its database and its KV values stay, and an app that gets the same name later has them.
+Choose **Remove** on the page of the app, and confirm. Its versions, release source, grants, settings, secrets and logs are deleted, and nothing brings them back. Its database and its KV values stay, and an app that gets the same name later has them.
 
 ## When something goes wrong
 
@@ -107,6 +107,6 @@ Choose **Remove** on the page of the app, and confirm. Its versions, grants, set
 ## What it does not do
 
 The console of the original NeoCloud had more pages. Key-value data, SQL, queues, clusters, namespaces, telemetry adapters, templates and webhooks are not here, because this server has no operations for them.
-[From the NeoCloud before this one](neocloud-parity.md#where-each-workflow-is) says what is planned.
+[From the NeoCloud before this one](neocloud-parity.md#where-each-workflow-is) says what to use in their place, where there is something.
 
 To change the console itself, see [its source](../crates/neocloud/console/README.md).

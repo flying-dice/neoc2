@@ -6,7 +6,7 @@ It is built into `dist/` and packed into `../console.tar.gz`, which is checked i
 
 ## Change it
 
-This needs Bun 1.5.0, and Node for the scripts.
+This needs Bun 1.5.0, and Node 22 for the scripts.
 
 ```sh
 bun install --frozen-lockfile
@@ -40,7 +40,9 @@ cargo build -p neocloud --bin neocloud
 bash scripts/ci.sh lifecycle                      # starts a server and a PostgreSQL of its own, and ends them
 ```
 
-`lifecycle` needs the package `postgresql` and `openssl`. The PostgreSQL is a new one in a temporary folder, only on a socket, because the logins that NeoCloud makes for apps belong to a whole PostgreSQL. Each run has a new token.
+It needs Linux. With Node 26, the Playwright in `bun.lock` never ends unpacking its Chromium, so use Node 22 or set `PLAYWRIGHT_CHROMIUM`.
+
+`lifecycle` also needs the package `postgresql` and `openssl`. The PostgreSQL is a new one in a temporary folder, only on a socket, because the logins that NeoCloud makes for apps belong to a whole PostgreSQL. Each run has a new token.
 Build the server after you have packed the console: the first scenario fails if the binary has another page than `../console.tar.gz`.
 
 | Variable | What it changes |
@@ -97,7 +99,7 @@ The original had pages for operations that this server does not have. They are g
 | Templates and webhooks | Archived |
 | The features for Karate, and their apps | Archived. `features/045-embedded-console.feature` and `scripts/lifecycle.mjs` take their place |
 
-[From the NeoCloud before this one](../../../docs/neocloud-parity.md#where-each-workflow-is) says which of them are planned. To look at an original file, or at all that has changed since:
+[From the NeoCloud before this one](../../../docs/neocloud-parity.md#where-each-workflow-is) says what this server has for each of them. To look at an original file, or at all that has changed since:
 
 ```sh
 git show b8df1982:crates/neocloud/console/src/lib/pages/project/Kv.svelte
