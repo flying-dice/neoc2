@@ -2,7 +2,12 @@
 
 /// Whether there is anything besides spaces and comments. What is not valid Luau counts, because Luau has an error for that.
 pub fn has_code(source: &[u8]) -> bool {
-    let mut rest = source.trim_ascii_start();
+    // Luau stops at the first NUL, including in a line comment.
+    let end = source
+        .iter()
+        .position(|&byte| byte == 0)
+        .unwrap_or(source.len());
+    let mut rest = source[..end].trim_ascii_start();
     while let Some(comment) = rest.strip_prefix(b"--") {
         let Some(behind) = behind_comment(comment) else {
             return true;
@@ -22,7 +27,9 @@ fn behind_comment(comment: &[u8]) -> Option<&[u8]> {
             return Some(&inner[place + end.len()..]);
         }
     }
-    let end = comment.iter().position(|&byte| byte == b'\n');
+    let end = comment
+        .iter()
+        .position(|&byte| matches!(byte, b'\n' | b'\r'));
     Some(&comment[end.unwrap_or(comment.len())..])
 }
 
@@ -36,6 +43,8 @@ mod tests {
             "",
             " \r\n\t",
             "--",
+            "\0\0",
+            "-- heading\0\nprint(1)",
             "--!strict\r\n-- print(1)",
             "--[[ print(1)\nprint(2) ]]",
             "--[==[ ]] ]=] ]==] -- more",
@@ -50,6 +59,7 @@ mod tests {
         for source in [
             "print(1)",
             "-- first\nprint(1)",
+            "-- first\rprint(1)",
             "--[[ first ]] print(1)",
             "--[=[ ]] ]=]print(1)",
             "--[= no long one\nprint(1)",
