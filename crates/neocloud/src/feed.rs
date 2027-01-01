@@ -232,15 +232,20 @@ impl Feed {
         }
         let is_waiting = self.candidate.as_ref().is_some_and(|it| it.tag == *tag);
         let is_live = self.live.as_ref() == Some(tag);
-        // One that a pin has dropped does not displace another one that still waits to be tried.
-        let can_return = self.is_newest(tag)
-            || (self.dropped.as_ref() == Some(tag) && self.untried_candidate().is_none());
+        // One that a pin has dropped does not displace another one that still waits to be tried, even if it is the newest.
+        let can_return = if self.dropped.as_ref() == Some(tag) {
+            self.untried_candidate().is_none()
+        } else {
+            self.is_newest(tag)
+        };
         // Only an operator who pins such a release can want it again.
         let is_over =
             self.pinned.is_none() && seen.as_ref().is_some_and(|seen| seen.tried || !can_return);
         if is_waiting || is_live || is_over {
-            // The sync has worked, but that does not make a candidate start.
-            self.problem = self.problem.filter(|it| *it == Problem::DidNotStart);
+            // The sync has worked, but that does not make a candidate start. Stored feeds can have the problem without one.
+            let has_candidate = self.candidate.is_some();
+            self.problem
+                .take_if(|it| *it != Problem::DidNotStart || !has_candidate);
             return Ok(Staged::Repeated);
         }
         if seen.is_none() {
@@ -389,6 +394,10 @@ impl Feed {
                 .map(str::to_owned);
             self.dropped = dropped.or_else(|| self.dropped.take());
             self.candidate.take_if(|candidate| candidate.tag != tag);
+            if self.candidate.is_none() {
+                // It was about the candidate. Other problems are about a sync, and stay until one works.
+                self.problem.take_if(|it| *it == Problem::DidNotStart);
+            }
         }
         Ok(())
     }
@@ -1051,6 +1060,116 @@ mod tests {
         assert_eq!(stage(&mut feed, "v2"), Ok(Staged::Repeated));
         assert_eq!(feed.candidate(), None);
         assert_eq!(stage(&mut feed, "v3"), Ok(Staged::New));
+    }
+
+    #[test]
+    fn the_newest_release_waits_for_an_older_pinned_one_once_a_pin_has_dropped_it() {
+        let mut feed = installed();
+        feed.set_automatic(false);
+        stage(&mut feed, "v2").unwrap();
+        stage(&mut feed, "v3").unwrap();
+        feed.pin(Some("v2")).unwrap();
+        assert_eq!(stage(&mut feed, "v2"), Ok(Staged::New));
+        feed.pin(None).unwrap();
+        let archive = release("v2").archive;
+        let mut feed = Feed::from_json(&feed.to_json(), Some(&archive)).unwrap();
+        assert_eq!(stage(&mut feed, "v3"), Ok(Staged::Repeated));
+        assert_eq!(feed.candidate().unwrap().tag, "v2");
+
+        // One that was never seen still takes its place, and the dropped one is over.
+        let mut newer = feed.clone();
+        assert_eq!(stage(&mut newer, "v4"), Ok(Staged::New));
+        assert_eq!(newer.candidate().unwrap().tag, "v4");
+        assert_eq!(stage(&mut newer, "v3"), Ok(Staged::Repeated));
+        assert_eq!(newer.candidate().unwrap().tag, "v4");
+
+        promote(&mut feed, "v2");
+        assert_eq!(stage(&mut feed, "v3"), Ok(Staged::New));
+        assert_eq!(feed.candidate().unwrap().tag, "v3");
+    }
+
+    #[test]
+    fn releases_from_ci_follow_each_other_without_a_pin() {
+        let mut feed = installed();
+        feed.set_automatic(false);
+        for tag in ["v2", "v3"] {
+            assert_eq!(stage(&mut feed, tag), Ok(Staged::New));
+        }
+        // Jobs that run again.
+        for tag in ["v1", "v2", "v3"] {
+            assert_eq!(stage(&mut feed, tag), Ok(Staged::Repeated), "{tag}");
+            assert_eq!(feed.candidate().unwrap().tag, "v3");
+        }
+        promote(&mut feed, "v3");
+        feed.set_automatic(true);
+        assert_eq!(stage(&mut feed, "v4"), Ok(Staged::New));
+        assert_eq!(ready(&feed), Some("v4"));
+        feed.activated("v4").unwrap();
+        assert_eq!(feed.summary()["live"], "v4");
+        assert_eq!(feed.summary()["problem"], Value::Null);
+    }
+
+    /// `v1` is live, and `v2` did not start and waits.
+    fn not_started() -> Feed {
+        let mut feed = installed();
+        stage(&mut feed, "v2").unwrap();
+        feed.did_not_start("v2").unwrap();
+        feed
+    }
+
+    #[test]
+    fn a_pin_takes_the_failure_of_the_candidate_that_it_drops() {
+        let mut feed = not_started();
+        feed.pin(Some("v1")).unwrap();
+        assert_eq!(feed.candidate(), None);
+        assert_eq!(feed.problem, None);
+        assert_eq!(stage(&mut feed, "v1"), Ok(Staged::Repeated));
+        assert_eq!(feed.problem, None);
+    }
+
+    #[test]
+    fn a_failure_stays_while_its_candidate_waits() {
+        let mut feed = not_started();
+        // `v1` is live.
+        for tag in ["v1", "v2"] {
+            assert_eq!(stage(&mut feed, tag), Ok(Staged::Repeated));
+            assert_eq!(feed.problem, Some(Problem::DidNotStart), "{tag}");
+        }
+        for pinned in [Some("v2"), None] {
+            feed.pin(pinned).unwrap();
+            assert_eq!(stage(&mut feed, "v2"), Ok(Staged::Repeated));
+            assert_eq!(feed.problem, Some(Problem::DidNotStart), "{pinned:?}");
+        }
+    }
+
+    #[test]
+    fn a_pin_keeps_the_problem_of_a_sync() {
+        for problem in [
+            Problem::SyncFailed,
+            Problem::BadArchive,
+            Problem::TagReplaced,
+        ] {
+            let mut feed = not_started();
+            feed.failed(&source(), problem);
+            feed.pin(Some("v1")).unwrap();
+            assert_eq!(feed.candidate(), None);
+            assert_eq!(feed.problem, Some(problem));
+            stage(&mut feed, "v1").unwrap();
+            assert_eq!(feed.problem, None);
+        }
+    }
+
+    #[test]
+    fn a_stored_failure_without_its_candidate_goes_with_the_next_sync() {
+        let mut feed = not_started();
+        feed.pin(Some("v1")).unwrap();
+        let mut stored = feed.to_json();
+        // As it was kept before a pin took it.
+        stored["problem"] = json!("did_not_start");
+        let mut feed = Feed::from_json(&stored, None).unwrap();
+        assert_eq!(feed.problem, Some(Problem::DidNotStart));
+        assert_eq!(stage(&mut feed, "v1"), Ok(Staged::Repeated));
+        assert_eq!(feed.problem, None);
     }
 
     /// With `v1` live before the source was another one for a while.
