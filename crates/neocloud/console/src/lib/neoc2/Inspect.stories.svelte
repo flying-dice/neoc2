@@ -45,9 +45,12 @@
 <Story name="Deployments after a rollback" args={{ section: "deployments" }} play={async (context) => {
   await rollBack(context);
   const canvas = within(context.canvasElement);
-  await waitFor(() => expect(canvas.getByTestId("history-row-1")).toHaveAttribute("data-live", "true"));
-  await waitFor(() => expect(canvas.getByTestId("deployments-page-notice")).toHaveTextContent("Version 1 is live again."));
-  expect(canvas.getByTestId("history-row-3")).toHaveAttribute("data-live", "false");
+  // All at once, because the screen is mounted anew for the other version and reads the history again.
+  await waitFor(() => {
+    expect(canvas.getByTestId("deployments-page-notice")).toHaveTextContent("Version 1 is live again.");
+    expect(canvas.getByTestId("history-row-1")).toHaveAttribute("data-live", "true");
+    expect(canvas.getByTestId("history-row-3")).toHaveAttribute("data-live", "false");
+  });
 }} />
 <Story name="Deployments after a refused rollback" args={{ section: "deployments", scenario: { refusals: { [OPERATIONS.rollback]: "the app needs `@neocloud/kv`, which it is not granted. Nothing has changed." } } }} play={async (context) => {
   await rollBack(context);

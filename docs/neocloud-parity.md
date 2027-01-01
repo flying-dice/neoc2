@@ -108,7 +108,8 @@ Operators have a command line again too, in `neocloud` itself: [Operate NeoCloud
 
 `access` shows grants. The first `deploy` of an app grants what it requests, and `promote` what its approval names. Any other change of grants needs the API. Previews of a release, test requests, the files of a version, health and capabilities have no command, and are in the API too.
 
-The console is planned in [#38]. This server has no `/console/`.
+Operators have a console again too ([#38]), which the server has at `/console/`: [Use the NeoCloud console](neocloud-console.md). Its files are in `neocloud` itself, so it works offline. It asks for the operator's token, and keeps it only in memory, until the page is reloaded.
+It can list, deploy, inspect, roll back and remove apps, show their Luau source and logs, send test requests, change grants, settings and secrets, and follow releases. It has no pages for what is planned or deferred above.
 
 [#17]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/17
 [#37]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/37
