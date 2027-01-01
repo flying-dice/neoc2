@@ -224,7 +224,7 @@ Compared with [`flying-dice/nc/neoc`](https://gitlab.beluga-sirius.ts.net/flying
 | `neoc.json`, searched from the current folder, allows what it lists | Searched from the script's folder. What it lists counts once you [accept it at a terminal](../requirements/features/017-decide-what-a-script-may-reach.feature). |
 | Ctrl-C or `SIGTERM` ends `neoc` with status 130 or 143. A script could wait for it and clean up first. | The signal ends `neoc` at once, but for [the first process of a container](#status). A shell still shows 130 or 143. |
 | `neocloud`, alone or with only settings such as `--listen`, means `neocloud serve` | It fails with status 1. Name the command. |
-| `neocloud dev` takes several folders or none, and deploys again when a file changes | One `FOLDER`, loaded once. |
+| `neocloud dev` takes several folders or none, and deploys again when a file changes | One `FOLDER`, which it [loads again when a file changes](../requirements/features/038-see-each-change-of-an-app-at-once.feature). |
 | Settings of the server are flags, and each has a variable | Only `--listen` is a flag. The rest are the variables `NEOCLOUD_DATABASE_URL` and `NEOCLOUD_API_TOKEN`. |
 | `serve` without a database starts its own PostgreSQL | `serve` needs `NEOCLOUD_DATABASE_URL`. |
 | `serve` without a token takes requests from anyone | `serve` needs `NEOCLOUD_API_TOKEN`. |

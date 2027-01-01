@@ -13,6 +13,8 @@ neocloud dev hello
 ```
 
 `neocloud dev FOLDER` [answers requests with one app](features/024-open-an-app-at-a-url.feature) at `http://127.0.0.1:8080/apps/NAME/`. `--listen ADDRESS` or `NEOCLOUD_LISTEN` changes the address.
+It [runs each change that you save](features/038-see-each-change-of-an-app-at-once.feature) at the same URL. If one fails, it says why, and the last version that worked goes on.
+
 There are two kinds of apps, and a `neocloud.json` at the top of the folder decides which one it is:
 
 | | With `neocloud.json` | Without |
