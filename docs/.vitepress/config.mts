@@ -7,6 +7,7 @@ const base = new URL(process.env.CI_PAGES_URL || 'http://localhost/').pathname.r
 const repo = process.env.CI_PROJECT_URL || 'https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2'
 const ref = process.env.CI_COMMIT_SHA || 'main'
 const excluded: string[] = []
+const chapter: { text: string; link: string; order: number }[] = []
 const sections = new Map<string, { text: string; link: string }[]>()
 
 // npm runs from docs/. Publish only complete guides and the reviewed first journey.
@@ -19,6 +20,14 @@ for (const path of globSync('**/*.md', { exclude: ['node_modules/**', '.vitepres
     continue
   }
   if (file === 'index.md') continue
+  if (editorial.chapter === 1) {
+    chapter.push({
+      text: editorial.order ? editorial.order + '. ' + title : 'Chapter contents',
+      link: file === 'start/index.md' ? '/start/' : '/' + file.slice(0, -3),
+      order: editorial.order,
+    })
+    continue
+  }
   const items = sections.get(editorial.section) ?? []
   items.push({ text: title, link: '/' + file.slice(0, -3) })
   sections.set(editorial.section, items)
@@ -31,8 +40,11 @@ export default defineConfig({
   appearance: false,
   themeConfig: {
     search: { provider: 'local' },
-    nav: [{ text: 'Help home', link: '/' }, { text: 'Run your first script', link: '/start/first-script' }],
-    sidebar: Array.from(sections, ([text, items]) => ({ text, items })),
+    nav: [{ text: 'Help home', link: '/' }, { text: 'Getting started', link: '/start/' }],
+    sidebar: [
+      { text: '1 · Getting started', items: chapter.sort((a, b) => a.order - b.order) },
+      ...Array.from(sections, ([text, items]) => ({ text, items })),
+    ],
   },
   markdown: {
     config(md) {

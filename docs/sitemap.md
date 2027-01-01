@@ -18,9 +18,20 @@ Planned entries open editorial briefs. Ready and existing articles appear in Hel
 
 ## Getting started
 
-- [Getting started](start/index.md) · planned
+- [Chapter 1 · Getting started](start/index.md) · ready
+
+1. [Introducing neoc](start/introduction.md) · ready
+2. [Install neoc on Windows](start/windows.md) · ready
+3. [Install neoc on Linux](start/linux.md) · ready
+4. [Install neoc on macOS](start/macos.md) · ready
+5. [Try the command line](start/terminal.md) · ready
+6. [Run your first script](start/first-script.md) · ready
+7. [Use a variable](start/variables.md) · ready
+8. [Supply a name on the command line](start/input.md) · ready
+9. [Correct an error](start/errors.md) · ready
+10. [Chapter summary](start/summary.md) · ready
+
 - [Install NeoC2](install.md) · existing
-- [Run your first script](start/first-script.md) · ready
 - [Open your first app](start/first-app.md) · planned
 - [Take a tour of NeoC2](tour/index.md) · planned
 

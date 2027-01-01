@@ -11,6 +11,10 @@ editorial:
 
 # NeoC2 Help and Support
 
+[**Chapter 1 · Getting started**](./start/index.md)
+
+Learn to run a Luau script, supply a name and correct an error.
+
 ## Pick a task
 
 - [Install NeoC2](install.md)

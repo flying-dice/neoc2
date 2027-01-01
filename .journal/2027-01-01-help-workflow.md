@@ -64,3 +64,7 @@ Before accepting the sitemap or publishing a changed reader journey, have a fres
 Use Node 22.17 or later. From `docs/`, run `npm ci`, then `npm run dev` while editing. Run `npm run build` followed by `npm run preview` to check the generated site. Set `CI_PAGES_URL` to the project Pages URL for both commands to test a deployment prefix.
 
 Merge requests that change the docs or CI produce a one-week preview artifact. Pushes to the default branch publish the site to GitLab Pages. Keep existing filenames stable. The renderer resolves links outside the site to the matching GitLab commit. Check local search, deep links and screenshots at the deployed address.
+
+## CLI chapter 1
+
+Run `bunx github:flying-dice/spotlight spotlight/getting-started.ts ../chapter-take/chapter.webm` from the repository root with a fresh sibling output directory and NeoC2 v0.0.2 on PATH. It uses a temporary greeting script. Review the output before copying eval.png, input.png and fixed.png to docs/start/. The chapter uses a separate page per lesson. Keep the numbered contents, editorial order and sitemap aligned. Each platform guide leads to the same command-line lesson.

@@ -1,0 +1,56 @@
+---
+title: Install neoc on Linux
+description: Install the CLI on Linux and check that the terminal finds it.
+editorial:
+  status: ready
+  kind: procedure
+  section: Getting started
+  audience: New users
+  reviewer: luna
+  chapter: 1
+  order: 3
+prev:
+  text: Introducing neoc
+  link: /start/introduction
+next:
+  text: Try the command line
+  link: /start/terminal
+---
+
+# Install neoc on Linux
+
+Use a Bash terminal on x64 or ARM64 Linux with glibc 2.36 or later and libstdc++. You need `curl` and Bash to run the installer.
+
+## To install neoc
+
+1. Run the [NeoC2 installer](https://github.com/flying-dice/neoc2/blob/main/scripts/install.sh) from the project repository.
+
+   ```sh
+   (set -o pipefail; curl -fsSL https://raw.githubusercontent.com/flying-dice/neoc2/main/scripts/install.sh | bash)
+   ```
+
+2. Check the program in the default installation folder.
+
+   ```sh
+   "$HOME/.neoc/bin/neoc" --version
+   ```
+
+3. Add the folder to the search path in this terminal.
+
+   ```sh
+   export PATH="$HOME/.neoc/bin:$PATH"
+   neoc --version
+   ```
+
+   The two version numbers should match. If only the full path works, check the folder name in the `export` command.
+
+## To use neoc in new terminals
+
+Add the `export` line from step 3 to your shell’s startup file, such as `~/.bashrc` for interactive Bash. Open a new terminal and run `neoc --version` to check the setting.
+
+## Related Topics
+
+- [Try the command line](./terminal.md)
+- [Install NeoCloud or select a release](../install.md#bash-on-linux-or-macos)
+
+[Chapter 1 · Getting started](./index.md)

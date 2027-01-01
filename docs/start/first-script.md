@@ -7,9 +7,9 @@ editorial:
   section: Getting started
   audience: New users
   reviewer: luna
-  prerequisites:
-  - NeoC2 CLI
-  - Text editor
+  chapter: 1
+  order: 6
+  prerequisites: [NeoC2 CLI, Text editor]
   spotlight: spotlight/first-script.ts
   verified_with: NeoC2 v0.0.2 on Windows x64
 ---
@@ -60,12 +60,15 @@ If the command is missing, [install NeoC2](../install.md) and add its bin folder
 
 ## If something goes wrong
 
-- **The command asks for `--kind`.** Check which executable your terminal runs. Check [the installation instructions](../install.md) for the full path to the NeoC2 program. Put its folder first on your PATH and check the version again.
+- **The command asks for `--kind`.** Check which executable your terminal runs. See [the installation instructions](../install.md) for the full path to the NeoC2 program. Put its folder first on your PATH and check the version again.
 - **Nothing was written.** Setup leaves an existing file alone. Choose another empty working folder and start at step 1.
 - **The file cannot be found.** If you moved into **hello**, run `neoc main.luau` there.
 - **The greeting hasn't changed.** Check that you saved the same file you ran. Run step 4 again without repeating setup.
 
 ## Related Topics
 
+- [Use a variable in the greeting](./variables.md)
 - [Try a line of code and run tests](../command-line.md#try-code-and-run-tests)
 - [Use an editor](../use-an-editor.md)
+
+[Chapter 1 · Getting started](./index.md)

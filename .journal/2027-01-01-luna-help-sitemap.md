@@ -26,3 +26,9 @@ A fresh Luna visited the built site under the project Pages prefix. Help home le
 ## Platform and sharing review
 
 A new Luna approved the rebuilt Home, installation, first script, handover and app release journey after clarification of Apple silicon availability, Linux and Windows build support, and the app release link. This review covered rendered pages only. The proposed shortcut into the hello folder is optional. The handover guide stands alone and uses its own project, so the first script still ends with running and testing the edited file.
+
+## Chapter 1 reader review
+
+A fresh Luna followed Help home to the chapter, checked the Windows, Linux and macOS routes and ran the exercises with NeoC2 v0.0.2 on Windows in a disposable folder. The calculations, variable changes and two-word name worked. Omitting the name produced the line 2 error and status 1. Supplying Jo fixed it. The summary printed Hello, Alex Kim! and exited 0. Pass. Installer execution was outside this review.
+
+A second fresh Luna followed the final chapter cover through the shortcut to lesson 5 and each subsequent lesson to the summary. All returned HTTP 200. Pass for navigation. The author separately checked the 1280 px and 390 px layouts in Spotlight.
