@@ -1,4 +1,4 @@
-//! A list of prices by item, as docs/publish-a-package.md says: a map in which the script chooses what the items and prices are.
+//! A list of prices by item, as the package publishing guide says: a map in which the script chooses what the items and prices are.
 
 use std::collections::{BTreeMap, btree_map};
 

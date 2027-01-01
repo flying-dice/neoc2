@@ -7,7 +7,11 @@ It has no library of its own. Rust's standard library (`require("std")`) and Lut
 The build requires Rust and a C++17 compiler. Native code generation is enabled where supported.
 `neoc --no-native main.luau` runs without native compilation.
 
-[CLI contract](docs/command-line.md) · [Requirements](requirements/NEOC-CLI.md) · [Executable specifications](requirements/features/) · [Design decisions](decisions/)
+[CLI contract](http://pages.beluga-sirius.net/neoc2-docs-9678d1/command-line.html) · [Requirements](requirements/NEOC-CLI.md) · [Executable specifications](requirements/features/) · [Design decisions](decisions/)
+
+## Documentation
+
+Maintain user guides and their Spotlight captures in [neoc2-docs](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2-docs). Keep executable API examples in this repository in sync with the published guide. Issue-specific recordings follow the ticket workflow below.
 
 ## Build environment
 
@@ -43,7 +47,7 @@ A full build can occupy more than 6 GB.
 The `features` target exists in `app-databases`, `module-bindgen`, `neoc-cli`, `neoc-install`, `neocloud` and `sqlx-module`.
 `crates/orchard-native` stands for any generated package in these tests. The tests of Rust's standard library are in neoc-std.
 CLI scenarios exercise release binaries because the specifications include time limits.
-The [NeoCloud API examples](docs/neocloud-api.md) are executable scenarios named “examples of the contract”.
+The [NeoCloud API examples](crates/neocloud/tests/features/contract.sh) are executable scenarios named “examples of the contract”.
 The [Valgrind configuration](.gitlab-ci.yml) covers the `luau-vm` library and its `collecting` integration test.
 
 ## Performance

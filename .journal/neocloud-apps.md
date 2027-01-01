@@ -1,3 +1,15 @@
+---
+title: Porting the original NeoCloud apps
+description: Historical plan for migrating earlier apps to NeoCloud.
+editorial:
+  status: internal
+  kind: plan
+  section: Historical material
+  audience: Maintainers
+  reviewer: luna
+search: false
+---
+
 # Porting the original NeoCloud apps
 
 Planning baseline at [NeoC2 9e3da948](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/tree/9e3da948). Keep the original app contract and use `@neocloud/*` for managed APIs. An app gets its own resources by default. Keep explicit sharing through resource URIs. No new binding file or named handle lookup. Every step has to work on a bare host, without Lute or Rust std, in both development and deployment.
@@ -132,7 +144,7 @@ What follows has to change:
 | --- | --- | --- |
 | Seals the stage as `.app.ntar` with the pinned `neoc` | Takes only `.tar.gz` | Pack the contents of the stage, with `main.luau` at the root of the archive. |
 | Adds a native library for each module that Loom allows, outside the stage | Loads no native modules | Refuse the app before uploading, and name the module. The stage alone does not show that a library is missing. |
-| Uploads to `dev~APP` by default, and to the bare app id for main, both on one host | No namespaces. [`Name::new`](../crates/neocloud/src/app.rs) refuses `~`, and the [API answers 400](neocloud-parity.md). The bare name on the same server would replace main and use its database | Map `dev` and `main` explicitly to separate servers with separate databases, and use the bare app id on each. Refuse `dev` before uploading if it has no server of its own. Never just drop the prefix. Namespaces are deferred in [#43]. |
+| Uploads to `dev~APP` by default, and to the bare app id for main, both on one host | No namespaces. [`Name::new`](../crates/neocloud/src/app.rs) refuses `~`, and the [API answers 400](http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-api.html). The bare name on the same server would replace main and use its database | Map `dev` and `main` explicitly to separate servers with separate databases, and use the bare app id on each. Refuse `dev` before uploading if it has no server of its own. Never just drop the prefix. Namespaces are deferred in [#43]. |
 | `NAMESPACE` tells the app where it runs | Does not select a target | Keep it as a declared var for the app's behaviour only. |
 | Sends `grant_declared` and `label`, and reads `pending` and `skipped` | Ignores the first two, and never answers with the others | Do not rely on them. The host has to refuse what it cannot store or allow. |
 | Expects a 16-character hexadecimal `revision` in the answer | Answers with a numeric `version` | Read `version`. |

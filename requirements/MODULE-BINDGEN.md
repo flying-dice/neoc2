@@ -77,7 +77,7 @@ every function, so it is for scripts that you trust:
 For scripts that are not to get every module, the package passes a value of its own instead of `Everything`. Its type implements the
 trait `luau_vm::Permissions`, which says which modules they get. [Why it is by module](../decisions/2026-12-25-allow-scripts-modules-by-name.md).
 
-For users of `neoc`, this writes [a native module](../docs/publish-a-package.md#generate-one-from-a-crate) into a folder that is there, for
+For users of `neoc`, this writes [a native module](http://pages.beluga-sirius.net/neoc2-docs-9678d1/publish-a-package.html#generate-one-from-a-crate) into a folder that is there, for
 a package that also uses `neoc-module`: `native.rs`, the source of the library, its `native.luau`, and the report `native.md`. A native module
 carries less than bindings do, and the report says why for each item and each signature that it does not have. Scripts hold values of the
 crate's types as objects, with their methods, if the type has a public name. A function can return an
@@ -329,7 +329,7 @@ neoc-std shows only there, once it uses the new version.
 
 ## The Luau types
 
-The Luau types are a file for Luau's checker and for editors, which find it through `require`: [set one up](../docs/use-an-editor.md). A native
+The Luau types are a file for Luau's checker and for editors, which find it through `require`: [set one up](http://pages.beluga-sirius.net/neoc2-docs-9678d1/use-an-editor.html). A native
 package brings its own, as `native.luau`. For bindings that your own program offers, do it by hand: save the file as `rust/shop.luau`, and have this in `.luaurc`:
 
     { "aliases": { "rust": "./rust" } }
