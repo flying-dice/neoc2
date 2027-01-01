@@ -6,9 +6,9 @@ import type { App, Transport } from "./api";
 export const STORY_TOKEN = "story-token";
 
 const operations = [
-  "GET /api/health", "GET /api/capabilities", "GET /api/apps", "GET /api/apps/{app}", "DELETE /api/apps/{app}",
+  "GET /api/health", "GET /api/capabilities", "GET /api/apps", "GET /api/apps/{app}", "DELETE /api/apps/{app}", "POST /api/apps/{app}/create",
   "GET /api/apps/{app}/deployments", "POST /api/apps/{app}/deployments", "GET /api/apps/{app}/deployments/{version}",
-  "POST /api/apps/{app}/rollback", "GET /api/apps/{app}/logs", "POST /api/apps/{app}/invoke",
+  "POST /api/apps/{app}/rollback", "GET /api/apps/{app}/logs", "POST /api/apps/{app}/invoke", "POST /api/apps/{app}/invoke-isolated",
   "GET /api/apps/{app}/access", "POST /api/apps/{app}/access", "GET /api/apps/{app}/source", "POST /api/apps/{app}/source",
   "POST /api/apps/{app}/sync", "POST /api/apps/{app}/preview", "POST /api/apps/{app}/promote",
 ];
@@ -27,6 +27,8 @@ export type Options = {
   can?: string[];
   /** The text that a removal is refused with. */
   removalProblem?: string;
+  /** Each deployment is made, and its answer never arrives. */
+  losesDeployments?: boolean;
   /** The server takes the token for its capabilities and for nothing after. */
   isExpired?: boolean;
 };
@@ -56,9 +58,11 @@ export function serverInMemory(options: Options = {}): Transport {
 
     const [, name, rest = ""] = /^\/api\/apps\/([^/]+)(\/.*)?$/.exec(pathname) ?? [];
     const found = now.find((one) => one.name === name);
-    if (method === "POST" && rest === "/deployments" && name) {
+    if (method === "POST" && (rest === "/deployments" || rest === "/create") && name) {
+      if (rest === "/create" && found) return refuse(409, `the name \`${name}\` is taken: nothing has changed`);
       const deployed = app(name, "running", (found?.version ?? 0) + 1);
       now = [...now.filter((one) => one !== found), deployed].sort((a, b) => a.name.localeCompare(b.name));
+      if (options.losesDeployments) throw new TypeError("Failed to fetch");
       return json(deployed, 201);
     }
     if (!found) return refuse(404, `there is no app \`${name}\``);
@@ -89,10 +93,16 @@ export function serverInMemory(options: Options = {}): Transport {
       return json({ name, version: found.version, state: found.state, requested: ["@neocloud/http", "@neocloud/kv"], granted: ["@neocloud/http", "@neocloud/kv"], unmet: [], unused: [], settings: { MODE: "plain", API_KEY: "secret" }, pending: false, problem: null });
     }
     if (rest === "/invoke") return json({ outcome: "answered", version: found.version, live: true, status: 200, headers: { "content-type": "text/plain" }, body: "hello", binary: false, truncated: false });
+    if (rest === "/invoke-isolated") {
+      const { version } = JSON.parse(String(init.body)) as { version?: number };
+      if (!version) return refuse(400, "an isolated test has to name its `version`");
+      if (version === found.version) return refuse(409, "this version is live, so it cannot be tested in isolation");
+      return json({ outcome: "answered", version, live: false, status: 200, headers: { "content-type": "text/plain" }, body: "hello", binary: false, truncated: false });
+    }
     if (rest === "/source" && method === "GET") return refuse(404, `\`${name}\` follows no releases`);
     return refuse(409, "the server in memory of this story does not do that");
   };
 }
 
-/** A server from before releases, access and test requests. */
-export const olderOperations = operations.filter((operation) => !/access|source|sync|preview|promote|invoke/.test(operation));
+/** A server from before releases, access, test requests and the safe creation of an app. */
+export const olderOperations = operations.filter((operation) => !/create|access|source|sync|preview|promote|invoke/.test(operation));

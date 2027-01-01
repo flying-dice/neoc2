@@ -1,6 +1,7 @@
 <script lang="ts">
   import { IconFileZip, IconLoader2, IconRocket, IconX } from "@tabler/icons-svelte-runes";
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import Failure from "$lib/components/atoms/Failure.svelte";
   import Notice from "$lib/components/atoms/Notice.svelte";
   import NameInput from "$lib/components/molecules/NameInput.svelte";
@@ -11,16 +12,24 @@
   import { Label } from "$lib/components/ui/label";
   import { Textarea } from "$lib/components/ui/textarea";
   import { bytes, plural } from "$lib/format";
-  import type { App, PanelProps } from "./api";
-  import { EXAMPLE, MAIN, MANIFEST, nameProblem, packSource, readPackage, readSource, requestedApis, type Package } from "./deploy";
+  import { isRefusal } from "./AccessChange";
+  import { ApiError, messageOf, type App, type PanelProps } from "./api";
+  import {
+    CREATE, EXAMPLE, MAIN, MANIFEST, isApp, nameProblem, packSource, readApps, readOutcome, readPackage, readSource, requestedApis,
+    type Outcome, type Package, type Unconfirmed,
+  } from "./deploy";
+  import { when } from "./InspectTypes";
+  import { DEPLOY } from "./route.svelte";
 
   /** Deploys a new app, or a new version of `app`, from one script or a `.tar.gz`. Nothing is sent before the operator submits. */
-  let { app, api, can, oncomplete }: {
+  let { app, api, can, oncomplete, unconfirmed = new SvelteSet() }: {
     /** The app that gets a new version. Without it, this makes a new one. */
     app?: App;
     api: PanelProps["api"];
     can: PanelProps["can"];
     oncomplete: (app: App) => Promise<void>;
+    /** Kept by the shell, so that leaving this page and coming back does not skip the review. */
+    unconfirmed?: SvelteSet<Unconfirmed>;
   } = $props();
 
   let newName = $state("");
@@ -35,20 +44,27 @@
   let deployed = $state.raw<App>();
   let refreshProblem = $state("");
   let picker = $state<HTMLInputElement | null>(null);
+  let submitButton = $state<HTMLElement | null>(null);
+  let looking = $state(false);
+  let lookProblem = $state("");
+  let found = $state.raw<Outcome & { of: Unconfirmed }>();
 
   let isAlive = true;
   /** Counts the choices of a file, so that a slow read never replaces a later one. */
   let choice = 0;
   onDestroy(() => (isAlive = false));
 
-  const allowed = $derived(can("POST /api/apps/{app}/deployments"));
+  const allowed = $derived(can(app ? DEPLOY : CREATE));
   const name = $derived(app?.name ?? newName.trim());
   const busy = $derived(stage !== "idle");
+  const pending = $derived([...unconfirmed].find((sent) => (app ? sent.name === app.name : sent.isNew)));
+  /** Only what was read for this very deployment counts as its review. */
+  const outcome = $derived(found && found.of === pending ? found : undefined);
   const invalidName = $derived(app || !name ? undefined : nameProblem(name));
   const manifest = $derived(chosen?.preview.manifest);
   const mismatch = $derived(name && manifest?.app && manifest.app !== name ? `This archive is for the app “${manifest.app}”, not “${name}”.` : "");
   const requests = $derived(chosen ? manifest?.requests : requestedApis(code));
-  const ready = $derived(Boolean(allowed && name && !invalidName && !reading && !fileProblem && !mismatch && (chosen || code.trim())));
+  const ready = $derived(Boolean(allowed && !pending && name && !invalidName && !reading && !fileProblem && !mismatch && (chosen || code.trim())));
 
   function edited() {
     failure = "";
@@ -103,22 +119,43 @@
     const isNew = !app;
     edited();
     stage = "checking";
-    let answer: App;
+    let body: Blob;
     try {
-      const body = chosen?.archive ?? (await packSource(target, code));
-      if (isNew) {
-        // The same request would replace an app that is there.
-        const { apps } = await api<{ apps: App[] }>("/api/apps");
-        if (apps.some((other) => other.name === target)) throw new Error(`There is already an app “${target}”. Choose another name, or open that app to deploy a new version of it.`);
+      body = chosen?.archive ?? (await packSource(target, code));
+      // Only to say so before the upload. The server has the last word, and refuses a name that is taken by then.
+      if (isNew && (await readApps(api)).some((other) => other.name === target)) {
+        throw new Error(`There is already an app “${target}”. Choose another name, or open that app to deploy a new version of it.`);
       }
-      if (!isAlive) return;
-      stage = "deploying";
-      answer = await api<App>(`/api/apps/${encodeURIComponent(target)}/deployments`, { method: "POST", headers: { "Content-Type": "application/gzip" }, body });
     } catch (error) {
-      failure = error instanceof Error ? error.message : "The deployment failed.";
+      failure = `Nothing was sent. ${messageOf(error)}`;
       stage = "idle";
       return;
     }
+    if (!isAlive) return;
+
+    stage = "deploying";
+    // Kept from here on, so that the form knows of it also if this page is left before the answer.
+    const sent: Unconfirmed = { name: target, isNew, before: app?.version };
+    unconfirmed.add(sent);
+    let answer: App;
+    try {
+      const given = await api<unknown>(`/api/apps/${encodeURIComponent(target)}/${isNew ? "create" : "deployments"}`, { method: "POST", headers: { "Content-Type": "application/gzip" }, body });
+      if (!isApp(given) || given.name !== target) throw new Error("The server's answer does not say what was deployed.");
+      answer = given;
+    } catch (error) {
+      const isOpen = unconfirmed.delete(sent);
+      if (isRefusal(error)) {
+        failure = messageOf(error);
+      } else if (isOpen) {
+        // The server finishes a deployment that has arrived, so this one can be live.
+        const lost: Unconfirmed = { ...sent, problem: messageOf(error), isStoreFailure: error instanceof ApiError && error.status === 500 };
+        unconfirmed.add(lost);
+        if (isAlive) void look(lost);
+      }
+      stage = "idle";
+      return;
+    }
+    unconfirmed.delete(sent);
     if (!isAlive) return;
     deployed = answer;
     try {
@@ -129,6 +166,30 @@
       stage = "idle";
     }
   }
+
+  /** Only reads, so it can be repeated. */
+  async function look(sent: Unconfirmed) {
+    if (looking) return;
+    looking = true;
+    lookProblem = "";
+    found = undefined;
+    try {
+      found = { of: sent, ...(await readOutcome(api, sent.name)) };
+    } catch (error) {
+      lookProblem = `What the server has now could not be read. ${messageOf(error)}`;
+    } finally {
+      looking = false;
+    }
+  }
+
+  async function accept() {
+    if (!pending || !outcome || looking) return;
+    unconfirmed.delete(pending);
+    found = undefined;
+    // The button that had the focus is gone.
+    await tick();
+    submitButton?.focus();
+  }
 </script>
 
 <Card.Root data-testid="deploy-panel">
@@ -138,10 +199,12 @@
   </Card.Header>
   <Card.Content>
     {#if !allowed}
-      <p data-testid="deploy-unavailable" role="status" class="text-sm text-muted-foreground">This server does not offer deployments.</p>
+      <p data-testid="deploy-unavailable" role="status" class="text-sm text-muted-foreground">
+        {app ? "This server does not offer deployments." : "This server cannot create an app without the risk of replacing one that has the same name. Update the server to create apps here."}
+      </p>
     {:else}
       <form data-testid="deploy-form" onsubmit={submit} aria-busy={busy} class="grid grid-cols-1 gap-6">
-        <fieldset disabled={busy} class="grid min-w-0 grid-cols-1 gap-6">
+        <fieldset disabled={busy || Boolean(pending)} class="grid min-w-0 grid-cols-1 gap-6">
           <legend class="sr-only">What to deploy</legend>
           <div class="grid grid-cols-1 gap-2">
             <Label for="deploy-name">App name</Label>
@@ -232,6 +295,50 @@
         </section>
 
         <Failure error={failure} testid="deploy-failure" />
+        {#if pending && !busy}
+          <section data-testid="deploy-unconfirmed" aria-labelledby="deploy-unconfirmed-title" class="grid grid-cols-1 gap-3 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+            <h3 id="deploy-unconfirmed-title" class="font-medium break-words">It is not confirmed whether {pending.name} was deployed</h3>
+            <Failure error={pending.problem ?? "It was sent from this console, and no answer has arrived yet."} variant="inline" testid="deploy-unconfirmed-problem" />
+            <p class="text-xs text-muted-foreground">
+              The server finishes a deployment that has arrived, so look at what it has now before you send another one. That would run the startup code again, with everything that it writes.
+            </p>
+            <div role="status" class="grid grid-cols-1 gap-2 text-xs">
+              {#if looking}
+                <p data-testid="deploy-unconfirmed-reading">Reading the history, then the apps. The history waits for changes under way, which can take minutes.</p>
+              {:else if outcome}
+                <dl data-testid="deploy-unconfirmed-outcome" class="grid grid-cols-1 gap-2">
+                  <div>
+                    <dt class="text-muted-foreground">When it was sent</dt>
+                    <dd data-testid="deploy-unconfirmed-before">{pending.before === undefined ? "The list of apps did not have this name." : `Version ${pending.before} was live.`}</dd>
+                  </div>
+                  <div>
+                    <dt class="text-muted-foreground">Latest versions now</dt>
+                    <dd data-testid="deploy-unconfirmed-history">
+                      {#each outcome.versions.slice(0, 3) as version (version.version)}
+                        <p>Version {version.version}{version.live ? " (live)" : ""}, deployed {when(version.deployed_at)}</p>
+                      {:else}
+                        None. The server has no history for this name.
+                      {/each}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt class="text-muted-foreground">In the list of apps now</dt>
+                    <dd data-testid="deploy-unconfirmed-app">{outcome.app ? `Version ${outcome.app.version}, ${outcome.app.state}` : "No app has this name."}</dd>
+                  </div>
+                </dl>
+                {#if pending.isStoreFailure}
+                  <p data-testid="deploy-unconfirmed-store">The server had an internal error, so its database can have kept something else. Only a restart of the server shows that for certain.</p>
+                {/if}
+                <p>Someone else can have deployed in between. The startup code can have run even if no new version is here.</p>
+              {/if}
+            </div>
+            <Failure error={lookProblem} variant="inline" testid="deploy-unconfirmed-read-problem" />
+            <div class="flex flex-wrap gap-2">
+              <Button data-testid="deploy-unconfirmed-check" variant="outline" size="sm" disabled={looking} onclick={() => look(pending)}>{looking ? "Checking…" : outcome || lookProblem ? "Check again" : "Check the server"}</Button>
+              <Button data-testid="deploy-unconfirmed-accept" variant="outline" size="sm" disabled={looking || !outcome} onclick={accept} class="h-auto min-h-8 max-w-full whitespace-normal">I have reviewed this, allow another deployment</Button>
+            </div>
+          </section>
+        {/if}
         {#if deployed}
           <Notice testid="deploy-success">Version {deployed.version} of {deployed.name} is deployed and {deployed.state}.</Notice>
           <Failure error={refreshProblem} variant="inline" testid="deploy-refresh-problem" />
@@ -241,7 +348,7 @@
           <p data-testid="deploy-progress" role="status" class="text-xs text-muted-foreground">
             {#if stage === "deploying" && !deployed}Starting the app. This can take a few minutes, so keep this page open.{/if}
           </p>
-          <Button data-testid="deploy-submit" type="submit" disabled={!ready || busy} class="max-w-full">
+          <Button bind:ref={submitButton} data-testid="deploy-submit" type="submit" disabled={!ready || busy} class="max-w-full">
             {#if busy}<IconLoader2 class="animate-spin" aria-hidden="true" />{:else}<IconRocket aria-hidden="true" />{/if}
             {#if stage === "checking"}Checking…{:else if stage === "deploying"}Deploying…{:else if app}Deploy new version{:else}Deploy app{/if}
           </Button>

@@ -12,7 +12,8 @@
   import type { App, PanelProps } from "./api";
   import ConsoleCard from "./ConsoleCard.svelte";
   import ConsoleHero from "./ConsoleHero.svelte";
-  import { DEPLOY, newHref } from "./route.svelte";
+  import { CREATE } from "./deploy";
+  import { newHref } from "./route.svelte";
 
   /** All projects of the server, with a search and a filter by state. */
   let { apps, problem, notice, can, refresh }: {
@@ -59,7 +60,7 @@
   <ProjectsToolbar count={apps?.length} bind:query>
     {#snippet actions()}
       <Button data-testid="projects-refresh" variant="outline" size="icon" aria-label="Refresh projects" disabled={isRefreshing} onclick={reload}><IconRefresh class={isRefreshing ? "animate-spin" : ""} /></Button>
-      {#if can(DEPLOY)}<Button data-testid="create-project" href={newHref}><IconPlus />New project</Button>{/if}
+      {#if can(CREATE)}<Button data-testid="create-project" href={newHref}><IconPlus />New project</Button>{/if}
     {/snippet}
   </ProjectsToolbar>
 
@@ -86,7 +87,7 @@
     {:else if apps.length > 0}
       <EmptyPanel testid="projects-no-match" message="No {wanted === 'all' ? '' : `${wanted} `}projects match{query.trim() ? ` “${query.trim()}”` : ' this filter'}." />
     {:else}
-      <EmptyPanel testid="projects-empty" message={can(DEPLOY) ? "No projects yet. Use New project to deploy your first app." : "No projects yet."} />
+      <EmptyPanel testid="projects-empty" message={can(CREATE) ? "No projects yet. Use New project to deploy your first app." : "No projects yet."} />
     {/if}
   {:else if !problem}
     <div data-testid="projects-loading" role="status" aria-label="Loading projects" class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">{#each [0, 1, 2] as i (i)}<Skeleton class="h-32 rounded-xl" />{/each}</div>

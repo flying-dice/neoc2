@@ -30,7 +30,7 @@ The page warns you if others on the network could read the token. Anyone who rea
 
 1. Choose **New project**, and enter a name such as `hello`.
 2. Leave the example as it is, and look at **What this deployment does**. It lists the access that the app requests, which a first deployment grants.
-3. Choose **Deploy app**. This can take minutes, so keep the page open.
+3. Choose **Deploy app**. This can take minutes, so keep the page open. If the name has been taken by then, the server refuses it, and the app that is there stays as it is.
 
 You then see **Version 1 of hello is deployed**, with the state **Running**. The app answers at `/apps/hello/` with `Hello from NeoCloud`.
 
@@ -42,7 +42,8 @@ tar -czf hello.tar.gz -C hello .
 
 ## Look after an app
 
-Choose a project to open it. Each page shows only what your server can do, so an older server can have fewer of them.
+Choose a project to open it. Each page shows only what your server can do, so an older server can have fewer of them. New projects, and test requests to versions that are not live, each need an operation that older servers do not have.
+Without it, the console does not offer that action, and does not send the older request without the safeguard in its place. New versions of an app and test requests to its live version do not need these operations.
 
 | Page | What it is for |
 | --- | --- |
@@ -70,7 +71,7 @@ Under **Deployments**, choose the version to go back to, and confirm. The app ke
 2. Choose **Review and save**, and read the list of changes. It warns you if the app stops with them.
 3. Confirm. The app starts again with the change.
 
-The console never shows a value that the server has, only its name and kind. A secret that you enter leaves the page as soon as it is sent. To replace a credential that is in use, follow [Rotate settings and secrets](../requirements/NEOCLOUD.md#rotate-settings-and-secrets).
+The console never shows a value that the server has, only its name and kind. A secret that you enter leaves the page as soon as it is sent, so enter it again if the server refuses the change. To replace a credential that is in use, follow [Rotate settings and secrets](../requirements/NEOCLOUD.md#rotate-settings-and-secrets).
 
 ### Follow releases
 
@@ -83,7 +84,7 @@ The page does not upload the archive of a release. For a private repository, or 
 
 ### Send a test request
 
-**A request to the live version is real**: what the app changes for it stays changed. Any other version runs apart from the app's data, for this request only, and [without a database](neocloud-api.md#send-a-test-request).
+**A request to the live version is real**: what the app changes for it stays changed. Any other version runs apart from the app's data, for this request only, and [without a database](neocloud-api.md#send-a-test-request). If that version has become live in the meantime, the server refuses the request, and the app does not get it.
 
 ### Remove an app
 
@@ -99,9 +100,10 @@ Choose **Remove** on the page of the app, and confirm. Its versions, release sou
 | The list may be out of date | The last refresh failed. Choose **Refresh projects** |
 | The state is **Failed** | Look at the problem under **Overview**, and at **Logs** for the file and the line. [The reasons](neocloud-api.md#logs) say what to look at |
 | A deployment is refused for its access | Grant it under **Access**, and deploy again |
-| A change was **not confirmed**, or its outcome is unknown | **Do not repeat it yet.** Reload the page of the app, and compare the live version and the access. [The server can have made the change](neocloud-api.md#when-you-do-not-know-what-a-change-did) |
+| The name of a new project is taken | Choose another name, or open that project to deploy a new version of it |
+| A change was **not confirmed**, or its outcome is unknown | **Do not repeat it yet.** A second deployment can make another version and run its startup code again. Open or reload **Deployments** first, then compare the live version and the access. For a new project, look whether it is in the list. [The server can have made the change](neocloud-api.md#when-you-do-not-know-what-a-change-did) |
 | Logs or test answers hide the app's texts | The app has settings or secrets, and [the server hides them](neocloud-api.md#where-values-are-hidden) |
-| A page is missing, or says that this server does not offer it | The server does not have the operation. Update it |
+| A page or an action is missing, or the console says that this server does not offer it | The server does not have the operation. Update it |
 | `/console/` answers 404 | The server is from before the console, or runs `neocloud dev`, which has none |
 
 ## What it does not do

@@ -8,7 +8,8 @@
   import Logo from "$lib/components/molecules/Logo.svelte";
   import SidebarProject from "$lib/components/molecules/SidebarProject.svelte";
   import type { App, PanelProps } from "./api";
-  import { DEPLOY, type Route, type Section, newHref, projectHref, projectsHref, sectionGroups, sections } from "./route.svelte";
+  import { CREATE } from "./deploy";
+  import { type Route, type Section, newHref, projectHref, projectsHref, sectionGroups, sections } from "./route.svelte";
 
   /** The original AppSidebar for this server's pages. On a phone it is a sheet, and the project page has the sections itself. */
   let { route, app, can, version }: { route: Route; app?: App; can: PanelProps["can"]; version: string } = $props();
@@ -31,7 +32,7 @@
       })).filter((group) => group.items.length > 0);
     }
     const items: Item[] = [{ testid: "nav-projects", href: projectsHref, icon: IconLayoutGrid, label: "Projects", active: route.page === "projects" }];
-    if (can(DEPLOY)) items.push({ testid: "nav-new", href: newHref, icon: IconPlus, label: "New project", active: route.page === "new" });
+    if (can(CREATE)) items.push({ testid: "nav-new", href: newHref, icon: IconPlus, label: "New project", active: route.page === "new" });
     return [{ label: "Console", items }];
   });
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import { Button } from "$lib/components/ui/button";
   import { Skeleton } from "$lib/components/ui/skeleton";
   import Failure from "$lib/components/atoms/Failure.svelte";
@@ -10,8 +11,9 @@
   import ConsoleProject from "./ConsoleProject.svelte";
   import ConsoleProjects from "./ConsoleProjects.svelte";
   import ConsoleSidebar from "./ConsoleSidebar.svelte";
+  import { CREATE, type Unconfirmed } from "./deploy";
   import Deploy from "./Deploy.svelte";
-  import { DEPLOY, projectHref, projectsHref, router } from "./route.svelte";
+  import { projectHref, projectsHref, router } from "./route.svelte";
   import type { Session } from "./session.svelte";
 
   /** Everything for who is signed in. It is mounted for one sign-in, so that nothing of it is left after. */
@@ -21,6 +23,9 @@
   const { can, refresh } = untrack(() => session);
   // Not followed: a panel from this sign-in must not act with the token of a later one.
   const api = untrack(() => session.api);
+
+  /** Deployments without a clear answer. They outlive the form, and end with this sign-in. */
+  const unconfirmed = new SvelteSet<Unconfirmed>();
 
   const route = $derived(router.route);
   const app = $derived(route.page === "project" ? session.apps?.find((one) => one.name === route.app) : undefined);
@@ -89,10 +94,10 @@
     {:else if route.page === "new"}
       <div data-testid="new-project-page" class="grid gap-4 px-4 py-4 lg:px-6">
         <h1 class="text-xl font-semibold tracking-tight">New project</h1>
-        {#if can(DEPLOY)}
-          <Deploy {api} {can} oncomplete={deployed} />
+        {#if can(CREATE)}
+          <Deploy {api} {can} {unconfirmed} oncomplete={deployed} />
         {:else}
-          <EmptyPanel testid="section-unsupported" message="This server does not offer deployments." />
+          <EmptyPanel testid="section-unsupported" message="This server cannot create a project without the risk of replacing one that has the same name. Update the server to create projects here." />
         {/if}
       </div>
     {:else}
@@ -104,7 +109,7 @@
       {/if}
       {#if app}
         {#key app.name}
-          <ConsoleProject {app} view={route.view} notice={noticeHere} {api} {can} {refresh} oncomplete={deployed} onremoved={removed} />
+          <ConsoleProject {app} view={route.view} notice={noticeHere} {api} {can} {refresh} {unconfirmed} oncomplete={deployed} onremoved={removed} />
         {/key}
       {:else if session.apps}
         <div data-testid="project-missing" class="grid justify-items-start gap-3 px-4 py-4 lg:px-6">

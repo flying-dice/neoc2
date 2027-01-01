@@ -9,6 +9,8 @@ export type Scenario = {
   problem?: LogEntry | null;
   answer?: InvokeAnswer;
   deployments?: Deployment[];
+  /** The modules that every version requests, instead of its own. */
+  apis?: string[];
   /** Operations that answer with this refusal, such as `{ "POST /api/apps/{app}/rollback": "..." }`. */
   refusals?: Record<string, string>;
   /** Operations that this server does not have. */
@@ -74,7 +76,7 @@ export function server(scenario: Scenario): { app: () => App } & Pick<PanelProps
       case OPERATIONS.deployment: {
         const found = deployments.find((kept) => kept.version === version);
         if (!found) throw new Error(`there is no version ${version} of \`shop\``);
-        return { ...found, entry: "main.luau", apis: APIS[version], files: filesOf(version) };
+        return { ...found, entry: "main.luau", apis: scenario.apis ?? APIS[version], files: filesOf(version) };
       }
       case CODE_OPERATION: return { files: SOURCES[version] };
       case OPERATIONS.logs: return { logs: scenario.logs ?? LOGS };
@@ -82,10 +84,14 @@ export function server(scenario: Scenario): { app: () => App } & Pick<PanelProps
         deployments = deployments.map((kept) => ({ ...kept, live: kept.version === body.version, live_at: kept.version === body.version ? new Date().toISOString() : kept.live_at }));
         state = "running";
         return app();
-      case OPERATIONS.invoke: {
-        const tested = body.version ?? live();
-        return { ...(scenario.answer ?? ANSWER), version: tested, live: tested === live() };
-      }
+      case OPERATIONS.invoke:
+        // The real server takes one, but the console must not send it: that version can have become live.
+        if (body.version !== undefined) throw new Error("the console sent a chosen version to `invoke`");
+        return { ...(scenario.answer ?? ANSWER), version: live(), live: true };
+      case OPERATIONS.invokeIsolated:
+        if (body.version === undefined) throw Object.assign(new Error("`version` is missing"), { status: 400 });
+        if (body.version === live()) throw Object.assign(new Error(`version ${body.version} is live`), { status: 409 });
+        return { ...(scenario.answer ?? ANSWER), version: body.version, live: false };
       default: throw new Error(`this server has no \`${operation}\``);
     }
   }
