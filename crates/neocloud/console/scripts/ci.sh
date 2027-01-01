@@ -5,7 +5,7 @@
 #   bash scripts/ci.sh lifecycle   scripts/lifecycle.mjs in Chromium, against a real server with a PostgreSQL of its own
 #   bash scripts/ci.sh             both
 #
-# It needs Bun 1.5.0 and Node. `lifecycle` also needs PostgreSQL, openssl, and a server that was built with the current archive:
+# It needs Linux, Bun 1.5.0 and Node 22. `lifecycle` also needs PostgreSQL, openssl, and a server that was built with the current archive:
 # `cargo build -p neocloud --bin neocloud`.
 #
 #   NEOCLOUD_BIN           the server, target/debug/neocloud by default
@@ -20,7 +20,6 @@ BUN=1.5.0
 console=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 invoked_from=$PWD
 work=$(mktemp -d)
-server=
 postgres=
 
 fail() {
@@ -41,10 +40,9 @@ clean_up() {
   status=$?
   trap - EXIT
   set +e
-  if [ -n "$server" ]; then
-    kill "$server" 2> /dev/null
-    wait "$server" 2> /dev/null
-  fi
+  # The server, or what `together` has started.
+  for pid in $(jobs -p); do kill "$pid" 2> /dev/null; done
+  wait 2> /dev/null
   if [ -n "$postgres" ]; then
     as_postgres "$postgres/pg_ctl" stop -D "$work/postgres/data" --mode=immediate > /dev/null 2>&1
   fi
@@ -61,7 +59,9 @@ install() {
   bun install --frozen-lockfile
   if [ -z "${PLAYWRIGHT_CHROMIUM:-}" ]; then
     # Without the variable, this would also remove the browsers of other projects from the folder that all of them share.
-    PLAYWRIGHT_SKIP_BROWSER_GC=1 node_modules/.bin/playwright-core install --only-shell chromium
+    # Playwright 1.59 never ends unpacking it with Node 26.
+    PLAYWRIGHT_SKIP_BROWSER_GC=1 timeout 300 node_modules/.bin/playwright-core install --only-shell chromium \
+      || fail "Chromium cannot be installed with Node $(node --version): use Node 22, or set PLAYWRIGHT_CHROMIUM"
   fi
 }
 
@@ -135,7 +135,7 @@ SQL
 
 # Port 0 takes a free one, so that this never meets a server that is there already.
 start_server() {
-  local tries=0
+  local tries=0 server
   token=$(openssl rand -hex 32)
   NEOCLOUD_DATABASE_URL=$database NEOCLOUD_API_TOKEN=$token NEOCLOUD_SECRET_KEY=$(openssl rand -hex 32) \
     "$binary" serve --listen 127.0.0.1:0 > "$work/server.log" 2>&1 &
