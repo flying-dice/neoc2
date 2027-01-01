@@ -20,10 +20,10 @@
   import { Skeleton } from "$lib/components/ui/skeleton";
   import { Textarea } from "$lib/components/ui/textarea";
   import { slug } from "$lib/testid";
-  import type { PanelProps } from "./api";
+  import { GUARDED, REVISION_HEADER, isStale, messageOf, revisionOf, type PanelProps } from "./api";
   import {
-    ENV, MOST_VALUES, capabilitiesOf, changeOf, countAfter, isRefusal, isSameAccess, isSameApp, problemOf, unmetAfter,
-    type Access, type Kind, type Reviewed, type Staged, type Version,
+    ENV, MOST_VALUES, capabilitiesOf, changeOf, countAfter, isRefusal, problemOf, unmetAfter,
+    type Access, type Kind, type Staged,
   } from "./AccessChange";
 
   /** What one app may use: its grants, settings and secrets. Changes are collected here, reviewed in a dialog and sent together. */
@@ -34,9 +34,10 @@
   const name = app.name;
   const path = `/api/apps/${encodeURIComponent(name)}`;
   const canRead = $derived(can("GET /api/apps/{app}/access"));
-  const canChange = $derived(can("POST /api/apps/{app}/access"));
+  const canChange = $derived(can(GUARDED.access));
 
-  let reviewed = $state.raw<Reviewed>();
+  /** What the operator sees, with the revision that it was read from. A change is for that one, whatever is live by then. */
+  let access = $state.raw<Access>();
   let wanted = $state<Record<string, boolean>>({});
   let staged = $state<Staged[]>([]);
   /** Names of secrets that were sent and refused. Their values have left the page, so nothing is saved until each is entered again or dropped. */
@@ -56,11 +57,11 @@
 
   let isOpen = true;
 
-  const access = $derived(reviewed?.access);
+  const revision = $derived(revisionOf(access));
   const settings = $derived(access?.settings ?? {});
   const names = $derived(Object.keys(settings).sort());
   const busy = $derived(phase !== "idle");
-  const locked = $derived(busy || uncertain || !canChange);
+  const locked = $derived(busy || uncertain || !canChange || !revision);
   const change = $derived(access ? changeOf(access, wanted, staged) : {});
   const isChanged = $derived(Object.keys(change).length > 0);
   const stopsFor = $derived(access ? unmetAfter(access, change) : []);
@@ -72,8 +73,6 @@
   const hasInput = $derived(newName !== "" || newValue !== "");
   const removed = $derived(staged.filter((s) => s.action === "remove"));
   const set = $derived(staged.filter((s) => s.action !== "remove"));
-
-  const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
   function discard() {
     wanted = {};
@@ -88,22 +87,8 @@
     storesEmpty = false;
   }
 
-  /** Both wait on the server for changes under way. */
-  async function look(): Promise<Reviewed> {
-    const [access, versions] = await Promise.all([
-      api<Access>(`${path}/access`),
-      can("GET /api/apps/{app}/deployments") ? api<{ deployments: Version[] }>(`${path}/deployments`) : undefined,
-    ]);
-    const live = versions?.deployments.find((version) => version.live);
-    if (versions && live?.version !== access.version) throw new Error("The live version has just changed. Reload the access.");
-    return { access, deployedAt: live?.deployed_at };
-  }
-
-  /** Takes a newer state. What was typed for another deployment is never sent to this one. */
-  function take(now: Reviewed) {
-    if (reviewed && !isSameApp(reviewed, now)) discard();
-    reviewed = now;
-  }
+  /** Waits on the server for changes under way. */
+  const look = () => api<Access>(`${path}/access`);
 
   async function load() {
     if (busy || !canRead) return;
@@ -112,7 +97,12 @@
     try {
       const now = await look();
       if (!isOpen) return;
-      take(now);
+      // What was typed for one revision is never sent to another.
+      if (access && access.revision !== now.revision) {
+        if (isChanged || hasInput || missing.length > 0) failure = "The app has changed since you reviewed it, so your unsaved changes were discarded. Review its access again.";
+        discard();
+      }
+      access = now;
       uncertain = false;
     } catch (error) {
       if (isOpen) failure = `The access could not be loaded. ${messageOf(error)}`;
@@ -121,12 +111,27 @@
     }
   }
 
-  /** Lets the shell see that another version is live, which usually ends this panel. */
-  async function handOver(text: string) {
+  /** Begins another review, because the app is not what was reviewed. Everything that was typed for it goes. `now` is what the server has, if that was read. */
+  async function startOver(text: string, now?: Access) {
+    discard();
     failure = text;
+    if (now) access = now;
+    else uncertain = true;
+    // If another version is live, this usually ends the panel, and the next one shows the text.
     carried = { app: name, text };
     await refresh().catch(() => {});
-    if (isOpen) carried = undefined;
+    await tick();
+    if (!isOpen) return;
+    carried = undefined;
+    if (now) return;
+    try {
+      const latest = await look();
+      if (!isOpen) return;
+      access = latest;
+      uncertain = false;
+    } catch (error) {
+      if (isOpen) failure = `${text} What is live now could not be read, so reload the access first. ${messageOf(error)}`;
+    }
   }
 
   onMount(() => {
@@ -173,20 +178,19 @@
   }
 
   async function save() {
+    // Before anything is awaited: this is what the operator has reviewed, and no later read takes its place.
+    const reviewed = revision;
     if (locked || !reviewed || !isChanged || missing.length > 0) return;
     asking = false;
     failure = notice = undefined;
-    const before = reviewed;
     phase = "checking";
     try {
       const now = await look();
       // Closed in the meantime, and nothing was sent.
       if (!isOpen) return;
-      if (!isSameAccess(before, now)) {
-        const isSame = isSameApp(before, now);
-        take(now);
-        if (isSame) failure = "Nothing was sent: the access has changed since you reviewed it. Review it again, then save.";
-        else await handOver("Nothing was sent: the app was deployed or rolled back since you reviewed it, so your changes were discarded. Review its access first.");
+      // Only so that no value leaves this page for nothing. The server has the last word, and refuses a change for another revision.
+      if (now.revision !== reviewed) {
+        await startOver("Nothing was sent: the app has changed since you reviewed it, so your changes were discarded. Review its access again.", now);
         return;
       }
     } catch (error) {
@@ -199,19 +203,14 @@
     phase = "saving";
     const secrets = staged.filter((s) => s.action === "secret").map((s) => s.name);
     try {
-      const sending = api<Access>(`${path}/access`, { method: "POST", body: JSON.stringify(change), headers: { "Content-Type": "application/json" } });
+      const sending = api<Access>(`${path}/guarded/access`, { method: "POST", body: JSON.stringify(change), headers: { "Content-Type": "application/json", [REVISION_HEADER]: reviewed } });
       // The request has them now, and the page keeps none, whatever comes of it.
       staged = staged.filter((s) => s.action !== "secret");
       const after = await sending;
       if (!isOpen) return;
       discard();
-      reviewed = { access: after, deployedAt: before.deployedAt };
-      if (after.version !== before.access.version) {
-        // Somebody deployed between the check and the change, which the API cannot prevent.
-        uncertain = true;
-        await handOver(`The change is saved, but version ${after.version} is live now, not version ${before.access.version}. Reload the access and review it.`);
-        return;
-      } else if (after.state === "failed") {
+      access = after;
+      if (after.state === "failed") {
         failure = `The change is saved, but the app has stopped. ${after.problem ?? ""} Correct the access here, which starts the app again.`;
       } else if (after.pending || after.problem) {
         failure = `The change is saved, but not in effect yet. ${after.problem ?? "The app still runs with its earlier access."}`;
@@ -221,7 +220,9 @@
       await refresh().catch(() => {});
     } catch (error) {
       if (!isOpen) return;
-      if (isRefusal(error)) {
+      if (isStale(error)) {
+        await startOver("Nothing has changed: the app is not what you reviewed any more, so the server refused this and your changes were discarded. Review its access again.");
+      } else if (isRefusal(error)) {
         missing = secrets;
         failure = `Nothing has changed. ${messageOf(error)}${secrets.length > 0 ? " Your other changes are still here, but secrets leave this page when they are sent, so enter them again." : ""}`;
       } else {
@@ -259,10 +260,11 @@
   {:else}
     {#if access.problem && !failure}<Failure error={access.problem} testid="access-problem" />{/if}
     {#if access.pending}<p data-testid="access-pending" role="status" class="text-sm text-amber-700 dark:text-amber-300">The app still runs with its access from before the latest change.</p>{/if}
-    {#if !canChange}<p data-testid="access-read-only" class="text-sm text-muted-foreground">This server shows the access, but cannot change it.</p>{/if}
+    {#if !canChange}<p data-testid="access-read-only" class="text-sm text-muted-foreground">This server shows the access, but cannot change it without the risk of changing an app that you have not reviewed. Update the server to change it here.</p>
+    {:else if !revision}<p data-testid="access-unidentified" role="status" class="text-sm text-muted-foreground">The server did not identify what is live, so its access cannot be changed safely. Reload to try again.</p>{/if}
     {#if access.unmet.some((capability) => !wanted[capability]) && canChange}
       <GrantRequestedNotice testid="access-unmet" pending={access.unmet} busy={locked} message="The live version requests capabilities that it has not been granted, so it cannot run. This selects them. Nothing is granted until you save."
-        ongrant={() => access.unmet.forEach((capability) => toggle(capability, true))} />
+        ongrant={() => access?.unmet.forEach((capability) => toggle(capability, true))} />
     {/if}
 
     <CardGrid testid="access-cards">

@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import { IconExternalLink, IconEye, IconRefresh, IconRocket } from "@tabler/icons-svelte-runes";
   import Empty from "$lib/components/atoms/Empty.svelte";
   import Failure from "$lib/components/atoms/Failure.svelte";
@@ -21,7 +21,7 @@
   import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
   import { slug } from "$lib/testid";
-  import type { PanelProps } from "./api";
+  import { REVISION_HEADER, isStale, revisionOf, type PanelProps } from "./api";
   import ReleasesConfirmDialog from "./ReleasesConfirmDialog.svelte";
   import { draftOf, draftProblem, holdText, isChanged, isWithoutSource, problemText, saveEffects, sourceBody, syncNotice } from "./ReleasesSource";
   import type { Draft, PreviewAnswer, ReleaseSource } from "./ReleasesSource";
@@ -45,27 +45,42 @@
 
   /** `undefined` until it is read, and `null` for an app without a source. */
   let source = $state.raw<ReleaseSource | null>();
+  /** What `source` was read from, and so what a change is for. It only moves together with `source`, and never with the list of apps. */
+  let revision = $state.raw<string>();
+  /** The revision that the server refused. It is never sent again. */
+  let refused: string | undefined;
   let draft = $state<Draft>(draftOf(null));
   let busy = $state<Action>();
   let loadError = $state<string | null>(null);
   /** Nobody knows what the server has now, so nothing may change until it is read again. */
   let isUnsure = $state(false);
+  /** The form lost what was typed, because that was for a state that is gone. */
+  let isDropped = $state(false);
   let error = $state<string | null>(null);
   let notice = $state<string | null>(null);
   let previewPath = $state("/");
   let answer = $state.raw<PreviewAnswer>();
   /** What the person is asked to promote, kept as it was shown. */
-  let review = $state.raw<ReleaseSource>();
+  let review = $state.raw<{ source: ReleaseSource; revision: string }>();
   let isGranted = $state(false);
-  let isSaving = $state(false);
+  type Save = { body: ReturnType<typeof sourceBody>; effects: string[]; revision: string };
+  /** What the person is asked to save, kept as it was shown. */
+  let saving = $state.raw<Save>();
+
+  let isAlive = true;
+  onDestroy(() => (isAlive = false));
 
   const canRead = $derived(can("GET /api/apps/{app}/source"));
-  const canSave = $derived(can("POST /api/apps/{app}/source"));
-  const canSync = $derived(can("POST /api/apps/{app}/sync"));
+  const canSave = $derived(can("POST /api/apps/{app}/guarded/source"));
+  const canSync = $derived(can("POST /api/apps/{app}/guarded/sync"));
   const canPreview = $derived(can("POST /api/apps/{app}/preview"));
-  const canPromote = $derived(can("POST /api/apps/{app}/promote"));
+  const canPromote = $derived(can("POST /api/apps/{app}/guarded/promote"));
+  /** Its changes go by name alone, so they could reach an app that nobody here has seen. They are not used. */
+  const isUnguarded = $derived(!canSave && can("POST /api/apps/{app}/source"));
 
   const isBlocked = $derived(busy !== undefined || isUnsure);
+  /** For what changes the app: that also has to name a revision. */
+  const isLocked = $derived(isBlocked || revision === undefined);
   const isDirty = $derived(isChanged(source ?? null, draft));
   const wrong = $derived(draftProblem(draft));
   const effects = $derived(saveEffects(source ?? null, draft));
@@ -76,27 +91,59 @@
   const messageOf = (problem: unknown) => (problem instanceof Error ? problem.message : "The request failed.");
   const post = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-  function show(next: ReleaseSource | null) {
-    const isUntouched = !isChanged(source ?? null, draft);
-    source = next;
-    if (isUntouched) draft = draftOf(next);
+  /** Sends a change for the revision that was reviewed. The server makes it only if that is still live. */
+  const send = (operation: "source" | "sync" | "promote", reviewed: string, body?: unknown) =>
+    api<ReleaseSource>(`${base}/guarded/${operation}`, { method: "POST", headers: { [REVISION_HEADER]: reviewed }, body: JSON.stringify(body) });
+
+  type Found = { source: ReleaseSource | null; revision: string | undefined };
+  const foundIn = (answer: ReleaseSource): Found => ({ source: answer, revision: revisionOf(answer) });
+
+  function take(next: Found) {
+    ({ source, revision } = next);
+    draft = draftOf(next.source);
+    isDropped = false;
   }
 
-  async function read(): Promise<ReleaseSource | null> {
+  /** What was typed stays only for the revision that it was typed for. */
+  function show(next: Found) {
+    const isEdited = isChanged(source ?? null, draft);
+    if (isEdited && next.revision === revision) {
+      source = next.source;
+      return;
+    }
+    const isLost = isEdited && isChanged(next.source, draft);
+    take(next);
+    isDropped = isLost;
+  }
+
+  async function read(): Promise<Found> {
+    // Taken before the request: if this is still live at a save, then there was no source all the time since.
+    const listed = revisionOf(app);
     try {
-      return await api<ReleaseSource>(`${base}/source`);
+      return foundIn(await api<ReleaseSource>(`${base}/source`));
     } catch (problem) {
-      if (isWithoutSource(problem)) return null;
+      if (isWithoutSource(problem)) return { source: null, revision: listed };
       throw problem;
     }
   }
 
-  async function load() {
+  /** `isReload` also reads the list of apps, which has the revision of an app without a source. */
+  async function load(isReload = false) {
     if (busy || !canRead) return;
     busy = "load";
     loadError = null;
     try {
-      show(await read());
+      if (isReload) {
+        await refresh().catch(() => {});
+        await tick();
+        // Another version is live, and the panel for it reads by itself.
+        if (!isAlive) return;
+      }
+      const next = await read();
+      if (refused !== undefined && next.revision === refused) throw new Error("The server has not said yet what is live now. Reload again.");
+      show(next);
+      if (isUnsure) error = null;
+      refused = undefined;
       isUnsure = false;
     } catch (problem) {
       loadError = messageOf(problem);
@@ -104,22 +151,32 @@
     busy = undefined;
   }
 
-  /** Runs one change. After a failure it reads what the server has now, and never repeats the change. */
+  /**
+   * Runs one change, and never repeats it. After a failure it reads what the server has now.
+   * After a conflict the person has to ask for that, and to review it.
+   */
   async function change(action: Action, work: () => Promise<string | null>, changesApp = false) {
     if (isBlocked) return;
     // The shell can put other functions here while this waits.
     const refreshShell = refresh;
     busy = action;
     error = notice = loadError = null;
+    isDropped = false;
     try {
       notice = await work();
     } catch (problem) {
       error = messageOf(problem);
-      try {
-        show(await read());
-      } catch {
+      if (isStale(problem)) {
+        refused = revision;
         isUnsure = true;
-        error += " The state after this could not be read. Reload before you try again.";
+        error = `${error.replace(/[.\s]+$/, "")}. Reload, and review what is there now before you try again.`;
+      } else {
+        try {
+          show(await read());
+        } catch {
+          isUnsure = true;
+          error += " The state after this could not be read. Reload before you try again.";
+        }
       }
     }
     if (changesApp) {
@@ -133,27 +190,31 @@
     busy = undefined;
   }
 
-  const save = () =>
+  // A save makes another revision, which the other pages get from the list of apps.
+  const save = (reviewed: Save) =>
     change("save", async () => {
-      source = await api<ReleaseSource>(`${base}/source`, post(sourceBody(draft)));
-      draft = draftOf(source);
+      take(foundIn(await send("source", reviewed.revision, reviewed.body)));
       return "The source is saved. Sync to look for a release.";
-    });
+    }, true);
 
   function submitSource(event: SubmitEvent) {
     event.preventDefault();
-    if (isBlocked || !isDirty || wrong) return;
-    if (effects.length > 0) isSaving = true;
-    else void save();
+    if (isBlocked || revision === undefined || !isDirty || wrong) return;
+    const asked: Save = { body: sourceBody(draft), effects, revision };
+    if (effects.length > 0) saving = asked;
+    else void save(asked);
   }
 
-  const sync = () =>
-    change("sync", async () => {
-      const before = source;
-      const next = await api<ReleaseSource>(`${base}/sync`, { method: "POST" });
-      show(next);
-      return before ? syncNotice(before, next) : null;
+  function sync() {
+    const before = source;
+    const reviewed = revision;
+    if (!before || reviewed === undefined) return;
+    void change("sync", async () => {
+      const next = await send("sync", reviewed);
+      show(foundIn(next));
+      return syncNotice(before, next);
     }, true);
+  }
 
   function submitPreview(event: SubmitEvent) {
     event.preventDefault();
@@ -168,17 +229,17 @@
   }
 
   function askToPromote() {
-    if (isBlocked || !source?.candidate) return;
+    if (isBlocked || revision === undefined || !source?.candidate) return;
     isGranted = false;
-    review = source;
+    review = { source, revision };
   }
 
-  function promote(reviewed: ReleaseSource) {
-    const { repository, asset, candidate } = reviewed;
+  function promote(reviewed: { source: ReleaseSource; revision: string }) {
+    const { repository, asset, candidate } = reviewed.source;
     if (!candidate) return;
     const { tag, sha256, requested_grants: grant } = candidate;
     void change("promote", async () => {
-      show(await api<ReleaseSource>(`${base}/promote`, post({ repository, asset, tag, sha256, grant })));
+      show(foundIn(await send("promote", reviewed.revision, { repository, asset, tag, sha256, grant })));
       return `${tag} is live now.`;
     }, true);
   }
@@ -206,7 +267,7 @@
 <PageFrame testid="releases-page" title="Releases" description="Follow the releases of a GitHub repository. A new release waits until you promote it, unless updates are automatic." {error} {notice}>
   {#snippet actions()}
     {#if canRead}
-      <Button data-testid="releases-reload" size="sm" variant="outline" disabled={busy !== undefined} onclick={load}><IconRefresh /> Reload</Button>
+      <Button data-testid="releases-reload" size="sm" variant="outline" disabled={busy !== undefined} onclick={() => load(true)}><IconRefresh /> Reload</Button>
     {/if}
   {/snippet}
 
@@ -218,6 +279,11 @@
   {:else if source === undefined}
     {#if !loadError}<Empty testid="releases-loading">Loading…</Empty>{/if}
   {:else}
+    {#if isUnguarded}
+      <p data-testid="releases-unguarded" class="text-sm text-muted-foreground">This server cannot change releases without the risk of undoing what someone else has changed. Update the server to change them here.</p>
+    {:else if revision === undefined && (canSave || canSync || canPromote)}
+      <p data-testid="releases-unidentified" class="text-sm text-muted-foreground">The server has not said which version is live, so nothing can be changed. Reload to try again.</p>
+    {/if}
     {#if source?.problem}<div data-testid="releases-problem" data-problem={source.problem}><Failure error={problemText(source.problem)} testid="releases-problem-text" /></div>{/if}
     <CardGrid>
       <Card.Root data-testid="release-source">
@@ -260,9 +326,10 @@
                 <CheckField testid="release-source-resume" checked={draft.resume} disabled={isBlocked} title="Resume updates"
                   hint="Ends the pause after a rollback or a deployment by hand." onchange={(checked) => (draft.resume = checked)} />
               {/if}
+              {#if isDropped}<p data-testid="release-source-dropped" role="status" class="text-xs text-muted-foreground">The project has changed, so your edits were dropped. Review the source, and enter them again if they still apply.</p>{/if}
               {#if isDirty && wrong}<p data-testid="release-source-invalid" class="text-xs text-muted-foreground">{wrong}</p>{/if}
               <div class="flex flex-wrap gap-2">
-                <Button data-testid="save-source" type="submit" size="sm" disabled={isBlocked || !isDirty || wrong !== null}>{busy === "save" ? "Saving…" : "Save source"}</Button>
+                <Button data-testid="save-source" type="submit" size="sm" disabled={isLocked || !isDirty || wrong !== null}>{busy === "save" ? "Saving…" : "Save source"}</Button>
                 {#if isDirty}<Button data-testid="release-source-discard" type="button" size="sm" variant="ghost" disabled={isBlocked} onclick={() => (draft = draftOf(source ?? null))}>Discard changes</Button>{/if}
               </div>
             </form>
@@ -278,7 +345,7 @@
         <Card.Content class="space-y-4">
           {#if source && canSync}
             <div class="space-y-1.5">
-              <Button data-testid="sync-release" size="sm" variant="outline" disabled={isBlocked || isDirty} onclick={sync}><IconRefresh /> {busy === "sync" ? "Syncing…" : "Sync now"}</Button>
+              <Button data-testid="sync-release" size="sm" variant="outline" disabled={isLocked || isDirty} onclick={sync}><IconRefresh /> {busy === "sync" ? "Syncing…" : "Sync now"}</Button>
               {#if isDirty}<p data-testid="sync-release-hint" class="text-xs text-muted-foreground">Save or discard the changes of the source first.</p>{/if}
             </div>
           {/if}
@@ -337,7 +404,7 @@
             {/if}
             {#if canPromote}
               <div class="border-t pt-4">
-                <Button data-testid="promote-release" size="sm" disabled={isBlocked} onclick={askToPromote}><IconRocket /> {busy === "promote" ? "Promoting…" : `Promote ${candidate.tag}`}</Button>
+                <Button data-testid="promote-release" size="sm" disabled={isLocked} onclick={askToPromote}><IconRocket /> {busy === "promote" ? "Promoting…" : `Promote ${candidate.tag}`}</Button>
               </div>
             {/if}
           {/if}
@@ -347,21 +414,22 @@
   {/if}
 </PageFrame>
 
-{#if isSaving}
+{#if saving}
+  {@const asked = saving}
   <ReleasesConfirmDialog testid="save-source-dialog" title="Save this source?" description="This changes how {name} is updated." confirmLabel="Save source" confirmTestid="confirm-save-source"
-    onconfirm={save} onclose={() => (isSaving = false)}>
-    <ul data-testid="save-source-effects" class="list-disc space-y-1 pl-5">{#each effects as effect (effect)}<li>{effect}</li>{/each}</ul>
+    onconfirm={() => save(asked)} onclose={() => (saving = undefined)}>
+    <ul data-testid="save-source-effects" class="list-disc space-y-1 pl-5">{#each asked.effects as effect (effect)}<li>{effect}</li>{/each}</ul>
   </ReleasesConfirmDialog>
 {/if}
 
-{#if review?.candidate}
+{#if review?.source.candidate}
   {@const reviewed = review}
-  {@const waiting = review.candidate}
+  {@const waiting = review.source.candidate}
   <ReleasesConfirmDialog testid="promote-dialog" title="Promote {waiting.tag}?" confirmLabel="Promote {waiting.tag}" confirmTestid="confirm-promote"
     description="It replaces the live version of {name}. What its code writes to the data of the app stays, also if it then fails to start."
     disabled={waiting.requested_grants.length > 0 && !isGranted} onconfirm={() => promote(reviewed)} onclose={() => (review = undefined)}>
     <dl class="grid gap-3">
-      <div><dt class="text-xs text-muted-foreground">Source</dt><dd data-testid="promote-source" class="font-mono text-xs break-all">{reviewed.repository} · {reviewed.asset}</dd></div>
+      <div><dt class="text-xs text-muted-foreground">Source</dt><dd data-testid="promote-source" class="font-mono text-xs break-all">{reviewed.source.repository} · {reviewed.source.asset}</dd></div>
       <div><dt class="text-xs text-muted-foreground">SHA-256</dt><dd data-testid="promote-sha256" class="font-mono text-xs break-all">{waiting.sha256}</dd></div>
       <div><dt class="mb-1 text-xs text-muted-foreground">Access</dt><dd>{@render grants(waiting.requested_grants, waiting.new_grants, "promote-grants")}</dd></div>
     </dl>

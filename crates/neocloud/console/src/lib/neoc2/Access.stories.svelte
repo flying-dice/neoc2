@@ -3,6 +3,7 @@
   import { expect, userEvent, waitFor, within } from "storybook/test";
   import Access from "./Access.svelte";
   import { panel, sent } from "./AccessFixtures";
+  import { GUARDED } from "./api";
 
   /** What one app may use: its grants, settings and secrets. Rendered on a server in memory: no network. */
   const { Story } = defineMeta({ title: "NeoC2/Access", component: Access, parameters: { layout: "fullscreen" } });
@@ -57,13 +58,30 @@
     await expect(page().queryByTestId("access-row-TOKEN")).toBeNull();
   }
 
-  /** Keeps what was typed, for another review. */
+  /** The check before a save never takes the place of the review: what was typed goes, and the page shows what is live now. */
   async function isChanged() {
+    await isRedeployed();
+    await expect(page().getByTestId("grant-neocloud-kv")).not.toBeChecked();
+    await expect(page().getByTestId("save-access")).toBeDisabled();
+  }
+
+  /** The server refuses a change for what was reviewed, which is not live any more. Nothing is sent again by itself. */
+  async function isOvertaken() {
     await addSecret();
+    await click("access-remove-MODE");
     await confirm();
-    await expect(await page().findByTestId("access-page-error")).toHaveTextContent("Review it again");
-    await expect(sent).toEqual([]);
-    await expect(page().getByTestId("access-row-TOKEN")).toBeVisible();
+    await waitFor(() => expect(page().getByTestId("access-page-error")).toHaveTextContent("Nothing has changed"));
+    await waitFor(() => expect(page().getByTestId("grant-neocloud-sql")).toBeEnabled());
+    await expect(sent).toHaveLength(1);
+    await expect(page().getByTestId("grant-neocloud-kv")).not.toBeChecked();
+    await expect(page().queryByTestId("access-row-TOKEN")).toBeNull();
+    await expect(page().queryByTestId("access-row-MODE-changed")).toBeNull();
+    await expect(page().getByTestId("save-access")).toBeDisabled();
+    // After another review, a change is for what is live now.
+    await waitFor(() => userEvent.click(page().getByTestId("grant-neocloud-sql")));
+    await confirm();
+    await expect(await page().findByTestId("access-page-notice")).toHaveTextContent("Access saved");
+    await expect(sent).toHaveLength(2);
   }
 
   /** The secret is gone once it was sent, and the rest stays. Without the secret, the rest is not saved by mistake. */
@@ -177,7 +195,8 @@
 <Story name="Needs a grant" args={panel({ access: failed })} />
 <Story name="Loading" args={panel({ load: "never" })} />
 <Story name="Cannot load" args={panel({ load: "fails" })} />
-<Story name="Read only" args={panel({ without: ["POST /api/apps/{app}/access"] })} />
+<!-- An older server can change access, but not only that of the app that was reviewed. -->
+<Story name="Read only" args={panel({ without: [GUARDED.access] })} />
 <Story name="Unsupported" args={panel({ without: ["GET /api/apps/{app}/access"] })} />
 <Story name="Confirming" args={panel()} play={asks} />
 <Story name="Another version since the review" play={isRemounted}>
@@ -188,6 +207,7 @@
 <Story name="Withdrawal stops the app" args={panel()} play={stops} />
 <Story name="Redeployed since the review" args={panel({ redeployed: true })} play={isRedeployed} />
 <Story name="Changed since the review" args={panel({ changed: true })} play={isChanged} />
+<Story name="Changed while it was sent" args={panel({ overtaken: true })} play={isOvertaken} />
 <Story name="Refused" args={panel({ change: "refused" })} play={isRefused} />
 <Story name="Refused without a secret" args={panel({ change: "refused" })} play={isRefusedWithoutSecret} />
 <Story name="Outcome unknown" args={panel({ change: "unsure" })} play={isUnsure} />

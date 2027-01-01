@@ -14,15 +14,16 @@
 
   const panels = {
     overview: { title: "Overview", Panel: OverviewPanel, needs: undefined },
-    code: { title: "Code", Panel: CodePanel, needs: OPERATIONS.deployment },
-    deployments: { title: "Deployments", Panel: HistoryPanel, needs: OPERATIONS.deployments },
-    logs: { title: "Logs", Panel: LogsPanel, needs: OPERATIONS.logs },
-    invoke: { title: "Test request", Panel: InvokePanel, needs: OPERATIONS.invoke },
+    code: { title: "Code", Panel: CodePanel, needs: [OPERATIONS.deployment] },
+    deployments: { title: "Deployments", Panel: HistoryPanel, needs: [OPERATIONS.deployments] },
+    logs: { title: "Logs", Panel: LogsPanel, needs: [OPERATIONS.logs] },
+    // Either is enough: the panel offers only what the server has.
+    invoke: { title: "Test request", Panel: InvokePanel, needs: [OPERATIONS.invoke, OPERATIONS.invokeIsolated] },
   };
   const shown = $derived(panels[section]);
 </script>
 
-{#if shown.needs && !can(shown.needs)}
+{#if shown.needs && !shown.needs.some((operation) => can(operation))}
   <PageFrame testid="{section}-page" title={shown.title}>
     <EmptyPanel testid="{section}-unsupported" message="This server does not offer this operation." />
   </PageFrame>

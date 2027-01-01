@@ -21,6 +21,8 @@ export type ReleaseSource = {
   live: string | null;
   candidate: Candidate | null;
   problem: string | null;
+  /** Names the state of the app that this was read from. A change names it again, and the server refuses it once that state is gone. */
+  revision?: string;
 };
 
 export type PreviewAnswer = {

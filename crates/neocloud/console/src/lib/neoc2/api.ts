@@ -4,14 +4,31 @@ export type App = {
   path: string;
   state: string;
   version: number;
-  /** Names what is live now, and only that: an app that was removed and made again has another. Only the list has it, and not from every server. */
+  /** Names what is live now with its access and release source, and only that: an app that was removed and made again has another. Not every server has it. */
   revision?: string;
 };
 
-/** Asks the list of apps for their revisions. */
+/** Asks a read for the revision of what it answers. */
 const REVISIONS_HEADER = "X-NeoCloud-Revisions";
-/** Says which revision a replacement is for. */
+/** The reads that can tell it: the list of apps, and the access and the release source of one app. */
+const TELLS_REVISION = /^\/api\/apps(?:\/[^/]+\/(?:access|source))?$/;
+/** Says which revision a change is for. */
 export const REVISION_HEADER = "X-NeoCloud-Revision";
+
+/**
+ * What acts only on the revision that an operator has reviewed. Without one of these, the console does not offer that change:
+ * the older operation acts on whatever has the name by then.
+ */
+export const GUARDED = {
+  remove: "DELETE /api/apps/{app}/guarded",
+  access: "POST /api/apps/{app}/guarded/access",
+  rollback: "POST /api/apps/{app}/guarded/rollback",
+  invoke: "POST /api/apps/{app}/guarded/invoke",
+} as const;
+
+/** The revision of what was read, or `undefined` if the server did not tell a proper one. */
+export const revisionOf = (read: { revision?: unknown } | undefined): string | undefined =>
+  typeof read?.revision === "string" && /^[0-9a-f]{32}$/.test(read.revision) ? read.revision : undefined;
 
 /** What every project panel gets from the shell. */
 export type PanelProps = {
@@ -36,6 +53,9 @@ export class ApiError extends Error {
     super(message);
   }
 }
+
+/** Whether the server did nothing because the app is not what was reviewed. A 409 without this code is about something else. */
+export const isStale = (error: unknown): boolean => error instanceof Error && "code" in error && error.code === "stale_revision";
 
 export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -65,7 +85,7 @@ export function connect(token: string, onunauthorized: () => void, transport: Tr
 
     const headers = new Headers(init.headers);
     headers.set("authorization", `Bearer ${token}`);
-    if (url.pathname === "/api/apps" && (init.method ?? "GET").toUpperCase() === "GET") headers.set(REVISIONS_HEADER, "1");
+    if (TELLS_REVISION.test(url.pathname) && (init.method ?? "GET").toUpperCase() === "GET") headers.set(REVISIONS_HEADER, "1");
     if (typeof init.body === "string" && !headers.has("content-type")) headers.set("content-type", "application/json");
 
     let response: Response;

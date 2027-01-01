@@ -10,6 +10,8 @@ export type Access = {
   settings: Record<string, Kind>;
   pending: boolean;
   problem: string | null;
+  /** What this was read from, so that a change is for exactly that. Not every server tells it. */
+  revision?: string;
 };
 export type Kind = "plain" | "secret";
 
@@ -23,11 +25,6 @@ export type Change = {
   settings?: Record<string, string | null>;
   secrets?: Record<string, string | null>;
 };
-
-export type Version = { version: number; live: boolean; deployed_at: string };
-
-/** An access as an operator has reviewed it. `deployedAt` tells an app from another one that was deployed under its name since. */
-export type Reviewed = { access: Access; deployedAt: string | undefined };
 
 export const ENV = "@neocloud/env";
 export const MOST_VALUES = 64;
@@ -100,16 +97,6 @@ export function unmetAfter(access: Access, change: Change): string[] {
   const granted = new Set([...access.granted, ...(change.grant ?? [])]);
   for (const name of change.withdraw ?? []) granted.delete(name);
   return access.requested.filter((name) => !granted.has(name));
-}
-
-export const isSameApp = (one: Reviewed, other: Reviewed): boolean =>
-  one.access.version === other.access.version && one.deployedAt === other.deployedAt;
-
-/** Whether what was reviewed is still so. New values under the same names cannot be seen, because the server does not tell them. */
-export function isSameAccess(one: Reviewed, other: Reviewed): boolean {
-  const facts = ({ access }: Reviewed) =>
-    JSON.stringify([[...access.requested].sort(), [...access.granted].sort(), Object.entries(access.settings).sort(([a], [b]) => (a < b ? -1 : 1))]);
-  return isSameApp(one, other) && facts(one) === facts(other);
 }
 
 /**

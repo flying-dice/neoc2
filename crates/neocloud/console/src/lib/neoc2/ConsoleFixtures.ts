@@ -11,6 +11,8 @@ const operations = [
   "POST /api/apps/{app}/rollback", "GET /api/apps/{app}/logs", "POST /api/apps/{app}/invoke", "POST /api/apps/{app}/invoke-isolated",
   "GET /api/apps/{app}/access", "POST /api/apps/{app}/access", "GET /api/apps/{app}/source", "POST /api/apps/{app}/source",
   "POST /api/apps/{app}/sync", "POST /api/apps/{app}/preview", "POST /api/apps/{app}/promote",
+  "DELETE /api/apps/{app}/guarded", "POST /api/apps/{app}/guarded/access", "POST /api/apps/{app}/guarded/source", "POST /api/apps/{app}/guarded/sync",
+  "POST /api/apps/{app}/guarded/promote", "POST /api/apps/{app}/guarded/rollback", "POST /api/apps/{app}/guarded/invoke",
 ];
 
 const app = (name: string, state: string, version: number): App => ({ name, path: `/apps/${name}/`, state, version });
@@ -36,12 +38,12 @@ export type Options = {
 export function serverInMemory(options: Options = {}): Transport {
   let now = options.apps ?? apps;
   const supported = options.can ?? operations;
-  /** A new one each time that something goes live, and never one from before. */
+  /** A new one each time that something goes live or its access changes, and never one from before. */
   let made = 0;
   const nextRevision = () => (++made).toString(16).padStart(32, "0");
   const revisions = new Map(now.map((one) => [one.name, nextRevision()]));
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-  const refuse = (status: number, error: string) => json({ error }, status);
+  const refuse = (status: number, error: string, code?: string) => json({ error, code }, status);
 
   return async (path, init) => {
     const method = init.method ?? "GET";
@@ -61,8 +63,14 @@ export function serverInMemory(options: Options = {}): Transport {
       return options.listProblem ? refuse(500, options.listProblem) : json({ apps: isAsked ? now.map((one) => ({ ...one, revision: revisions.get(one.name) })) : now });
     }
 
-    const [, name, rest = ""] = /^\/api\/apps\/([^/]+)(\/.*)?$/.exec(pathname) ?? [];
+    const [, name, guarded, rest = ""] = /^\/api\/apps\/([^/]+)(\/guarded(?=\/|$))?(\/.*)?$/.exec(pathname) ?? [];
     const found = now.find((one) => one.name === name);
+    if (guarded) {
+      if (!supported.includes(`${method} /api/apps/{app}/guarded${rest}`)) return refuse(404, `this server has no \`${pathname}\``);
+      const revision = new Headers(init.headers).get("x-neocloud-revision") ?? "";
+      if (!/^[0-9a-f]{32}$/.test(revision)) return refuse(400, "a guarded request has to name the revision that it is for");
+      if (!found || revisions.get(found.name) !== revision) return refuse(409, `\`${name}\` is not what it was: nothing has changed`, "stale_revision");
+    }
     if (method === "POST" && (rest === "/deployments" || rest === "/create" || rest === "/replace") && name) {
       if (rest === "/create" && found) return refuse(409, `the name \`${name}\` is taken: nothing has changed`);
       if (rest === "/replace") {
@@ -103,7 +111,9 @@ export function serverInMemory(options: Options = {}): Transport {
       return json({ logs: [...(problem ? [problem] : []), { id: 3, at, level: "info", event: "deployed", version: found.version, message: `version ${found.version} is live` }] });
     }
     if (rest === "/access") {
-      return json({ name, version: found.version, state: found.state, requested: ["@neocloud/http", "@neocloud/kv"], granted: ["@neocloud/http", "@neocloud/kv"], unmet: [], unused: [], settings: { MODE: "plain", API_KEY: "secret" }, pending: false, problem: null });
+      if (method === "POST") revisions.set(found.name, nextRevision());
+      const isAsked = Boolean(guarded) || (method === "GET" && new Headers(init.headers).get("x-neocloud-revisions") === "1" && supported.includes("POST /api/apps/{app}/guarded/access"));
+      return json({ ...(isAsked && { revision: revisions.get(found.name) }), name, version: found.version, state: found.state, requested: ["@neocloud/http", "@neocloud/kv"], granted: ["@neocloud/http", "@neocloud/kv"], unmet: [], unused: [], settings: { MODE: "plain", API_KEY: "secret" }, pending: false, problem: null });
     }
     if (rest === "/invoke") return json({ outcome: "answered", version: found.version, live: true, status: 200, headers: { "content-type": "text/plain" }, body: "hello", binary: false, truncated: false });
     if (rest === "/invoke-isolated") {
@@ -117,7 +127,9 @@ export function serverInMemory(options: Options = {}): Transport {
   };
 }
 
-/** A server without releases, access, test requests and the safe creation of an app. It can still replace one safely. */
-export const olderOperations = operations.filter((operation) => !/create|access|source|sync|preview|promote|invoke/.test(operation));
+/** A server from before the guarded operations. It has the older ones, which the console does not use. */
+export const unguardedOperations = operations.filter((operation) => !operation.includes("/guarded"));
+/** A server without releases, access, test requests and the safe creation of an app too. It can still replace one safely. */
+export const olderOperations = unguardedOperations.filter((operation) => !/create|access|source|sync|preview|promote|invoke/.test(operation));
 /** A server from before the safe replacement of an app too. */
 export const oldestOperations = olderOperations.filter((operation) => !operation.endsWith("/replace"));

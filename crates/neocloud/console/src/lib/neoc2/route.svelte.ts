@@ -11,7 +11,6 @@ export const sections = [
 export const sectionGroups = ["Build", "Activity"] as const;
 /** Replaces only the live version that its revision names. Without it, no new version is offered: a plain deployment could bring back an app that was removed. */
 export const REPLACE = "POST /api/apps/{app}/replace";
-export const REMOVE = "DELETE /api/apps/{app}";
 
 export type Section = (typeof sections)[number]["id"];
 /** What a project's page shows: a section, or the form for its next version. */

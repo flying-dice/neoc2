@@ -7,7 +7,7 @@
   import Notice from "$lib/components/atoms/Notice.svelte";
   import EmptyPanel from "$lib/components/molecules/EmptyPanel.svelte";
   import { cn } from "$lib/utils";
-  import type { App, PanelProps } from "./api";
+  import { type App, GUARDED, type PanelProps } from "./api";
   import Access from "./Access.svelte";
   import ConsoleRemove from "./ConsoleRemove.svelte";
   import ConsoleState from "./ConsoleState.svelte";
@@ -15,7 +15,7 @@
   import Deploy from "./Deploy.svelte";
   import Inspect from "./Inspect.svelte";
   import Releases from "./Releases.svelte";
-  import { type ProjectView, REMOVE, REPLACE, projectHref, sections, titleOf } from "./route.svelte";
+  import { type ProjectView, REPLACE, projectHref, sections, titleOf } from "./route.svelte";
 
   /** One project: what it is, what can be done to it, and the panel for `view`. */
   let { app, view, notice, api, can, refresh, unconfirmed, oncomplete, onremoved }: PanelProps & {
@@ -53,7 +53,7 @@
       {#if can(REPLACE)}
         <Button data-testid="deploy-project" size="sm" href={projectHref(app.name, "deploy")} aria-current={view === "deploy" ? "page" : undefined}><IconRocket />Deploy</Button>
       {/if}
-      {#if can(REMOVE)}<ConsoleRemove {app} {api} {refresh} {onremoved} />{/if}
+      {#if can(GUARDED.remove)}<ConsoleRemove {app} {api} {refresh} {onremoved} />{/if}
     </div>
   </div>
 
