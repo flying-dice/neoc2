@@ -21,6 +21,7 @@ Feature: Find out why a release fails
   | `GET /api/apps/NAME/deployments/VERSION/code` | Shows the Luau files of that version with their source, and no other file.                  |
   | `GET /api/apps/NAME/logs`                 | Lists what has happened lately, the newest first. `?limit=10` gives fewer.                      |
   | `POST /api/apps/NAME/invoke`              | Sends one request to a version, live or not, and shows the answer.                              |
+  | `POST /api/apps/NAME/invoke-isolated`     | Does the same, but never to the live version. Answers 409 if the version is live.               |
 
   [The contract](../../docs/neocloud-api.md#find-out-what-is-wrong) has all fields. The [operations to deploy, list, go back and remove](029-release-and-roll-back-an-app.feature) stay as they are.
 
@@ -222,6 +223,20 @@ Feature: Find out why a release fails
     And `GET /apps/apps/` answers 200 with "two shows two and has two"
     And the versions of `apps` are `2 (live), 1`
 
+  Scenario: An isolated test never reaches the live version
+    Given I deploy the folder `good` as `shop`
+    And I deploy the folder `good` as `shop`
+    When I send `POST /api/apps/shop/invoke-isolated` with the token and the body `{"version":1,"path":"/a"}`
+    Then the API answers 200 with `{"binary":false,"body":"good /a","headers":{"content-type":"text/html"},"live":false,"outcome":"answered","status":200,"truncated":false,"version":1}`
+    When I send `POST /api/apps/shop/invoke-isolated` with the token and the body `{"version":2}`
+    Then the API answers 409 with `{"error":"this version is live, so it cannot be tested in isolation"}`
+    # It was not live when the operator chose it.
+    When I go back to version 1 of `shop`
+    And I send `POST /api/apps/shop/invoke-isolated` with the token and the body `{"version":1,"path":"/a"}`
+    Then the API answers 409 with `{"error":"this version is live, so it cannot be tested in isolation"}`
+    When I send `POST /api/apps/shop/invoke-isolated` with the token and the body `{}`
+    Then the API answers 400 with `{"error":"an isolated test has to name its `version`"}`
+
   Scenario: A version that is not live gets no database in a test
     Given a file `notes/neocloud.json` containing:
       """
@@ -330,6 +345,8 @@ Feature: Find out why a release fails
       | POST /api/apps/blog/invoke       | {}            | 404    | there is no app `blog`                          |
       | GET /api/apps/shop/deployments/7 |               | 404    | there is no version 7 of `shop`                 |
       | POST /api/apps/shop/invoke       | {"version":7} | 404    | there is no version 7 of `shop`                 |
+      | POST /api/apps/blog/invoke-isolated | {"version":1} | 404 | there is no app `blog`                          |
+      | POST /api/apps/shop/invoke-isolated | {"version":7} | 404 | there is no version 7 of `shop`                 |
       | GET /api/apps/shop/deployments/x |               | 400    | a version is a whole number from 1              |
       | GET /api/apps/shop/logs?limit=0  |               | 400    | `limit` has to be a whole number from 1 to 100  |
       | GET /api/apps/blog/deployments/1/code |          | 404    | there is no app `blog`                          |
@@ -349,6 +366,9 @@ Feature: Find out why a release fails
     And the server names the operation `GET /api/apps/{app}/logs`
     And the server names the operation `GET /api/apps/{app}/deployments/{version}/code`
     And the server names the operation `POST /api/apps/{app}/deployments`
+    And the server names the operation `POST /api/apps/{app}/create`
+    And the server names the operation `POST /api/apps/{app}/invoke`
+    And the server names the operation `POST /api/apps/{app}/invoke-isolated`
     And the server names the operation `DELETE /api/apps/{app}`
     And the server has each operation that it names
 
@@ -367,3 +387,5 @@ Feature: Find out why a release fails
       | GET /api/apps/shop/deployments/1/code | Authorization: Bearer guessed |
       | GET /api/apps/shop/logs          | Authorization: Bearer guessed |
       | POST /api/apps/shop/invoke       | Authorization: Bearer guessed |
+      | POST /api/apps/shop/invoke-isolated | Authorization: Bearer guessed |
+      | POST /api/apps/shop/create       | Authorization: Bearer guessed |

@@ -12,6 +12,7 @@ Feature: Deploy an app
   | Request                            | What it does                                                                                    |
   | ---------------------------------- | ----------------------------------------------------------------------------------------------- |
   | `POST /api/apps/NAME/deployments`  | Deploys the app in the body, a `.tar.gz` with `main.luau` at its top. Answers 201 once it runs. |
+  | `POST /api/apps/NAME/create`       | Does the same, but only for a new app. Answers 409 if the name is taken.                        |
   | `GET /api/apps`                    | Lists the apps: path, live version, and whether each is `starting`, `running` or has `failed`.  |
   | `DELETE /api/apps/NAME`            | Removes an app and all its versions, but not its data. Answers 204.                             |
 
@@ -20,7 +21,8 @@ Feature: Deploy an app
 
   Answers are JSON. A refusal is `{"error": "..."}`, with 400 for a name that no app can have, 401 without the token, 404 for an app that is not there, 422 for an app that cannot
   run, and 500 if PostgreSQL fails. Then the server goes on with the apps and files that it had. Only if PostgreSQL does not confirm a change, the answer says to send it again. A deployment under the name of
-  another app takes its place, once the new one runs, as [its next version](029-release-and-roll-back-an-app.feature).
+  another app takes its place, once the new one runs, as [its next version](029-release-and-roll-back-an-app.feature). Who wants a new app uses `create` instead. The server looks
+  whether the name is free when the change has its turn, so of two that create the same name at once, only one succeeds. An app that only has [a source](043-follow-the-releases-of-an-app.feature) has its name too.
 
   When the server starts, its apps start one after the other, each loaded from the database when it has its turn. One that cannot be loaded or does not start has `failed`, and
   the others start. A request for one that has not started yet waits for up to 10 seconds, and then gets 503. Only if the server cannot read which apps there are, it does not
@@ -71,6 +73,24 @@ Feature: Deploy an app
     Then `GET /apps/shop/` answers 200 with "other"
     When the server starts again
     Then `GET /apps/shop/` answers 200 with "other"
+
+  Scenario: A new app does not take the place of another one
+    Given I deploy the folder `hello` as `shop`
+    When I send `POST /api/apps/shop/create`
+    Then the API answers 409 with `{"error":"the name `shop` is taken: nothing has changed"}`
+    And `GET /apps/shop/` answers 200 with "Hello"
+    When I send `GET /api/apps/shop`
+    Then the API answers 200 with `{"name":"shop","path":"/apps/shop/","problem":null,"state":"running","version":1}`
+    When I send `DELETE /api/apps/shop`
+    And I send `POST /api/apps/shop/create`
+    # The name is free again, so the server looks at the body, which is empty.
+    Then the API answers 422 with `{"error":"shop: this is no `.tar.gz`, or a part of it is missing"}`
+
+  Scenario: A new app does not get the source of another one
+    When I send `POST /api/apps/shop/source` with the token and the body `{"repository":"flying-dice/shop","asset":"shop.tar.gz"}`
+    Then the API answers 200
+    When I send `POST /api/apps/shop/create`
+    Then the API answers 409 with `{"error":"the name `shop` is taken: nothing has changed"}`
 
   Scenario: Operators list and remove apps
     Given I deploy the folder `hello` as `shop`
