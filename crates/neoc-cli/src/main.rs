@@ -72,7 +72,7 @@ const USAGE: &str = "\
 usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT...]
        neoc --forget FILE
        neoc init [FOLDER]
-       neoc eval [FLAG...] CODE [ARGUMENT...]
+       neoc eval [FLAG...] [--] CODE [ARGUMENT...]
        neoc install [ARGUMENT...]
        neoc bundle [ARGUMENT...]
        neoc build [ARGUMENT...]

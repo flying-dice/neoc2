@@ -45,7 +45,7 @@ neoc eval 'print(1 + 1)'
 neoc test tests/price.luau tests/stock.luau
 ```
 
-`neoc eval [FLAG...] CODE [ARGUMENT...]` runs `CODE` as a script in the current folder, where `require` starts.
+`neoc eval [FLAG...] [--] CODE [ARGUMENT...]` runs `CODE` as a script in the current folder, where `require` starts. Use `--` before code that begins with a dash, including a comment.
 
 - It shows what the code prints, and not the value of an expression.
 - The code gets `(eval)` and the arguments as `...`. Errors call it `(eval)` too, as in `./(eval):1: no pears`.
