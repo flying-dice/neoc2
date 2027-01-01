@@ -174,7 +174,8 @@ async fn from_before_versions(world: &mut World, app: String) {
     let change = format!(
         "DROP VIEW neocloud.app_files; {OLDER_TABLE}
         INSERT INTO neocloud.app_files SELECT app, path, content FROM neocloud.version_files;
-        DROP TABLE neocloud.version_files, neocloud.versions"
+        DROP TABLE neocloud.feeds, neocloud.version_releases, neocloud.policies,
+            neocloud.version_files, neocloud.versions"
     );
     sqlx::raw_sql(sqlx::AssertSqlSafe(change))
         .execute(&mut connection)
