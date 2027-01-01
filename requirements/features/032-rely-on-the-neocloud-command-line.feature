@@ -102,7 +102,9 @@ Feature: Rely on the neocloud command line
       And stderr is empty
       And stdout contains "created main.luau and neocloud.json for the app hello"
       And stdout contains "Start it with: neocloud dev "
-      And stdout contains "/apps/hello/"
+      # These steps set `NEOCLOUD_LISTEN` to port 0, so only `neocloud dev` can say which one it gets.
+      And stdout contains "Then open the URL that it prints, which ends with /apps/hello/"
+      And stdout does not contain "http://"
       When I run `neocloud dev projects/hello`
       Then NeoCloud says that `hello` is at `/apps/hello/`
       And `GET /apps/hello/` answers 200 with "Hello from NeoCloud"

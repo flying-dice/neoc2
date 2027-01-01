@@ -122,23 +122,35 @@ fn run() -> Outcome<()> {
             let app = App::from_folder(&folder)?;
             match runtime()?.block_on(dev(app, folder, &address(listen)))? {}
         }
-        Command::Init(folder) => tell(&init(&folder)?),
+        Command::Init(folder) => tell(&init(&folder, &address(None))?),
         Command::Serve => match runtime()?.block_on(serve(&address(listen)))? {},
     }
     Ok(())
 }
 
-/// Writes a first app, and returns what to do with it.
-fn init(folder: &Path) -> Result<String, String> {
+/// Writes a first app, and returns what to do with it. `address` is where `neocloud dev` will listen.
+fn init(folder: &Path, address: &str) -> Result<String, String> {
     let name = init::create(folder)?;
+    let path = http::path_of(&name);
+    let open = if has_port_zero(address) {
+        format!("Then open the URL that it prints, which ends with {path}")
+    } else {
+        format!("Then open: http://{address}{path}")
+    };
     Ok(format!(
-        "created {} and {} for the app {name}\nStart it with: neocloud dev {}\nThen open: http://{}{}",
+        "created {} and {} for the app {name}\nStart it with: neocloud dev {}\n{open}",
         app::MAIN,
         manifest::FILE,
         new_files::as_argument(folder),
-        address(None),
-        http::path_of(&name)
     ))
+}
+
+/// With it, the system chooses a free port only once the server listens. It can also be written as `00`.
+fn has_port_zero(address: &str) -> bool {
+    let port = address
+        .rsplit_once(':')
+        .map(|(_, port)| port.parse::<u16>());
+    port == Some(Ok(0))
 }
 
 /// Goes on if nobody can read it.
@@ -394,6 +406,27 @@ mod tests {
         }
         let empty = Arguments::parse(["init", ""].into_iter().map(OsString::from));
         assert_eq!(empty, Err("FOLDER is empty".to_owned()));
+    }
+
+    #[test]
+    fn a_new_app_names_its_url_only_if_the_port_is_known() {
+        let parent = tempfile::tempdir().unwrap();
+        let cases = [
+            (DEFAULT_ADDRESS, "Then open: http://127.0.0.1:8080/apps/"),
+            ("[::1]:80", "Then open: http://[::1]:80/apps/"),
+            ("localhost:08080", "Then open: http://localhost:08080/apps/"),
+            ("127.0.0.1:0", "Then open the URL that it prints"),
+            ("127.0.0.1:0000", "Then open the URL that it prints"),
+            ("[::1]:00", "Then open the URL that it prints"),
+            ("localhost:0", "Then open the URL that it prints"),
+        ];
+        for (index, (address, start)) in cases.into_iter().enumerate() {
+            let folder = parent.path().join(format!("shop{index}"));
+            let text = init(&folder, address).unwrap();
+            let last = text.lines().last().unwrap();
+            assert!(last.starts_with(start), "{address}: {last}");
+            assert!(last.ends_with(&format!("/apps/shop{index}/")), "{last}");
+        }
     }
 
     #[test]
