@@ -1,4 +1,5 @@
 //! Puts the modules of Lute's `@std` that apps get into the program, if the build says where they are: BUNDLE.md
+//! Also checks that the files of the console are there, which `src/console.rs` puts into the program.
 
 use std::{
     env, fs,
@@ -6,6 +7,8 @@ use std::{
 };
 
 const VARIABLE: &str = "NEOCLOUD_LUAU_BUNDLE";
+/// What `console/scripts/pack.mjs` writes. It is checked in, so that this build needs neither Node nor Bun.
+const CONSOLE: &str = "console.tar.gz";
 
 /// All that is read of the folder. The other modules of `@std` need one that apps do not get, and `src/library.rs` has their names.
 const FILES: [&str; 17] = [
@@ -30,8 +33,15 @@ const FILES: [&str; 17] = [
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
+    println!("cargo::rerun-if-changed={CONSOLE}");
     println!("cargo::rerun-if-env-changed={VARIABLE}");
     println!("cargo::rustc-check-cfg=cfg(neocloud_bundle)");
+
+    assert!(
+        Path::new(CONSOLE).is_file(),
+        "crates/neocloud/{CONSOLE} is missing. Get it from Git, or make it in crates/neocloud/console: \
+         bun install --frozen-lockfile && bun run build && node scripts/pack.mjs"
+    );
 
     let files = match env::var_os(VARIABLE) {
         Some(folder) => {

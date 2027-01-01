@@ -6,6 +6,7 @@ mod app;
 mod apps;
 mod assets;
 mod body;
+mod console;
 mod crypto;
 mod database;
 mod deployments;
@@ -47,6 +48,7 @@ use std::{
 };
 
 use app_databases::AppDatabases;
+use axum::Router;
 use luau_vm::CountingAllocator;
 use neoc_packages::new_files;
 use sqlx::postgres::PgConnectOptions;
@@ -55,7 +57,7 @@ use tokio::net::TcpListener;
 use crate::{
     app::{App, Version},
     apps::Apps,
-    deployments::Deployments,
+    deployments::{Deployments, Store},
     kv_store::KvStore,
     policy::{SECRET_KEY_VARIABLE, SecretKey},
     postgres::Postgres,
@@ -365,8 +367,18 @@ async fn serve(address: &str) -> Outcome<Infallible> {
     let deployments = Arc::new(Deployments::new(apps.clone(), store, key));
     deployments.restore().await.map_err(failed)?;
     say_where("NeoCloud", &listener, "/")?;
-    let router = api::router(deployments, token).fallback_service(http::router(apps));
-    http::serve(listener, router).await
+    http::serve(listener, router(deployments, token, apps)?).await
+}
+
+/// The API, the console, and the apps for everything else.
+fn router<S: Store>(
+    deployments: Arc<Deployments<S>>,
+    token: String,
+    apps: Arc<Apps>,
+) -> io::Result<Router> {
+    // The check of the token is only on the routes of the API, so everyone can load the console.
+    let router = api::router(deployments, token).merge(console::router()?);
+    Ok(router.fallback_service(http::router(apps)))
 }
 
 fn say_where(what: &str, listener: &TcpListener, path: &str) -> io::Result<()> {

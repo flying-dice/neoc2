@@ -18,6 +18,7 @@ Feature: Find out why a release fails
   | `GET /api/capabilities`                   | Lists the operations of the server and its limits.                                              |
   | `GET /api/apps/NAME`                      | Shows an app: its state, its live version, and the last change if that has failed.              |
   | `GET /api/apps/NAME/deployments/VERSION`  | Shows a version that is kept: its times, its modules, and the paths and sizes of its files.     |
+  | `GET /api/apps/NAME/deployments/VERSION/code` | Shows the Luau files of that version with their source, and no other file.                  |
   | `GET /api/apps/NAME/logs`                 | Lists what has happened lately, the newest first. `?limit=10` gives fewer.                      |
   | `POST /api/apps/NAME/invoke`              | Sends one request to a version, live or not, and shows the answer.                              |
 
@@ -152,6 +153,36 @@ Feature: Find out why a release fails
     Then the API answers 200, apart from the times, with `{"apis":["@neocloud/http"],"deployed_at":"0000-00-00T00:00:00Z","entry":"main.luau","files":[{"bytes":75,"path":"main.luau"},{"bytes":30,"path":"neocloud.json"}],"live":false,"live_at":"0000-00-00T00:00:00Z","version":1}`
     When I send `GET /api/apps/shop/deployments/2`
     Then the API answers 200, apart from the times, with `{"apis":null,"deployed_at":"0000-00-00T00:00:00Z","entry":"main.luau","files":[{"bytes":88,"path":"main.luau"}],"live":true,"live_at":"0000-00-00T00:00:00Z","version":2}`
+
+  Scenario: A developer reads the code of exactly the version that they ask for
+    Given a file `shop/neocloud.json` containing:
+      """
+      { "apis": ["neocloud:http"], "vars": { "KEY": "hunter2" } }
+      """
+    And a file `shop/main.luau` containing:
+      """
+      require("neocloud:http").on_request(require("./lib/answer"))
+      """
+    And a file `shop/lib/answer.luau` containing:
+      """
+      return function() return "one" end
+      """
+    And a file `shop/public/index.html` containing:
+      """
+      <p>a page</p>
+      """
+    And I deploy the folder `shop` as `shop`
+    And a file `shop/lib/answer.luau` containing:
+      """
+      return function() return "two" end
+      """
+    And I deploy the folder `shop` as `shop`
+    When I send `GET /api/apps/shop/deployments/1/code`
+    Then the API answers 200 with `{"files":[{"path":"lib/answer.luau","source":"return function() return \"one\" end\n"},{"path":"main.luau","source":"require(\"neocloud:http\").on_request(require(\"./lib/answer\"))\n"}]}`
+    And that answer has the header `cache-control: no-store`
+    When I send `GET /api/apps/shop/deployments/2/code`
+    Then the API answers 200 with `{"files":[{"path":"lib/answer.luau","source":"return function() return \"two\" end\n"},{"path":"main.luau","source":"require(\"neocloud:http\").on_request(require(\"./lib/answer\"))\n"}]}`
+    And that answer has the header `cache-control: no-store`
 
   Scenario: A test of a version that is not live leaves the live one as it is
     Given a file `desktop/neocloud.json` containing:
@@ -301,6 +332,9 @@ Feature: Find out why a release fails
       | POST /api/apps/shop/invoke       | {"version":7} | 404    | there is no version 7 of `shop`                 |
       | GET /api/apps/shop/deployments/x |               | 400    | a version is a whole number from 1              |
       | GET /api/apps/shop/logs?limit=0  |               | 400    | `limit` has to be a whole number from 1 to 100  |
+      | GET /api/apps/blog/deployments/1/code |          | 404    | there is no app `blog`                          |
+      | GET /api/apps/shop/deployments/7/code |          | 404    | there is no version 7 of `shop`                 |
+      | GET /api/apps/shop/deployments/x/code |          | 400    | a version is a whole number from 1              |
 
   Scenario: The logs of an app go with it
     Given I deploy the folder `good` as `shop`
@@ -313,6 +347,7 @@ Feature: Find out why a release fails
     When I send `GET /api/capabilities`
     Then the API answers 200
     And the server names the operation `GET /api/apps/{app}/logs`
+    And the server names the operation `GET /api/apps/{app}/deployments/{version}/code`
     And the server names the operation `POST /api/apps/{app}/deployments`
     And the server names the operation `DELETE /api/apps/{app}`
     And the server has each operation that it names
@@ -328,5 +363,7 @@ Feature: Find out why a release fails
       | GET /api/capabilities            | X-Kind: none                  |
       | GET /api/apps/shop               | X-Kind: none                  |
       | GET /api/apps/shop/deployments/1 | X-Kind: none                  |
+      | GET /api/apps/shop/deployments/1/code | X-Kind: none                  |
+      | GET /api/apps/shop/deployments/1/code | Authorization: Bearer guessed |
       | GET /api/apps/shop/logs          | Authorization: Bearer guessed |
       | POST /api/apps/shop/invoke       | Authorization: Bearer guessed |

@@ -250,6 +250,15 @@ Feature: Decide what an app may use
     # It is not live, so it gets no values of the operator and there is nothing to hide.
     Then the API answers 200 with `{"binary":false,"body":"default nil","headers":{"content-type":"text/plain; charset=utf-8"},"live":false,"outcome":"answered","status":200,"truncated":false,"version":1}`
 
+  Scenario: The code of an app has no value of an operator
+    Given I deploy the folder `shop` as `shop`
+    When I change the access of `shop` with `{"settings":{"MODE":"mode-7734"},"secrets":{"API_KEY":"key-7734"}}`
+    And I send `GET /api/apps/shop/deployments/1/code`
+    Then the API answers 200
+    And that answer names `tells {env.get(`
+    And that answer does not have "-7734"
+    And that answer does not name `neocloud.json`
+
   Scenario Outline: Native code cannot be granted
     Given I deploy the folder `shop` as `shop`
     When I change the access of `shop` with `{"grant":["<capability>"]}`
