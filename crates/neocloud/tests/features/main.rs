@@ -215,6 +215,7 @@ fn cores() -> usize {
 }
 
 #[given(regex = "^a file `(.+)` containing:$")]
+#[when(regex = "^I save the file `(.+)` containing:$")]
 fn a_file(world: &mut World, file: String, step: &Step) {
     let path = world.dir.path().join(file);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -280,6 +281,33 @@ fn answers(world: &mut World, path: String, status: u16, body: String) {
 fn answers_with_file(world: &mut World, path: String, file: String) {
     let expected = fs::read_to_string(world.dir.path().join(file)).unwrap();
     assert_eq!(world.check("GET", &path, "", "", 200), expected);
+}
+
+/// Asks again until the answer is this one, as after a change of the app's files.
+fn soon_answers(world: &World, path: &str, status: u16, body: &str) {
+    const LONGEST_WAIT: Duration = Duration::from_secs(20);
+
+    let address = world.server().address();
+    let start = Instant::now();
+    loop {
+        let response = request(&address, "GET", path, "", b"");
+        if response.status == status && response.body == body {
+            return;
+        }
+        assert!(start.elapsed() < LONGEST_WAIT, "{response:?}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[then(regex = "^soon `GET (.+)` answers ([0-9]+) with \"(.*)\"$")]
+fn soon_answers_with(world: &mut World, path: String, status: u16, body: String) {
+    soon_answers(world, &path, status, &body);
+}
+
+#[then(regex = "^soon `GET (.+)` answers with the file `(.+)`$")]
+fn soon_answers_with_file(world: &mut World, path: String, file: String) {
+    let expected = fs::read_to_string(world.dir.path().join(file)).unwrap();
+    soon_answers(world, &path, 200, &expected);
 }
 
 #[then(regex = "^([0-9]+) times `GET (.+)` answers ([0-9]+) with \"(.*)\"$")]
@@ -417,6 +445,13 @@ fn stderr_contains(world: &mut World, text: String) {
         assert!(start.elapsed() < LONGEST_WAIT, "{all}");
         thread::sleep(Duration::from_millis(10));
     }
+}
+
+#[then(regex = "^([0-9]+) seconds later stderr still has \"(.+)\" only once$")]
+fn stderr_has_once(world: &mut World, seconds: u64, text: String) {
+    thread::sleep(Duration::from_secs(seconds));
+    let stderr = world.server().stderr.lock().unwrap().clone();
+    assert_eq!(stderr.matches(&text).count(), 1, "{stderr}");
 }
 
 #[then(regex = "^as many requests as there are cores to `(.+)` answer ([0-9]+)$")]

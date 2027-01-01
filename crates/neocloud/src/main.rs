@@ -18,6 +18,7 @@ mod platform;
 mod postgres;
 mod query;
 mod queue;
+mod reload;
 mod running;
 mod sandbox;
 mod services;
@@ -49,6 +50,7 @@ use crate::{
     deployments::Deployments,
     kv_store::KvStore,
     postgres::Postgres,
+    reload::Reload,
 };
 
 /// So that Luau collects large values of Rust in time.
@@ -79,7 +81,7 @@ Runs apps on a server.
 {USAGE}
 
 commands:
-  dev FOLDER  answers requests with the app in FOLDER
+  dev FOLDER  answers requests with the app in FOLDER, and loads it again when its files change
   serve       answers with all apps that are deployed to it, and has the API to deploy them
 
 flags:
@@ -114,7 +116,7 @@ fn run() -> Outcome<()> {
         Command::Version => tell(concat!("neocloud ", env!("CARGO_PKG_VERSION"))),
         Command::Dev(folder) => {
             let app = App::from_folder(&folder)?;
-            match runtime()?.block_on(dev(app, &address(listen)))? {}
+            match runtime()?.block_on(dev(app, folder, &address(listen)))? {}
         }
         Command::Serve => match runtime()?.block_on(serve(&address(listen)))? {},
     }
@@ -270,13 +272,16 @@ async fn listen(
     Ok((listener, Arc::new(apps)))
 }
 
-async fn dev(app: App, address: &str) -> Outcome<Infallible> {
+/// `app` is from `folder`.
+async fn dev(app: App, folder: PathBuf, address: &str) -> Outcome<Infallible> {
     let (listener, apps) = listen(address, database()?, KvStore::in_memory()).await?;
+    let app = Arc::new(app);
     let name = app.name.clone();
-    let running = apps.start(Arc::new(app)).await;
+    let running = apps.start(app.clone()).await;
     let running = running.map_err(|problem| problem.to_string())?;
     apps.activate(name.clone(), Version::FIRST, running).await;
     say_where(&name.to_string(), &listener, &http::path_of(&name))?;
+    tokio::spawn(Reload::new(apps.clone(), app, folder).keep_up());
     http::serve(listener, http::router(apps)).await
 }
 
