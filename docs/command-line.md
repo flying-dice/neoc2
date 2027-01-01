@@ -4,6 +4,7 @@ What `neoc` and `neocloud` promise to people and CI. The features
 [031](../requirements/features/031-rely-on-the-command-line.feature) and
 [032](../requirements/features/032-rely-on-the-neocloud-command-line.feature) test it, and
 [039](../requirements/features/039-try-code-and-run-tests.feature) tests `neoc eval` and `neoc test`.
+[040](../requirements/features/040-hand-over-a-program.feature) covers bundles.
 
 ## Streams
 
@@ -68,9 +69,11 @@ Both take the flags `--allow`, `-A`, `--no-prompt` and `--no-native` behind the 
 ## Arguments
 
 - The flags of `neoc` come before the script. All that is behind the script is the script's, also `--help`, `--version` and `--`.
-- As the first argument, a command wins over a file of the same name. `neoc install` installs packages, and `neoc ./install` runs the script `install`. The same goes for `eval`, `package` and `test`.
+- As the first argument, a command wins over a file of the same name. `neoc install` installs packages, and `neoc ./install` runs the script `install`. The same goes for `build`, `bundle`, `eval`, `package` and `test`.
 - In automation, call a script by `./name` or with its ending, such as `install.luau`. Neither can become a command.
-- `-h`, `--help`, `-V` and `--version` work for `neoc`, `neoc eval`, `neoc install`, `neoc package`, `neoc test`, `neocloud`, `neocloud dev` and `neocloud serve`.
+- `-h`, `--help`, `-V` and `--version` work for `neoc`, `neoc build`, `neoc bundle`, `neoc eval`, `neoc install`, `neoc package`, `neoc test`, `neocloud`, `neocloud dev` and `neocloud serve`.
+- The flags of `neoc bundle` and `neoc build` can come before or behind the script, because they run nothing.
+- A bundle runs like a script, as `neoc shop.neoc ARGUMENT...`. All arguments of a program from `neoc build` are its script's. The first value of `...` is then the name that the program was started by.
 
 ## Permissions
 
@@ -86,6 +89,25 @@ Neither of these two allows the other. No name allows all native packages of a l
 
 Any other name with an `@`, such as `@lute/fs`, is an error in `--allow` and `NEOC_ALLOW`, and no script runs. In the `neoc.json` of a project it is a warning, and the rest of the list still counts.
 [What a permission means](../requirements/features/017-decide-what-a-script-may-reach.feature) has more.
+
+## Hand over a program
+
+| Command | What it makes |
+|---|---|
+| `neoc bundle [FLAG]... FILE` | One file with the script and all that it needs, for another `neoc`. Without `--output` it is called like the script, with `.neoc` at the end. |
+| `neoc build [FLAG]... FILE` | A program of them that runs without `neoc`. |
+| `neoc bundle --show BUNDLE` | Nothing. It lists what is in a bundle. |
+
+| Flag | Meaning |
+|---|---|
+| `--asset PATH` | Takes in a file with data, or a folder of them. Can be there several times. |
+| `--include FILE` | Takes in a Luau file that no `require` names as a constant. Can be there several times. |
+| `--root FOLDER` | The folder that all files are in |
+| `--output FILE` | Where the result goes |
+| `--force` | Replaces a file that is there |
+
+The list of what got in is on stdout. If anything is missing or is a native module, the status is 1, stderr says all that is wrong, and no file is made. Neither form grants a permission.
+[The guide](hand-over-a-program.md) has the rules and the limits.
 
 ## `neoc package`
 
@@ -180,7 +202,8 @@ Compared with [`flying-dice/nc/neoc`](https://gitlab.beluga-sirius.ts.net/flying
 | `neoc run FILE`, with flags behind `run` | `neoc FILE`, with flags before `FILE`. There is no `run`. |
 | `neoc run --eval` | [`neoc eval`](#try-code-and-run-tests) |
 | Running a folder or an archive | Not there. |
-| `init`, `compile`, `build`, `bundle`, `github`, `module` | Not there. |
+| `init`, `compile`, `github`, `module` | Not there. |
+| `build`, `bundle` | There, but [with other flags and another format](#hand-over-a-program). |
 | A wrong command line: status 2 | Status 1, as for all else that fails, because pipelines for this `neoc` may count on it. |
 | A word that is no command and no file: status 2 | Status 1. The message says that there is no such command. |
 | `neoc.json`, searched from the current folder, allows what it lists | Searched from the script's folder. What it lists counts once you [accept it at a terminal](../requirements/features/017-decide-what-a-script-may-reach.feature). |
