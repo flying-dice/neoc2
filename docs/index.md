@@ -22,5 +22,5 @@ editorial:
 
 - [Editing Luau scripts](use-an-editor.md)
 - [Commands and exit status](command-line.md)
-- [NeoCloud releases](neocloud-releases.md)
+- [NeoCloud app releases](neocloud-releases.md)
 - [The NeoCloud API](neocloud-api.md)

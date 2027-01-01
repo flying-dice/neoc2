@@ -22,3 +22,7 @@ An independent Luna started at Help home and followed Run your first script (art
 ## VitePress preview
 
 A fresh Luna visited the built site under the project Pages prefix. Help home led to Run your first script, installation, the test section and editor guidance. All five pages returned HTTP 200. The test anchor resolved and the Spotlight PNG decoded at 1440 × 1080. Pass for the local HTTP walkthrough. Live Pages deployment and visual layout remain untested.
+
+## Platform and sharing review
+
+A new Luna approved the rebuilt Home, installation, first script, handover and app release journey after clarification of Apple silicon availability, Linux and Windows build support, and the app release link. This review covered rendered pages only. The proposed shortcut into the hello folder is optional. The handover guide stands alone and uses its own project, so the first script still ends with running and testing the edited file.
