@@ -74,7 +74,7 @@ An app without a `neocloud.json` is a program that calls `serve` of `@lute/net/s
 | List what was deployed | Deployments | | `list_revisions` | **Here:** `GET /api/apps/NAME/deployments` |
 | Go back | Deployments | `rollback` | `rollback_app` | **Here:** `POST /api/apps/NAME/rollback` |
 | Remove an app | Overview | `apps rm` | `delete_app` | **Here:** `DELETE /api/apps/NAME` |
-| Run one folder while working on it | | `dev` | | **Here:** `neocloud dev FOLDER`. Several folders, and loading again on each save: planned, [#19] |
+| Run one folder while working on it | | `dev` | | **Here:** `neocloud dev FOLDER`, which [loads it again on each save](../requirements/features/038-see-each-change-of-an-app-at-once.feature) |
 | Details of the apps in one answer | Projects, Overview | `apps` | `list_projects` | Planned: [#35] |
 | Health, limits and what the server offers | Shell | | `platform_info` | Planned: [#35] |
 | See the files of a version | Code | | `get_revision` | Planned: [#35] |
@@ -94,7 +94,6 @@ The clients themselves are planned too: the CLI in [#20], the console in [#38] a
 
 [#15]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/15
 [#17]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/17
-[#19]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/19
 [#20]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/20
 [#35]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/35
 [#36]: https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/issues/36

@@ -88,7 +88,7 @@ impl fmt::Display for Version {
 }
 
 /// The contents of the files by their paths from the folder of the app, with `/` on every system.
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 pub struct AppFiles {
     contents: BTreeMap<String, Vec<u8>>,
     size: usize,
