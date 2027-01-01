@@ -5,7 +5,10 @@ use std::{
     collections::VecDeque,
     io::{self, Write},
     mem,
-    sync::{Condvar, Mutex, MutexGuard, PoisonError},
+    sync::{
+        Condvar, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -34,12 +37,15 @@ static ERRORS: Mutex<Errors> = Mutex::new(Errors {
     parts: 0,
 });
 static CHANGED: Condvar = Condvar::new();
+/// Apart from [`ERRORS`], because one that there is no memory for counts too.
+static WERE_TOLD: AtomicBool = AtomicBool::new(false);
 
 /// Returns once it is written, or after [`PATIENCE`]. This takes the error itself, because it can be so long that there is no memory for a copy.
 pub fn tell(error: String) {
     /// Enough to write.
     const STACK_SIZE: usize = 128 << 10;
 
+    WERE_TOLD.store(true, Ordering::Relaxed);
     let mut errors = lock();
     if errors.waiting.try_reserve(1).is_err() {
         errors.lost += 1;
@@ -58,6 +64,11 @@ pub fn tell(error: String) {
     let place = errors.told;
     CHANGED.notify_all();
     drop(CHANGED.wait_timeout_while(errors, PATIENCE, |errors| errors.written < place));
+}
+
+/// Whether there were any since this was last asked, also in a task or in another VM, which the status of a script leaves out.
+pub fn were_told() -> bool {
+    WERE_TOLD.swap(false, Ordering::Relaxed)
 }
 
 /// Waits until all that were told before are written, however long that takes. For when nothing is open any more that their reader could wait for.

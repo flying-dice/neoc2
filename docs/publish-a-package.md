@@ -35,7 +35,61 @@ If your package loads modules that a script needs permission for, list them in a
 repository itself, neoc still [asks for each native module](../requirements/features/017-decide-what-a-script-may-reach.feature) when the script loads it. Name the modules as `--allow` takes them,
 so a native module of a package by the name of its repository in lower case. List only what your own files load. Each package that yours uses is shown with its own list.
 
-## Release a version
+## Publish from the command line
+
+Give the package a `name` and a `version` in its `loom.config.luau`. Then, in its folder:
+
+```sh
+neoc package check
+neoc package publish --output ../releases
+```
+
+`check` says what is wrong, and lists the files that others will get: all in the folder, but `.git`, `neoc_packages` and, with a `Cargo.toml`, `target`.
+**Look at that list before you publish,** because it also has files that Git ignores. Packaging refuses `.env` and `.env.*` except `.env.example`. Check the contents of every file before sharing it.
+
+`publish` writes `../releases/pears-1.2.0`, with `pears.tar.gz` and `SHA256SUMS`. Share that folder as it is, such as on a network drive. Others install from it, and need nothing else of you:
+
+```sh
+neoc install ../releases/pears-1.2.0/pears.tar.gz
+```
+
+For the next version, change `version`. A version that is there already is never replaced.
+
+### With a native module
+
+Name its systems in `loom.config.luau`, as [below](#say-what-the-types-are), and commit `Cargo.lock`. On each of these systems, with Rust:
+
+```sh
+neoc package build
+```
+
+This writes the library and its record, `SYSTEM.json`, into `target/neoc-package`. It also says if `needs` in `loom.config.luau` [is not right](#say-what-the-library-needs). Bring the files of all systems into one folder, and publish from there:
+
+```sh
+neoc package publish --assets ../built --output ../releases
+```
+
+- **Build all of them from the same files.** `publish` refuses a library that was built of others. Only `loom.config.luau` can change after a build. It does not notice a change in a crate outside of the package.
+- **`publish` reads each library and does not load it.** It looks at the system, the processor, the C library, the checksum and the entry for `neoc`. What the library needs of `neoc` comes from its record.
+- **Keep the libraries beside the archive.** `neoc install` takes the one for its system from there, and refuses the package if there is none. An archive from a web address cannot have native modules.
+- Scripts need `--allow pears`, by the `name` of the package in lower case. In a release on GitHub, it is the name of the repository. So give both the same name.
+
+### On GitHub
+
+With [`gh`](https://cli.github.com) and your account in it, `publish` can also make the release. Push the tag first, and publish from a clean checkout of it:
+
+```sh
+git tag v1.2.0
+git push origin v1.2.0
+neoc package publish --output ../releases --github example/pears
+```
+
+`neoc install example/pears` takes the files from the tag, and the libraries from the release. So `publish` first downloads the tag, and refuses if it does not have exactly the files that it has checked. The repository must be public.
+A version such as `1.2.0-rc.1` becomes a pre-release. **This publishes at once, for everybody.** Without `--github`, nothing leaves your computer.
+
+If `gh` fails, the folder in `../releases` is there all the same. Delete it before you try again.
+
+## Release a version by hand
 
 ```sh
 git tag v1.2.0
@@ -475,7 +529,7 @@ export type Database = typeof(setmetatable({} :: {}, {} :: {
 To try it, put the library next to that file as `native.so`, `native.dylib` or `native.dll`. In the same folder, a script `main.luau` with
 `local pears = require("./native")` can use it. If that folder is called `pears`, run it with `neoc --allow pears main.luau`. Do not commit the library: `neoc install` refuses a package that has one among its files.
 
-To publish it, keep `native.luau` at the top of the package's repository, also if its `init.luau` is in `src`. An `init.luau`
+To publish it, use [`neoc package`](#with-a-native-module), or do the same by hand. Keep `native.luau` at the top of the package's repository, also if its `init.luau` is in `src`. An `init.luau`
 next to it gives scripts its functions with `return require("@self/native")`, and one in `src` with `return require("./native")`:
 `@self` leads into the folder of the `init.luau`, and `./` to what is next to that folder. Name its systems in the package's `loom.config.luau`, next to `package`, by Rust's names:
 `native = { systems = { "x86_64-unknown-linux-gnu", "aarch64-apple-darwin" } }`. Add

@@ -15,6 +15,7 @@ A program that hosts the VM can [limit a script's time and memory](features/018-
 
 `neoc init hello` [writes a first script](../docs/command-line.md#start-a-project) that runs as it is, and never changes a file that is there.
 Scripts can be [split into files](features/012-split-a-script-into-files.feature).
+`neoc eval` runs code from the command line, and `neoc test` runs files and says which failed, both [without setting anything up](features/039-try-code-and-run-tests.feature).
 
 `neoc` has no library of its own: without packages, a script has Luau and its own files. Rust's standard library is in the packages of
 [neoc-std](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-std), and Lute's in those of
@@ -32,6 +33,7 @@ Rust's standard library is made in this way too. Its package gives scripts `requ
 An editor [finds the functions](features/033-find-rust-functions-in-my-editor.feature) of a native package with [this setup](../docs/use-an-editor.md).
 
 [Packages](features/009-install-packages.feature) made by others come into a project with `neoc install example/pears`, or [from anywhere else](features/022-install-packages-from-anywhere.feature), and a script loads one with `require("@pears")`.
+An author checks, builds and [publishes one](features/036-publish-a-package.feature) with `neoc package`.
 [How to publish one](../docs/publish-a-package.md), also with a [native module](features/021-use-a-native-module.feature) made from Rust functions.
 Whoever uses that needs neither Rust nor a compiler.
 `neoc` includes the installer, and reserves only the alias `@neoc`. Another host can start the same installer as a program of its own, and [say which aliases it has itself](features/009-install-packages.feature).
@@ -39,6 +41,9 @@ Whoever uses that needs neither Rust nor a compiler.
 A script needs a [permission](features/017-decide-what-a-script-may-reach.feature) for each native module, by its name, as in `--allow pears`. A library can have several, so that
 each is allowed by itself, as in `--allow std-process,std-fs`. To load `std` allows none of them. One that only calculates needs a permission too.
 At a terminal, neoc asks, and keeps the answer `always` for the project. `neoc --forget main.luau` takes such answers back, also before another project comes to the same place.
+
+A finished script can be [handed over as one file](features/040-hand-over-a-program.feature), with its modules and data: as a bundle for another `neoc`, or as a program that needs none.
+Native modules cannot be in either yet. [The guide](../docs/hand-over-a-program.md) says how.
 
 ## Next
 

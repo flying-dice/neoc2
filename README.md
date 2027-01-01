@@ -7,7 +7,7 @@ Runs Luau scripts that call Rust functions, with Luau built in and as little as 
 - [An image for Docker](docs/neoc-image.md) with only `neoc`
 - [What we decided, and why](decisions/), and [what we learned](.journal/)
 
-Needs [rustup](https://rustup.rs) and a C++17 compiler. Luau is a submodule:
+[Install a release](docs/install.md) of neoc or neocloud without Rust, or build from source. Building needs [rustup](https://rustup.rs) and a C++17 compiler. Luau is a submodule:
 
 ```sh
 git clone --recurse-submodules https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2.git
@@ -33,6 +33,8 @@ Neither `init` [changes a file that is there](docs/command-line.md#start-a-proje
 
 Where Luau can, neoc compiles a script to native code before it runs. `neoc --no-native main.luau` leaves that out: a large script then starts sooner,
 but a busy one takes longer.
+
+`neoc eval 'print(1 + 1)'` runs code without a file, and `neoc test a.luau b.luau` runs files and [says which failed](docs/command-line.md#try-code-and-run-tests).
 
 To use a package from GitHub in a project:
 

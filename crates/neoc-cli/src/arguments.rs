@@ -37,10 +37,27 @@ impl Arguments {
         Self::parse(env::args_os().skip(1))
     }
 
-    /// Flags come first, and `--allow` takes the argument behind it. The first other one that is no flag is the script, and all
-    /// behind it is for the script.
-    fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
-        let mut result = Self {
+    /// Those behind a command that runs scripts, such as `neoc eval`. It takes the same flags, but for `--forget`.
+    pub fn of_command(arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
+        let result = Self::parse(arguments)?;
+        if result.forgets && result.about.is_none() {
+            return Err("there is no option `--forget` for this command".into());
+        }
+        Ok(result)
+    }
+
+    /// For a program that `neoc build` has made. All of its arguments are for the script, after the name of the program in the place of the file. So nobody
+    /// can allow anything with them, and there is no question.
+    pub fn of_built_program() -> Self {
+        Self {
+            can_ask: false,
+            of_script: env::args_os().collect(),
+            ..Self::without_any()
+        }
+    }
+
+    fn without_any() -> Self {
+        Self {
             about: None,
             wants_native_code: true,
             allowed: Vec::new(),
@@ -48,7 +65,13 @@ impl Arguments {
             can_ask: true,
             forgets: false,
             of_script: Vec::new(),
-        };
+        }
+    }
+
+    /// Flags come first, and `--allow` takes the argument behind it. The first other one that is no flag is the script, and all
+    /// behind it is for the script.
+    fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
+        let mut result = Self::without_any();
         let mut arguments = arguments.peekable();
         while let Some(flag) = next_flag(&mut arguments) {
             match flag.as_str() {
@@ -157,6 +180,17 @@ mod tests {
         ] {
             assert_eq!(parse(line).map(|parsed| parsed.about), Ok(about), "{line}");
         }
+    }
+
+    #[test]
+    fn a_command_takes_the_flags_of_a_script_but_not_forget() {
+        let of_command =
+            |line: &str| Arguments::of_command(line.split_whitespace().map(OsString::from));
+        let line = "--allow pears --no-prompt main.luau --forget";
+        assert_eq!(of_command(line), parse(line));
+        assert!(of_command("--forget main.luau").is_err());
+        let about = of_command("--forget --help").map(|parsed| parsed.about);
+        assert_eq!(about, Ok(Some(About::Help)));
     }
 
     #[test]

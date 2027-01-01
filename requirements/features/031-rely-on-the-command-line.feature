@@ -124,6 +124,7 @@ Feature: Rely on the command line
       | command |
       | init    |
       | install |
+      | package |
 
   Scenario Outline: A missing file that is named like a path is only a missing file
     When I run `neoc <file>`
