@@ -271,7 +271,8 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
         &start_directory,
         script.as_deref(),
     )?;
-    let source = fs::read(file).map_err(|error| unreadable(file, &error))?;
+    let source = fs::File::open(file).and_then(bundle::read);
+    let source = source.map_err(|error| unreadable(file, &error))?;
     if Bundle::is_one(&source) {
         let bundle = Bundle::parse(source);
         let bundle = bundle.map_err(|problem| format!("{}: {problem}", file.display()))?;

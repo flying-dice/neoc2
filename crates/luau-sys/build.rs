@@ -76,6 +76,7 @@ fn main() {
             "src/check.cpp",
             "src/compile.cpp",
             "src/finalizers.cpp",
+            "src/global_requires.cpp",
             "src/native_memory.cpp",
             "src/resolve.cpp",
             "src/stacks.cpp",

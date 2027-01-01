@@ -9,7 +9,12 @@ mod executable;
 mod files;
 mod resolver;
 
-use std::{collections::BTreeMap, ops::Range, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    io::{self, Read},
+    ops::Range,
+    sync::Arc,
+};
 
 use sha2::{Digest, Sha256};
 
@@ -101,7 +106,7 @@ impl Bundle {
     /// Nothing is taken from the file before it is checked. The checksum finds damage. It does not say who made the file.
     pub fn parse(bytes: Vec<u8>) -> Result<Self, String> {
         if bytes.len() > MAX_SIZE {
-            return Err(format!("the bundle is larger than {MAX_SIZE} bytes"));
+            return Err(too_large(MAX_SIZE));
         }
         let mut reader = Reader {
             bytes: &bytes,
@@ -199,6 +204,57 @@ impl Bundle {
             format!("  {kind}  {path}, {} bytes", entry.place.len())
         });
         lines.collect()
+    }
+}
+
+fn too_large(limit: usize) -> String {
+    format!("the bundle is larger than {limit} bytes")
+}
+
+/// Reads a script or a bundle. Only a bundle has a limit.
+pub fn read(file: impl Read) -> io::Result<Vec<u8>> {
+    read_with_limit(MAX_SIZE, file)
+}
+
+fn read_with_limit(limit: usize, mut file: impl Read) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    file.by_ref()
+        .take(MAGIC.len() as u64)
+        .read_to_end(&mut bytes)?;
+    if Bundle::is_one(&bytes) {
+        return read_within(limit, bytes, file);
+    }
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// Adds the rest of the file to its first bytes. It counts what it reads, because a file can grow, and a device has no size. The
+/// memory for the bytes stays within the limit too, which `read_to_end` could exceed by doubling it. With the first bytes, it takes
+/// at most one more than the limit, which shows that the file is too large.
+fn read_within(limit: usize, mut bytes: Vec<u8>, file: impl Read) -> io::Result<Vec<u8>> {
+    let mut file = file.take((limit + 1).saturating_sub(bytes.len()) as u64);
+    let mut part = vec![0; 64 << 10];
+    loop {
+        let size = match file.read(&mut part) {
+            Ok(size) => size,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        let needed = bytes.len() + size;
+        if needed > limit {
+            return Err(io::Error::new(
+                io::ErrorKind::FileTooLarge,
+                too_large(limit),
+            ));
+        }
+        if size == 0 {
+            return Ok(bytes);
+        }
+        if needed > bytes.capacity() {
+            let capacity = needed.max(2 * bytes.capacity()).min(limit);
+            bytes.reserve_exact(capacity - bytes.len());
+        }
+        bytes.extend_from_slice(&part[..size]);
     }
 }
 
@@ -306,6 +362,42 @@ mod tests {
             assert_eq!(again.is_folder(path), is_folder, "{path}");
         }
         assert!(!Bundle::is_one(b"print('NEOC bundle 1')"));
+    }
+
+    #[test]
+    fn a_bundle_is_read_only_up_to_its_limit() {
+        let limit = 200_000;
+        let content = vec![1; limit];
+        let bytes = read_within(limit, Vec::new(), &content[..]).unwrap();
+        assert_eq!(bytes, content);
+        assert!(bytes.capacity() <= limit, "{}", bytes.capacity());
+        let longer = (&content[..]).chain(&b"1"[..]);
+        let error = read_within(limit, Vec::new(), longer).unwrap_err();
+        assert_eq!(error.to_string(), too_large(limit));
+    }
+
+    #[test]
+    fn at_most_one_byte_more_than_the_limit_is_read() {
+        const MANY: u64 = 1 << 30;
+        // Within the first part, at its end, and behind it.
+        for limit in [100, 64 << 10, 200_000] {
+            // It has far more than the limit, and fills every part. `Take` counts what is left.
+            let mut file = (&MAGIC[..]).chain(io::repeat(0)).take(MANY);
+            let error = read_with_limit(limit, &mut file).unwrap_err();
+            assert_eq!(error.to_string(), too_large(limit));
+            assert_eq!(MANY - file.limit(), limit as u64 + 1);
+        }
+        // The first bytes can be too many already.
+        let error = read_within(3, b"1234".to_vec(), io::empty()).unwrap_err();
+        assert_eq!(error.to_string(), too_large(3));
+    }
+
+    #[test]
+    fn a_script_is_read_as_it_is() {
+        let long = b"-- a script\n".repeat(20_000);
+        for script in [&b""[..], b"return 1", &MAGIC[..5], &long] {
+            assert_eq!(read(script).unwrap(), script);
+        }
     }
 
     #[test]

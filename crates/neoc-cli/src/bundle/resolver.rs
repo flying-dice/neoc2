@@ -34,6 +34,8 @@ struct Seen {
     module: Option<PathBuf>,
     /// Why the module is a native one.
     native: Option<String>,
+    /// If it is there, no configuration outside of this folder is read, so none of them runs.
+    root: Option<PathBuf>,
 }
 
 impl Resolver {
@@ -52,33 +54,52 @@ impl Resolver {
     /// The module that the script with the name `from` gets for `path`. It is an error if that is a native one, or if a file on the way is
     /// found by a link: a bundle has none, and such a file would be there under another name.
     pub fn resolve(&mut self, from: &Path, path: &str) -> Result<Found, String> {
-        drop(self.seen.take());
-        let name = [b"@", from.as_os_str().as_encoded_bytes()].concat();
-        let name = CString::new(name).map_err(|error| error.to_string())?;
-        let result = self
-            .vm
-            .run_with_arguments(&name, b"require(...)", &[path.as_bytes()]);
-        let seen = self.seen.take();
+        let (result, seen) = self.look(from, path, None)?;
         if let Some(reason) = seen.native {
             return Err(reason);
         }
         result?;
         let file = seen.module.ok_or("it leads to no file")?;
         for real_path in seen.configurations.keys().chain([&file]) {
-            if let Some(path) = seen.paths.get(real_path)
-                && path != real_path
-            {
-                return Err(format!(
-                    "{} is a link, or the file has another name in upper and lower case: {}",
-                    path.display(),
-                    real_path.display()
-                ));
-            }
+            expect_no_link(&seen.paths, real_path)?;
         }
         Ok(Found {
             file,
             configurations: seen.configurations,
         })
+    }
+
+    /// All configurations in the folder `root` that a `require` of this script can read, whatever alias it asks for.
+    pub fn configurations(
+        &mut self,
+        from: &Path,
+        root: &Path,
+    ) -> Result<BTreeMap<PathBuf, Vec<u8>>, String> {
+        // No configuration can have an alias with this name, so `require` looks into each of them, and then fails.
+        let (_, seen) = self.look(from, "@?", Some(root))?;
+        for real_path in seen.configurations.keys() {
+            expect_no_link(&seen.paths, real_path)?;
+        }
+        Ok(seen.configurations)
+    }
+
+    /// What `require` says, and what it has asked for. With a `root`, it reads no configuration outside of that folder.
+    fn look(
+        &mut self,
+        from: &Path,
+        path: &str,
+        root: Option<&Path>,
+    ) -> Result<(Result<(), luau_vm::Error>, Seen), String> {
+        *self.seen.borrow_mut() = Seen {
+            root: root.map(Path::to_owned),
+            ..Seen::default()
+        };
+        let name = [b"@", from.as_os_str().as_encoded_bytes()].concat();
+        let name = CString::new(name).map_err(|error| error.to_string())?;
+        let result = self
+            .vm
+            .run_with_arguments(&name, b"require(...)", &[path.as_bytes()]);
+        Ok((result, self.seen.take()))
     }
 
     /// Compiles the source and runs nothing of it. The error has the name and the line.
@@ -87,6 +108,30 @@ impl Resolver {
         // All that is behind the `return` is compiled too. It adds no line.
         self.vm.run(&name, &[b"do return end ", source].concat())
     }
+}
+
+/// `paths` are those of [`Seen`].
+fn expect_no_link(paths: &BTreeMap<PathBuf, PathBuf>, real_path: &Path) -> Result<(), String> {
+    match paths.get(real_path) {
+        Some(path) if path != real_path => Err(format!(
+            "{} is a link, or the file has another name in upper and lower case: {}",
+            path.display(),
+            real_path.display()
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Fails if a library takes the place of this file, which must be a path without links.
+pub fn expect_not_native(files: &impl Files, file: &Path) -> Result<(), String> {
+    let reason = match files.native_library(file) {
+        Ok(None) => return Ok(()),
+        Ok(Some(library)) => format!("`{}` is a native module", library.module_to_allow),
+        Err(reason) => format!("it is a native module, and {reason}"),
+    };
+    Err(format!(
+        "{reason}. Only Luau files and data can be in a bundle or a built program"
+    ))
 }
 
 /// The files of the host, which also remembers what `require` wants of them.
@@ -132,15 +177,8 @@ impl<F: Files> Files for Watched<F> {
     fn native_library(&self, file: &Path) -> Result<Option<NativeLibrary>, String> {
         let seen = &mut *self.seen.borrow_mut();
         seen.module = Some(file.to_owned());
-        let reason = match self.files.native_library(file) {
-            Ok(None) => return Ok(None),
-            Ok(Some(library)) => format!("`{}` is a native module", library.module_to_allow),
-            Err(reason) => format!("it is a native module, and {reason}"),
-        };
-        let reason =
-            format!("{reason}. Only Luau files and data can be in a bundle or a built program");
-        seen.native = Some(reason.clone());
-        Err(reason)
+        seen.native = expect_not_native(&self.files, file).err();
+        seen.native.clone().map_or(Ok(None), Err)
     }
 
     fn alias(&self, name: &str, from: &Path) -> Option<PathBuf> {
@@ -152,7 +190,14 @@ impl<F: Files> Files for Watched<F> {
     }
 
     fn outermost_configuration_folder(&self, file: &Path) -> Option<PathBuf> {
-        self.files.outermost_configuration_folder(file)
+        let folder = self.files.outermost_configuration_folder(file);
+        let Some(root) = self.seen.borrow().root.clone() else {
+            return folder;
+        };
+        // Of a package in the root, the inner one counts. The root can also be in a package.
+        folder
+            .filter(|folder| folder.starts_with(&root))
+            .or(Some(root))
     }
 }
 
@@ -203,5 +248,61 @@ impl<F: Files> Files for ProjectFiles<F> {
 
     fn outermost_configuration_folder(&self, file: &Path) -> Option<PathBuf> {
         self.disk.outermost_configuration_folder(file)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use neoc_disk::{Disk, NativeOrigins, StartDirectory};
+
+    use super::*;
+
+    /// `configurations` gives all that was read, and only what is read can run.
+    #[test]
+    fn no_configuration_outside_of_the_root_or_the_package_is_read() {
+        const PACKAGE: &str = "shop/neoc_packages/github.com/example/pears@v1.2.0";
+
+        let folder = tempfile::tempdir().unwrap();
+        let top = fs::canonicalize(folder.path()).unwrap();
+        // Joined name by name, because Windows takes no `/` in such a path.
+        let at = |path: &str| top.join(path.split('/').collect::<PathBuf>());
+        let outside = "return { luau = { aliases = { up = './shop' } } }";
+        for (path, content) in [
+            (".config.luau", outside),
+            ("shop/.luaurc", "{}"),
+            ("shop/src/.luaurc", "{}"),
+            ("shop/src/main.luau", ""),
+            ("shop/other.luau", ""),
+            (&*format!("{PACKAGE}/.luaurc"), "{}"),
+            (&*format!("{PACKAGE}/pears/.luaurc"), "{}"),
+            (&*format!("{PACKAGE}/pears/seeds.luau"), ""),
+        ] {
+            fs::create_dir_all(at(path).parent().unwrap()).unwrap();
+            fs::write(at(path), content).unwrap();
+        }
+        let disk = Disk::new(StartDirectory::of_process(), NativeOrigins::default());
+        let mut resolver = Resolver::new(disk.with_bare_packages()).unwrap();
+        let main = at("shop/src/main.luau");
+        let seeds = at(&format!("{PACKAGE}/pears/seeds.luau"));
+        let outer = at(&format!("{PACKAGE}/.luaurc"));
+        let inner = at(&format!("{PACKAGE}/pears/.luaurc"));
+        for (script, root, expected) in [
+            (
+                &main,
+                at("shop"),
+                vec![at("shop/.luaurc"), at("shop/src/.luaurc")],
+            ),
+            (&seeds, at("shop"), vec![outer, inner.clone()]),
+            // The package is around the root here.
+            (&seeds, at(&format!("{PACKAGE}/pears")), vec![inner]),
+        ] {
+            let found = resolver.configurations(script, &root).unwrap();
+            assert_eq!(Vec::from_iter(found.into_keys()), expected);
+        }
+        // A constant alias still finds what is outside, so that the user is told.
+        let found = resolver.resolve(&main, "@up/other").unwrap();
+        assert!(found.configurations.contains_key(&at(".config.luau")));
     }
 }

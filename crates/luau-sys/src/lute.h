@@ -24,6 +24,9 @@ struct lute_ModuleFiles
 extern "C"
 {
 
+// From `global_requires.cpp`, and only for the host.
+const char* find_global_requires(const char* source, size_t size, unsigned char* marks);
+
 int lute_compile(lua_State* L, lute_NativeMemory memory);
 const char* lute_configuration_problem(const char* source, size_t size);
 int lute_create_span(lua_State* L);

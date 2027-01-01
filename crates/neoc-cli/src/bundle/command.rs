@@ -10,9 +10,10 @@ use std::{
 };
 
 use super::{
-    Bundle,
+    Bundle, MAX_SIZE,
     collect::{Program, collect},
     executable::{IS_SUPPORTED, program_with},
+    read_within,
 };
 use crate::{arguments::About, question::visible};
 
@@ -135,9 +136,11 @@ fn parse(form: Form, mut arguments: impl Iterator<Item = OsString>) -> Result<As
             continue;
         }
         let flag = argument.to_string_lossy();
+        // A flag is no value. `./-name` names a file that is called like one.
         let mut value = || {
-            let value = arguments.next().filter(|value| !value.is_empty());
+            let value = arguments.next();
             value
+                .filter(|value| !value.is_empty() && !value.as_encoded_bytes().starts_with(b"-"))
                 .map(PathBuf::from)
                 .ok_or_else(|| format!("{flag}: nothing is named"))
         };
@@ -172,7 +175,8 @@ fn set(place: &mut Option<PathBuf>, value: PathBuf, problem: &str) -> Result<(),
 
 fn show(file: &Path) -> Result<Vec<String>, String> {
     let failed = |problem: String| format!("{}: {problem}", file.display());
-    let bytes = fs::read(file).map_err(|error| failed(error.to_string()))?;
+    let bytes = fs::File::open(file).and_then(|file| read_within(MAX_SIZE, Vec::new(), file));
+    let bytes = bytes.map_err(|error| failed(error.to_string()))?;
     let bundle = Bundle::parse(bytes).map_err(failed)?;
     Ok(report(file, &bundle))
 }
@@ -214,12 +218,30 @@ fn report(file: &Path, bundle: &Bundle) -> Vec<String> {
 
 fn expect_free(output: &Path, replaces: bool) -> Result<(), String> {
     if !replaces && fs::symlink_metadata(output).is_ok() {
-        return Err(format!(
-            "{}: it is there already. --force replaces it, and --output names another file",
-            output.display()
-        ));
+        return Err(is_there(output));
     }
     Ok(())
+}
+
+fn is_there(output: &Path) -> String {
+    format!(
+        "{}: it is there already. --force replaces it, and --output names another file",
+        output.display()
+    )
+}
+
+/// Gives the finished file its name. Without `replaces`, the system itself refuses a name that is taken,
+/// so nothing is lost if another process takes it at the same time. The temporary name can stay.
+fn place(temporary: &Path, output: &Path, replaces: bool) -> Result<(), String> {
+    let placed = if replaces {
+        fs::rename(temporary, output)
+    } else {
+        fs::hard_link(temporary, output)
+    };
+    placed.map_err(|error| match error.kind() {
+        io::ErrorKind::AlreadyExists if !replaces => is_there(output),
+        _ => format!("{}: {error}", output.display()),
+    })
 }
 
 /// Nobody finds half of a file under this name, also if the disk is full. A link there is replaced, and not what it leads to.
@@ -244,9 +266,8 @@ fn write(output: &Path, bytes: &[u8], form: Form, replaces: bool) -> Result<(), 
     drop(file);
     let result = written
         .map_err(failed)
-        .and_then(|()| expect_free(output, replaces))
-        .and_then(|()| fs::rename(&temporary, output).map_err(failed));
-    if result.is_err() {
+        .and_then(|()| place(&temporary, output, replaces));
+    if result.is_err() || !replaces {
         // Nothing can be done if this fails too.
         let _ = fs::remove_file(&temporary);
     }
@@ -292,6 +313,11 @@ mod tests {
             ("", "no FILE is named"),
             ("a.luau b.luau", "only one FILE can be named"),
             ("a.luau --asset", "--asset: nothing is named"),
+            ("a.luau --output --force", "--output: nothing is named"),
+            ("a.luau --output -h", "--output: nothing is named"),
+            ("--root --output b a.luau", "--root: nothing is named"),
+            ("--include --force a.luau", "--include: nothing is named"),
+            ("--asset --force a.luau", "--asset: nothing is named"),
             ("--root a --root b c.luau", "--root is there twice"),
             ("--token=secret a.luau", "there is no option `--token=…`"),
             ("-A a.luau", "there is no option `-A`"),
@@ -317,6 +343,58 @@ mod tests {
         assert_eq!(fs::read(&output).unwrap(), b"third");
         // Nothing else is left.
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_value_can_start_with_a_dash_behind_its_folder() {
+        assert_eq!(
+            parse_line(Form::Bundle, "--show ./-a.neoc"),
+            Ok(Asked::Show("./-a.neoc".into()))
+        );
+        assert_eq!(
+            parse_line(Form::Bundle, "--show --help"),
+            Err("--show: nothing is named".to_owned())
+        );
+    }
+
+    /// Each has finished its file before any of them takes the name, so no earlier look at it can help.
+    #[test]
+    fn only_one_of_many_gets_a_name_without_force() {
+        let folder = tempfile::tempdir().unwrap();
+        let output = folder.path().join("a.neoc");
+        let temporaries = Vec::from_iter((0..8).map(|index| {
+            let temporary = folder.path().join(format!("{index}"));
+            fs::write(&temporary, format!("{index}")).unwrap();
+            temporary
+        }));
+        let barrier = std::sync::Barrier::new(temporaries.len());
+        let results = std::thread::scope(|scope| {
+            let threads = Vec::from_iter(temporaries.iter().map(|temporary| {
+                let (barrier, output) = (&barrier, &output);
+                scope.spawn(move || {
+                    barrier.wait();
+                    place(temporary, output, false)
+                })
+            }));
+            Vec::from_iter(threads.into_iter().map(|thread| thread.join().unwrap()))
+        });
+        let winners = Vec::from_iter((0..results.len()).filter(|&index| results[index].is_ok()));
+        assert_eq!(winners.len(), 1, "{results:?}");
+        let winner = winners[0].to_string();
+        assert_eq!(fs::read_to_string(&output).unwrap(), winner);
+        for problem in results.into_iter().filter_map(Result::err) {
+            assert!(problem.contains("--force"), "{problem}");
+        }
+        place(&temporaries[(winners[0] + 1) % 8], &output, true).unwrap();
+        assert_ne!(fs::read_to_string(&output).unwrap(), winner);
+    }
+
+    /// The device has no end, so this only returns if the limit counts while it is read.
+    #[cfg(unix)]
+    #[test]
+    fn what_is_too_large_is_not_shown() {
+        let problem = show(Path::new("/dev/zero")).unwrap_err();
+        assert!(problem.contains("is larger than"), "{problem}");
     }
 
     #[test]

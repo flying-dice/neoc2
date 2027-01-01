@@ -14,6 +14,7 @@ compile_error!(
 
 mod child;
 mod coded;
+mod global_requires;
 mod handles;
 mod hashes;
 mod integer;
@@ -45,6 +46,7 @@ mod watchdog;
 
 pub use child::{EndingVms, vm_functions};
 pub use coded::Coded;
+pub use global_requires::global_requires;
 pub use handles::{garbage_functions, handle_functions};
 pub use hashes::hash_functions;
 pub use item::{Anything, Item, Key};

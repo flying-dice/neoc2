@@ -111,6 +111,42 @@ Feature: Hand over a program
         | bundle  | shop.neoc | `neoc -A shop.neoc`         |
         | build   | shop.exe  | the program `shop.exe -A`   |
 
+    Scenario Outline: A module that only the running program knows, by an alias
+      Given a file `.luaurc` containing:
+        """
+        { "aliases": { "plugin": "./plugin" } }
+        """
+      And a file `main.luau` containing:
+        """
+        local name = "@plugin"
+        print(require(name))
+        """
+      And a file `plugin.luau` containing:
+        """
+        #!/usr/bin/env lute
+        local options = { require = "a field" }
+        local function require(name)
+          return "my own " .. name
+        end
+        return options.require .. ", " .. require("./no-file")
+        """
+      # Neither the field nor the function of its own loads anything, so the plugin needs no --include.
+      When I run `neoc bundle plugin.luau`
+      Then it exits with status 0
+      When I run `neoc <command> main.luau --include plugin.luau --output <file>`
+      Then it exits with status 0
+      And it prints a line containing "file    .luaurc, "
+      When only `<file>` is left, in another folder
+      And I run <run>
+      Then it exits with status 0
+      And stderr is empty
+      And stdout is "a field, my own ./no-file"
+
+      Examples:
+        | command | file      | run                      |
+        | bundle  | shop.neoc | `neoc shop.neoc`         |
+        | build   | shop.exe  | the program `shop.exe`   |
+
     Scenario: A bundle says what is in it
       Given a file `main.luau` containing:
         """
@@ -224,6 +260,7 @@ Feature: Hand over a program
         | bundle                          | no FILE is named                  |
         | build main.luau other.luau      | only one FILE can be named        |
         | build --token=secret main.luau  | there is no option `--token=…`    |
+        | bundle a.luau --output --force  | --output: nothing is named        |
 
     Scenario Outline: The command behind a flag says where it belongs
       When I run `neoc -A <command>`
