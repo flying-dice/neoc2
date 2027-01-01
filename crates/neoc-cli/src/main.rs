@@ -66,18 +66,22 @@ const USAGE: &str = "\
 usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT...]
        neoc --forget FILE
        neoc install [ARGUMENT...]
+       neoc package [ARGUMENT...]
        neoc -h | --help | -V | --version";
 
-/// The only command. It counts as the first argument.
+/// The commands. Each counts as the first argument.
 const INSTALL: &str = "install";
+const PACKAGE: &str = "package";
 
 /// What `--help` shows behind [`USAGE`].
 const HELP: &str = "\
 commands:
   FILE     runs the script. All that is behind FILE is for the script.
   install  installs packages into a project. `neoc install --help` says more.
+  package  checks, builds and publishes a package. `neoc package --help` says more.
 
 As the first argument, `install` is always the command. A script with that name runs as `./install`.
+So is `package`, and a script with that name runs as `./package`.
 
 flags, which come before FILE:
   --allow MODULE,...  lets scripts load these modules
@@ -105,12 +109,20 @@ fn main() -> ExitCode {
 }
 
 fn run_command_line() -> Outcome<ExitCode> {
-    // A script with this name runs as `./install`.
+    // A script with the name of a command runs as `./install`.
     let mut arguments = env::args_os().skip(1);
-    if arguments.next().is_some_and(|first| first == INSTALL) {
-        let capabilities = NativeOffer::names(OFFERS);
-        let status = neoc_install::run(arguments, installer::NEOC_ALIASES, &capabilities);
-        return Ok(status);
+    let first = arguments.next();
+    let (aliases, capabilities) = (installer::NEOC_ALIASES, || NativeOffer::names(OFFERS));
+    match first.as_ref().and_then(|first| first.to_str()) {
+        Some(INSTALL) => return Ok(neoc_install::run(arguments, aliases, &capabilities())),
+        Some(PACKAGE) => {
+            return Ok(neoc_install::run_package(
+                arguments,
+                aliases,
+                &capabilities(),
+            ));
+        }
+        _ => {}
     }
     let with_usage = |problem: &str| format!("{problem}\n{USAGE}");
     let arguments = Arguments::get().map_err(|problem| with_usage(&problem))?;
@@ -142,7 +154,10 @@ fn unreadable(file: &Path, error: &io::Error) -> String {
         file.extension().is_none() && !file.to_string_lossy().contains(std::path::is_separator);
     if !is_bare_word || error.kind() != io::ErrorKind::NotFound {
         format!("{name}: {error}")
-    } else if file == Path::new(INSTALL) {
+    } else if [INSTALL, PACKAGE]
+        .iter()
+        .any(|name| file == Path::new(name))
+    {
         format!("{name}: {error}. The command `{name}` has to be the first argument")
     } else {
         format!("{name}: {error}. There is also no command `{name}`, see neoc --help")

@@ -8,6 +8,8 @@
 //!
 //! `neoc` has this library built in, so it needs no other program for it. Other hosts start the program `neoc-install`, and
 //! [say what they have](installer).
+//!
+//! `neoc package` is here too, because it checks a package by what an installation does with it.
 
 mod add;
 mod aliases;
@@ -23,6 +25,7 @@ mod layout;
 mod lock;
 mod manifest;
 mod names;
+mod package;
 mod package_aliases;
 mod project;
 mod release;
@@ -44,6 +47,8 @@ use neoc_packages::installer;
 
 use install::{Request, install};
 use names::ReservedAliases;
+
+pub use package::run as run_package;
 
 /// What went wrong, for the person who ran the command.
 type Error = String;

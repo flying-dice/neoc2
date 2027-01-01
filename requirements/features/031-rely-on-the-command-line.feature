@@ -113,11 +113,16 @@ Feature: Rely on the command line
     And stdout is empty
     And stderr contains "There is also no command `run`"
 
-  Scenario: The command `install` behind a flag says where it belongs
-    When I run `neoc -A install`
+  Scenario Outline: A command behind a flag says where it belongs
+    When I run `neoc -A <command>`
     Then it exits with status 1
     And stdout is empty
-    And stderr contains "The command `install` has to be the first argument"
+    And stderr contains "The command `<command>` has to be the first argument"
+
+    Examples:
+      | command |
+      | install |
+      | package |
 
   Scenario Outline: A missing file that is named like a path is only a missing file
     When I run `neoc <file>`

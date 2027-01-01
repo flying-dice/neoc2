@@ -38,7 +38,11 @@ fn path_from_packages(package: &Package) -> String {
         Source::Folder(_) => "",
         _ => package.commit.as_deref().unwrap_or(&package.checksum),
     };
-    let id = checksum::of(format!("{}\n{content}", source.text()).as_bytes());
+    // An answer at the terminal is for this folder, so another library must not get into it.
+    let native = package.native.iter();
+    let native = native.map(|(system, checksum)| format!("\n{checksum}  {system}"));
+    let native: String = native.collect();
+    let id = checksum::of(format!("{}\n{content}{native}", source.text()).as_bytes());
     neoc_packages::path_of_other(&source.name(), &id[..neoc_packages::ID_LENGTH])
 }
 
@@ -143,6 +147,30 @@ mod tests {
             // So that `neoc` keeps to the names of the package.
             assert!(neoc_packages::is_package(&folder_from_project(&package)));
         }
+    }
+
+    #[test]
+    fn an_archive_with_another_library_gets_another_folder() {
+        let folder = |native: &[(&str, &str)]| {
+            let native = native.iter();
+            let native = native.map(|(system, sum)| ((*system).to_owned(), (*sum).to_owned()));
+            folder_from_project(&Package {
+                source: "../pears.tar.gz".parse().unwrap(),
+                commit: None,
+                version: None,
+                checksum: "same".to_owned(),
+                starts_in_src: false,
+                dependencies: Dependencies::new(),
+                native: native.collect(),
+            })
+        };
+        let [one, other] = ["1", "2"].map(|checksum| folder(&[("system", checksum)]));
+        assert_ne!(one, other);
+        // Without one, the folder is the same as before archives could have any.
+        let id = checksum::of(b"file:../pears.tar.gz\nsame");
+        let id = &id[..neoc_packages::ID_LENGTH];
+        let before = neoc_packages::from_project(&neoc_packages::path_of_other("pears", id));
+        assert_eq!(folder(&[]), before);
     }
 
     #[test]

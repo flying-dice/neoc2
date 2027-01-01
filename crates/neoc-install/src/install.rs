@@ -225,19 +225,24 @@ fn choose_again(
     })
 }
 
-/// Scripts are allowed a native module by the name of its repository, so two owners cannot have the same.
+/// Scripts are allowed a native module by the name of its repository or archive, so two owners cannot have the same.
 fn check_native_names(packages: &Packages) -> Result<(), Error> {
     let mut by_name = BTreeMap::new();
     let native = packages
         .values()
         .filter(|package| !package.native.is_empty());
-    for release in native.filter_map(|package| package.source.release()) {
-        let repository = &release.repository;
-        let other = by_name.insert(repository.name(), repository);
-        if let Some(other) = other.filter(|other| *other != repository) {
+    for source in native.map(|package| &package.source) {
+        // All releases of a repository are of one owner. Of two archives, nobody knows that.
+        let owner = match source.release() {
+            Some(release) => release.repository.to_string(),
+            None => source.to_string(),
+        };
+        let name = source.name();
+        if let Some(other) = by_name.insert(name.clone(), owner.clone())
+            && other != owner
+        {
             return Err(format!(
-                "`{other}` and `{repository}` both have native code, and a permission for `{}` would be for both",
-                repository.name()
+                "`{other}` and `{owner}` both have native code, and a permission for `{name}` would be for both"
             ));
         }
     }

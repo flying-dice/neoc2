@@ -36,9 +36,9 @@ and end with a function that sets the status, such as `require("std").process.ex
 ## Arguments
 
 - The flags of `neoc` come before the script. All that is behind the script is the script's, also `--help`, `--version` and `--`.
-- As the first argument, a command wins over a file of the same name. `neoc install` installs packages, and `neoc ./install` runs the script `install`.
+- As the first argument, a command wins over a file of the same name. `neoc install` installs packages, and `neoc ./install` runs the script `install`. The same goes for [`package`](#neoc-package).
 - In automation, call a script by `./name` or with its ending, such as `install.luau`. Neither can become a command.
-- `-h`, `--help`, `-V` and `--version` work for `neoc`, `neoc install`, `neocloud`, `neocloud dev` and `neocloud serve`.
+- `-h`, `--help`, `-V` and `--version` work for `neoc`, `neoc install`, `neoc package`, `neocloud`, `neocloud dev` and `neocloud serve`.
 
 ## Permissions
 
@@ -54,6 +54,32 @@ Neither of these two allows the other. No name allows all native packages of a l
 
 Any other name with an `@`, such as `@lute/fs`, is an error in `--allow` and `NEOC_ALLOW`, and no script runs. In the `neoc.json` of a project it is a warning, and the rest of the list still counts.
 [What a permission means](../requirements/features/017-decide-what-a-script-may-reach.feature) has more.
+
+## `neoc package`
+
+For authors of packages. [The guide](publish-a-package.md#publish-from-the-command-line) shows how to use it, and the feature
+[036](../requirements/features/036-publish-a-package.feature) tests it.
+
+```text
+neoc package check [--assets FOLDER] [PACKAGE]
+neoc package build [--assets FOLDER] [PACKAGE] [-- CARGO_ARGUMENT...]
+neoc package publish --output FOLDER [--assets FOLDER] [--github OWNER/REPOSITORY] [PACKAGE]
+```
+
+`PACKAGE` is the folder with `loom.config.luau`, and without it the current one. That file must have a `name` and a `version`.
+
+| Command | What it does | Runs code of the package |
+|---|---|---|
+| `check` | Reads the package as `neoc install` will, and lists its files. Checks native modules that were built. Writes nothing. | No |
+| `build` | Has `cargo build --release --locked` build the native module for this system. What is behind `--` is for cargo too. | Yes: its build scripts, and the library is loaded once to see what it needs of `neoc` |
+| `publish` | Checks all of it, then writes `FOLDER/NAME-VERSION`. It needs a native module for every system in `loom.config.luau`. | No |
+
+- **`build` needs Rust, which `neoc` does not have in it.** `--github` needs GitHub's program `gh`, with your account. Nothing else needs a program.
+- **Only `--github` sends anything to others.** Without it, `publish` only writes files.
+- `--assets` is where the native modules for all systems are, each with its record. Without it, that is `target/neoc-package` in the package.
+- `--output` and `--assets` cannot be in the package, or they would become a part of it. In a package with a `Cargo.toml`, they can be in its `target`.
+- A version that is there already is never replaced.
+- Warnings are on stderr, and the status is still 0. A package that cannot be published is status 1.
 
 ## Coming from a `neoc` with Rust std built in
 
@@ -121,7 +147,7 @@ Compared with [`flying-dice/nc/neoc`](https://gitlab.beluga-sirius.ts.net/flying
 |---|---|
 | `neoc run FILE`, with flags behind `run` | `neoc FILE`, with flags before `FILE`. There is no `run`. |
 | `neoc run --eval`, and running a folder or an archive | Not there. |
-| `init`, `compile`, `build`, `bundle`, `github`, `module` | Not there. `install` is the only command. |
+| `init`, `compile`, `build`, `bundle`, `github`, `module` | Not there. The commands are `install` and [`package`](#neoc-package). |
 | A wrong command line: status 2 | Status 1, as for all else that fails, because pipelines for this `neoc` may count on it. |
 | A word that is no command and no file: status 2 | Status 1. The message says that there is no such command. |
 | `neoc.json`, searched from the current folder, allows what it lists | Searched from the script's folder. What it lists counts once you [accept it at a terminal](../requirements/features/017-decide-what-a-script-may-reach.feature). |

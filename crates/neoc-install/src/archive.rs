@@ -5,8 +5,8 @@ use std::{
     path::Path,
 };
 
-use flate2::read::GzDecoder;
-use tar::{Archive, EntryType};
+use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+use tar::{Archive, Builder, EntryType, Header};
 
 use crate::{Error, checksum, disk::in_file, layout::PACKAGES, names, system};
 
@@ -67,7 +67,8 @@ impl Files {
     }
 
     /// What is in a folder on this computer, without what belongs to Git and neoc there. Also without the folder of
-    /// the `project` that uses it, as an example inside of the package does: neoc changes files in there. Both paths have no links in them.
+    /// the `project` that uses it, as an example inside of the package does: neoc changes files in there. `neoc package` leaves out what cargo builds in the same way.
+    /// Both paths start alike, without a link that only one of them has.
     /// What is neither a file nor a folder is left out too, and remembered. A file or folder whose name is not Unicode is refused:
     /// as text, two such names can be one.
     pub fn read_folder(folder: &Path, project: &Path) -> Result<Self, Error> {
@@ -120,6 +121,20 @@ impl Files {
         })
     }
 
+    /// Packs the files into a `.tar.gz` that [`Self::unpack`] takes, in this folder. The same files always give the same archive.
+    pub fn pack(&self, folder: &str) -> io::Result<Vec<u8>> {
+        let mut archive = Builder::new(GzEncoder::new(Vec::new(), Compression::default()));
+        for (path, content) in &self.contents {
+            // Without a time or a user.
+            let mut header = Header::new_gnu();
+            header.set_entry_type(EntryType::Regular);
+            header.set_size(content.len() as u64);
+            header.set_mode(0o644);
+            archive.append_data(&mut header, format!("{folder}/{path}"), &content[..])?;
+        }
+        archive.into_inner()?.finish()
+    }
+
     /// Refuses a path that leads elsewhere, or that only some systems can have. Its names are apart by `/` on every system: a `\` is
     /// part of a name, and refused.
     fn checked(files: BTreeMap<String, Vec<u8>>) -> Result<Self, Error> {
@@ -146,13 +161,35 @@ impl Files {
     /// Then comes a line for each of [`Self::others`], so that a folder is installed again when they change. No line of a file
     /// begins like that, and a path cannot end it.
     pub fn checksum(&self) -> String {
-        let files = self
-            .contents
-            .iter()
-            .map(|(path, content)| format!("{}  {path}\n", checksum::of(content)));
         let others = self.others.iter();
         let others = others.map(|path| format!("no file {}\n", checksum::of(path.as_bytes())));
-        checksum::of(files.chain(others).collect::<String>().as_bytes())
+        let lines = self.checksum_lines(|_| true).chain(others);
+        checksum::of(lines.collect::<String>().as_bytes())
+    }
+
+    /// One checksum for all files but this one.
+    pub fn checksum_without(&self, left_out: &str) -> String {
+        let lines = self.checksum_lines(|path| path != left_out);
+        checksum::of(lines.collect::<String>().as_bytes())
+    }
+
+    fn checksum_lines(&self, is_wanted: impl Fn(&str) -> bool) -> impl Iterator<Item = String> {
+        let files = self.contents.iter();
+        let files = files.filter(move |(path, _)| is_wanted(path));
+        files.map(|(path, content)| format!("{}  {path}\n", checksum::of(content)))
+    }
+
+    /// The paths of all files, in order.
+    pub fn paths(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.contents.keys().map(String::as_str)
+    }
+
+    /// The paths of files that only one of the two has, or that are not the same in both.
+    pub fn differences<'a>(&'a self, other: &'a Self) -> BTreeSet<&'a str> {
+        let paths = self.paths().chain(other.paths());
+        paths
+            .filter(|path| self.contents.get(*path) != other.contents.get(*path))
+            .collect()
     }
 
     /// What was left out of a folder because it is neither a file nor a folder.
@@ -279,9 +316,6 @@ fn refuse_names_that_collide<'a>(paths: impl Iterator<Item = &'a String>) -> Res
 
 #[cfg(test)]
 mod tests {
-    use flate2::{Compression, write::GzEncoder};
-    use tar::{Builder, Header};
-
     use super::*;
 
     fn archive(files: &[(&str, &str)], level: Compression) -> Vec<u8> {
@@ -463,6 +497,33 @@ mod tests {
         let path = |length| format!("{}a", "a/".repeat(length / 2));
         assert!(only(path(LONGEST_PATH - 10)).is_ok());
         assert!(only(path(LONGEST_PATH + 10)).is_err());
+    }
+
+    #[test]
+    fn what_is_packed_is_unpacked_the_same() {
+        // Longer than what the header of a file has room for.
+        let long = format!("p/{}", "a/".repeat(150) + "b.luau");
+        let files = unpack(&[("p/init.luau", "return 1"), ("p/src/é.luau", "")]).unwrap();
+        let mut contents = files.contents.clone();
+        contents.insert(long, b"long".to_vec());
+        let files = Files::checked(contents).unwrap();
+        let packed = files.pack("pears-1.0.0").unwrap();
+        assert_eq!(packed, files.pack("pears-1.0.0").unwrap());
+        let unpacked = Files::unpack(&packed[..]).unwrap();
+        assert!(files.differences(&unpacked).is_empty());
+        assert_eq!(unpacked.checksum(), files.checksum());
+    }
+
+    #[test]
+    fn differences_are_named() {
+        let one = unpack(&[("p/a", "1"), ("p/b", "1"), ("p/c", "1")]).unwrap();
+        let other = unpack(&[("p/b", "2"), ("p/c", "1"), ("p/d", "1")]).unwrap();
+        let expected = BTreeSet::from(["a", "b", "d"]);
+        assert_eq!(one.differences(&other), expected);
+        assert_eq!(other.differences(&one), expected);
+        let changed = unpack(&[("p/a", "1"), ("p/b", "2"), ("p/c", "1")]).unwrap();
+        assert_eq!(one.checksum_without("b"), changed.checksum_without("b"));
+        assert_ne!(one.checksum_without("a"), changed.checksum_without("a"));
     }
 
     #[test]
