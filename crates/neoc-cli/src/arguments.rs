@@ -102,9 +102,7 @@ impl Arguments {
                 }
                 other => match other.split_once('=') {
                     Some(("--allow", names)) => result.allow(names)?,
-                    // The value can be a password, and logs keep what is on stderr.
-                    Some((name, _)) => return Err(format!("there is no option `{name}=…`")),
-                    None => return Err(format!("there is no option `{other}`")),
+                    _ => return Err(no_option(other)),
                 },
             }
         }
@@ -135,6 +133,14 @@ pub fn names_in(text: &str) -> impl Iterator<Item = String> {
 
 pub fn is_flag(argument: &OsStr) -> bool {
     argument.as_encoded_bytes().starts_with(b"-")
+}
+
+/// Shows `…` for what is behind a `=`. It can be a password, and logs keep what is on stderr.
+pub fn no_option(flag: &str) -> String {
+    match flag.split_once('=') {
+        Some((name, _)) => format!("there is no option `{name}=…`"),
+        None => format!("there is no option `{flag}`"),
+    }
 }
 
 /// How to allow this module, for people to copy.

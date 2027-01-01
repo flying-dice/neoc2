@@ -1648,6 +1648,7 @@ name = "neoc-packages"
 version = "0.0.1"
 dependencies = [
  "jsonc-parser",
+ "tempfile",
 ]
 
 [[package]]

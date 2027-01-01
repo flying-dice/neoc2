@@ -17,7 +17,8 @@ Feature: Rely on the command line
     And stderr is empty
     And it prints a line containing "neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT...]"
     And it prints a line containing "NEOC_ALLOW"
-    And it prints a line containing "A script with that name runs as `./install`."
+    And it prints a line containing "neoc init [FOLDER]"
+    And it prints a line containing "A script with such a name runs as `./init` or `./install`."
 
     Examples:
       | flag   |
@@ -121,6 +122,7 @@ Feature: Rely on the command line
 
     Examples:
       | command |
+      | init    |
       | install |
       | package |
 
@@ -233,6 +235,127 @@ Feature: Rely on the command line
       | signal  |
       | SIGINT  |
       | SIGTERM |
+
+  Rule: `neoc init` writes a first script, and never changes a file that is there
+
+    The script needs no package. Folders that are missing are made, and other files in the folder do not matter.
+
+    Scenario: A new script runs
+      When I run `neoc init "my projects/hello"`
+      Then it exits with status 0
+      And stderr is empty
+      And it prints a line containing "created main.luau"
+      And it prints a line containing "Run it with: neoc "
+      When I run `neoc "my projects/hello/main.luau"`
+      Then it exits with status 0
+      And stderr is empty
+      And stdout is "Hello from neoc"
+
+    Scenario: Without a folder, the script comes into the current one
+      Given a file `hello/notes.txt` containing:
+        """
+        my notes
+        """
+      When I run `neoc init` in the folder `hello`
+      Then it exits with status 0
+      And the file `hello/notes.txt` is:
+        """
+        my notes
+        """
+      When I run `neoc main.luau` in the folder `hello`
+      Then stdout is "Hello from neoc"
+
+    Scenario: A second time changes nothing
+      When I run `neoc init hello`
+      Then it exits with status 0
+      Given a file `hello/main.luau` containing:
+        """
+        print("my edit")
+        """
+      When I run `neoc init hello`
+      Then it exits with status 1
+      And stdout is empty
+      And stderr contains "hello: already there: main.luau. Nothing was written."
+      And the file `hello/main.luau` is:
+        """
+        print("my edit")
+        """
+
+    @unix
+    Scenario: A link is not followed, also if it leads nowhere
+      Given a file `hello/notes.txt` containing:
+        """
+        my notes
+        """
+      And a link `hello/main.luau` to `../elsewhere.luau`
+      When I run `neoc init hello`
+      Then it exits with status 1
+      And stderr contains "already there: main.luau"
+      And there is no `elsewhere.luau`
+
+    Scenario: A file is no folder for a script
+      Given a file `hello` containing:
+        """
+        mine
+        """
+      When I run `neoc init hello`
+      Then it exits with status 1
+      And stdout is empty
+      And stderr contains "hello: "
+      And the file `hello` is:
+        """
+        mine
+        """
+
+    Scenario: `init` is the command, and `./init` a script
+      Given a file `init` containing:
+        """
+        print("my script")
+        """
+      When I run `neoc ./init`
+      Then stdout is "my script"
+      And there is no `main.luau`
+      When I run `neoc init`
+      Then it prints a line containing "created main.luau"
+
+    Scenario Outline: neoc init says how to use it, and its version
+      When I run `neoc init <flag>`
+      Then it exits with status 0
+      And stderr is empty
+      And it prints a line containing "<line>"
+      And there is no `main.luau`
+
+      Examples:
+        | flag      | line                         |
+        | -h        | usage: neoc init [FOLDER]    |
+        | --help    | usage: neoc init [FOLDER]    |
+
+    Scenario Outline: neoc init has the version of neoc
+      When I run `neoc init <flag>`
+      Then it exits with status 0
+      And stderr is empty
+      And stdout is "neoc" and the version
+
+      Examples:
+        | flag      |
+        | -V        |
+        | --version |
+
+    Scenario Outline: A wrong command line writes nothing
+      When I run `neoc init <arguments>`
+      Then it exits with status 1
+      And stdout is empty
+      And stderr contains "<problem>"
+      And stderr contains "usage: neoc init"
+      And stderr does not contain "secret"
+      And there is no `main.luau`
+      And there is no `hello`
+
+      Examples:
+        | arguments            | problem                        |
+        | --force hello        | there is no option `--force`   |
+        | hello --token=secret | there is no option `--token=…` |
+        | hello other          | `init` takes only one FOLDER   |
 
   Rule: The installer keeps the same contract
 

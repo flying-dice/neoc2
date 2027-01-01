@@ -55,6 +55,20 @@ impl Name {
         }
         Ok(Self(name.to_owned()))
     }
+
+    /// This text if it is a name, or else one made from its English letters and digits: `My Shop` gives `my-shop`. Without any, it is `app`.
+    pub fn like(text: &str) -> Self {
+        if let Ok(name) = Self::new(text) {
+            return name;
+        }
+        let text = text.to_ascii_lowercase();
+        let words = text.split(|letter: char| !letter.is_ascii_alphanumeric());
+        let words = words.filter(|word| !word.is_empty()).collect::<Vec<_>>();
+        let mut name = words.join("-");
+        name.truncate(LONGEST_NAME);
+        let name = name.trim_end_matches('-');
+        Self(if name.is_empty() { "app" } else { name }.to_owned())
+    }
 }
 
 impl fmt::Display for Name {
@@ -599,6 +613,23 @@ mod tests {
             &"a".repeat(49),
         ] {
             assert!(Name::new(name).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn every_text_has_a_name_like_it() {
+        let long = format!("{}_b", "a".repeat(47));
+        for (text, expected) in [
+            ("shop--2", "shop--2"),
+            ("My Shop", "my-shop"),
+            (".tmp_A1.", "tmp-a1"),
+            ("\"}\n", "app"),
+            ("", "app"),
+            (&long, &"a".repeat(47)),
+        ] {
+            let name = Name::like(text);
+            assert_eq!(name.to_string(), expected, "{text}");
+            assert_eq!(Name::new(expected), Ok(name), "{text}");
         }
     }
 

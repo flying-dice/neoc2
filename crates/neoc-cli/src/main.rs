@@ -5,6 +5,7 @@ mod code;
 mod errors;
 mod eval;
 mod files;
+mod init;
 mod permissions;
 mod private_folder;
 mod program;
@@ -70,6 +71,7 @@ const OFFERS: &[NativeOffer] = &[
 const USAGE: &str = "\
 usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT...]
        neoc --forget FILE
+       neoc init [FOLDER]
        neoc eval [FLAG...] [--] CODE [ARGUMENT...]
        neoc install [ARGUMENT...]
        neoc bundle [ARGUMENT...]
@@ -78,16 +80,18 @@ usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT
        neoc test [FLAG...] FILE... [-- ARGUMENT...]
        neoc -h | --help | -V | --version";
 
+const INIT: &str = "init";
 const INSTALL: &str = "install";
 const PACKAGE: &str = "package";
 
 /// Each counts only as the first argument.
-const COMMANDS: [&str; 4] = [eval::COMMAND, INSTALL, PACKAGE, test::COMMAND];
+const COMMANDS: [&str; 5] = [eval::COMMAND, INIT, INSTALL, PACKAGE, test::COMMAND];
 
 /// What `--help` shows behind [`USAGE`].
 const HELP: &str = "\
 commands:
   FILE     runs the script or a bundle. All that is behind FILE is for the script.
+  init     writes a first script into a folder. `neoc init --help` says more.
   eval     runs CODE. `neoc eval --help` says more.
   install  installs packages into a project. `neoc install --help` says more.
   package  checks, builds and publishes a package. `neoc package --help` says more.
@@ -95,7 +99,7 @@ commands:
   bundle   puts a script and all that it needs into one file for another neoc. `neoc bundle --help` says more.
   build    makes a program of them that runs without neoc. `neoc build --help` says more.
 
-As the first argument, `build`, `bundle`, `eval`, `install`, `package` and `test` are always commands. A script with that name runs as `./install`.
+As the first argument, `build`, `bundle`, `eval`, `init`, `install`, `package` and `test` are always commands. A script with such a name runs as `./init` or `./install`.
 
 flags, which come before FILE:
   --allow MODULE,...  lets scripts load these modules
@@ -132,6 +136,10 @@ fn run_command_line() -> Outcome<ExitCode> {
     let first = arguments.next();
     match first.as_deref().and_then(OsStr::to_str) {
         Some(eval::COMMAND) => return eval::run(arguments),
+        Some(INIT) => {
+            init::run(arguments)?;
+            return Ok(ExitCode::SUCCESS);
+        }
         Some(INSTALL) => {
             let capabilities = NativeOffer::names(OFFERS);
             let status = neoc_install::run(arguments, installer::NEOC_ALIASES, &capabilities);

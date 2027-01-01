@@ -33,9 +33,7 @@ def output(*command, **options):
 
 def check_neocloud(program, work):
     app = work / "smoke"
-    app.mkdir(exist_ok=True)
-    (app / "neocloud.json").write_text('{ "app": "smoke", "name": "Smoke", "version": "0.0.0-dev", "apis": ["@neocloud/http"] }')
-    (app / "main.luau").write_text('require("@neocloud/http").on_request(function() return "pears" end)')
+    output(program, "init", app, cwd=work)
     started = time.monotonic()
     command = [program, "dev", "--listen", "127.0.0.1:0", app]
     with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True) as server:
@@ -49,7 +47,7 @@ def check_neocloud(program, work):
             if not address:
                 release.fail(f"neocloud did not say where it is, but {line!r}")
             with urllib.request.urlopen(f"{address[0]}api/hello", timeout=10) as answer:
-                check("answer of neocloud", answer.read(), b"pears")
+                check("answer of neocloud", answer.read(), b"Hello from NeoCloud")
             print(f"neocloud was ready after {(time.monotonic() - started) * 1000:.0f} ms", flush=True)
         finally:
             timer.cancel()
@@ -63,7 +61,8 @@ def check_programs(programs, version, work):
         check(f"version of {path}", output(path, "--version"), f"{name} {version}")
     check("output of the script", output(programs["neoc"], "main.luau", "pears", cwd=work), "42\tmain.luau\tpears")
     if "neocloud" in programs:
-        check_neocloud(programs["neocloud"], work)
+        with temporary_folder() as folder:
+            check_neocloud(programs["neocloud"], folder)
 
 
 def install(version, folder, to, shell="pwsh"):
@@ -99,6 +98,19 @@ def temporary_folder():
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def check_projects(programs, work):
+    """Use the installed programs outside the source tree. No Rust toolchain or service is needed."""
+    cli = programs["neoc"]
+    project = work / "first project"
+    output(cli, "init", project, cwd=work)
+    entry = project / "main.luau"
+    check("first script", output(cli, entry, cwd=work), "Hello from neoc")
+    entry.write_text('print("retained")')
+    again = subprocess.run([cli, "init", project], cwd=work, timeout=30, capture_output=True)
+    check("refuse to replace a script", again.returncode, 1)
+    check("user edits", output(cli, entry, cwd=work), "retained")
+
+
 def main(target, version, folder):
     folder = Path(folder).resolve()
     release.verify(folder)
@@ -119,6 +131,7 @@ def main(target, version, folder):
         check("status of the installer", install(version, folder, to), 0)
         installed = {name: to / f"{name}{ending}" for name in names}
         check_programs(installed, version, work)
+        check_projects(installed, work)
 
         check("reinstall over an existing version", install(version, folder, to, "powershell.exe"), 0)
         check_programs(installed, version, work)

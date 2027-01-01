@@ -1,20 +1,32 @@
 //! The steps of the feature about the command line.
 
 use std::{
-    process::{Child, ExitStatus, Output, Stdio},
+    fs,
+    process::{Child, Command, ExitStatus, Output, Stdio},
     thread,
     time::{Duration, Instant},
 };
 
-use cucumber::{then, when};
+use cucumber::{gherkin::Step, then, when};
 
 use crate::World;
 
 /// For command lines with which it ends by itself. What it prints must be less than a pipe holds.
 #[when(regex = "^I run `neocloud ?(.*)` to its end$")]
 fn run_to_its_end(world: &mut World, arguments: String) {
-    let mut process = world
-        .command(&arguments)
+    let command = world.command(&arguments);
+    run_command(world, command);
+}
+
+#[when(regex = "^in the folder `(.+)`, I run `neocloud init`$")]
+fn init_in_folder(world: &mut World, folder: String) {
+    let mut command = world.command("init");
+    command.current_dir(world.dir.path().join(folder));
+    run_command(world, command);
+}
+
+fn run_command(world: &mut World, mut command: Command) {
+    let mut process = command
         .env_remove("NEOCLOUD_API_TOKEN")
         .env("NEOCLOUD_LISTEN", "127.0.0.1:0")
         .stdout(Stdio::piped())
@@ -98,6 +110,19 @@ fn stdout_contains(world: &mut World, text: String) {
 fn stdout_does_not_contain(world: &mut World, text: String) {
     let stdout = stdout(world);
     assert!(!stdout.contains(&text), "{stdout}");
+}
+
+#[then(regex = "^the file `(.+)` is:$")]
+fn file_is(world: &mut World, file: String, step: &Step) {
+    let content = fs::read_to_string(world.dir.path().join(file)).unwrap();
+    let expected = step.docstring().unwrap().trim_start_matches('\n');
+    assert_eq!(content.trim_end(), expected.trim_end());
+}
+
+#[then(regex = "^there is no `(.+)`$")]
+fn is_not_there(world: &mut World, path: String) {
+    let path = world.dir.path().join(path);
+    assert!(path.symlink_metadata().is_err(), "{}", path.display());
 }
 
 #[cfg(unix)]
