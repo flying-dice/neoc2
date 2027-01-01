@@ -1,13 +1,18 @@
-//! Keeps deployed apps and their policies in PostgreSQL.
+//! Keeps deployed apps, their policies and their feeds in PostgreSQL.
+
+mod feeds;
 
 use std::{collections::BTreeMap, error::Error, time::Duration};
 
 use sqlx::{Connection, PgConnection, Transaction, postgres::PgConnectOptions};
 use tokio::time::timeout;
 
+use self::feeds::{delete_feed, pause_feed, read_feed, write_feed, write_release};
 use crate::{
     app::{App, AppFiles, Name, Version},
     deployments::{KeptVersion, NotStored, Store},
+    feed::Feed,
+    github::Source,
     policy::Policy,
 };
 
@@ -72,6 +77,20 @@ const TABLES: &str = "
     CREATE TABLE IF NOT EXISTS neocloud.policies (
         app text PRIMARY KEY,
         record text NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS neocloud.version_releases (
+        app text NOT NULL,
+        version bigint NOT NULL,
+        repository text NOT NULL,
+        asset text NOT NULL,
+        tag text NOT NULL,
+        PRIMARY KEY (app, version),
+        FOREIGN KEY (app, version) REFERENCES neocloud.versions ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS neocloud.feeds (
+        app text PRIMARY KEY,
+        record text NOT NULL,
+        archive bytea
     );
     CREATE OR REPLACE VIEW neocloud.app_files AS SELECT 'this database needs a newer NeoCloud' AS problem";
 
@@ -138,6 +157,22 @@ async fn write_policy(
     Ok(())
 }
 
+/// `None` if there is no such version.
+async fn read_files(
+    connection: &mut PgConnection,
+    name: &Name,
+    version: Version,
+) -> sqlx::Result<Option<AppFiles>> {
+    let select = "SELECT path, content FROM neocloud.version_files WHERE app = $1 AND version = $2";
+    let files: Vec<(String, Vec<u8>)> = sqlx::query_as(select)
+        .bind(name.to_string())
+        .bind(i64::from(version.number()))
+        .fetch_all(connection)
+        .await?;
+    // An app that is kept has the file that runs first at least.
+    Ok((!files.is_empty()).then(|| AppFiles::from(BTreeMap::from_iter(files))))
+}
+
 /// PostgreSQL undoes what has no `COMMIT`, so only a failure from here on can leave the change made.
 async fn commit(transaction: Transaction<'_, sqlx::Postgres>) -> Result<(), NotStored> {
     in_time(transaction.commit())
@@ -167,7 +202,12 @@ impl Store for Postgres {
         checked.map_err(|_| "PostgreSQL does not answer")?
     }
 
-    async fn save(&self, app: &App, policy: &Policy) -> Result<Version, NotStored> {
+    async fn save(
+        &self,
+        app: &App,
+        policy: &Policy,
+        release: Option<(&Feed, &Source, &str)>,
+    ) -> Result<Version, NotStored> {
         let name = app.name.to_string();
         let (paths, contents): (Vec<_>, Vec<_>) = app.files.iter().unzip();
         let mut connection = self.connect_to_change().await?;
@@ -201,6 +241,13 @@ impl Store for Postgres {
                 .execute(&mut *transaction)
                 .await?;
             write_policy(&mut transaction, &name, policy).await?;
+            if let Some((feed, source, tag)) = release {
+                write_release(&mut transaction, &app.name, number, source, tag).await?;
+                // The candidate is live now, so that none is left.
+                write_feed(&mut transaction, &app.name, feed, None).await?;
+            } else {
+                pause_feed(&mut transaction, app, number).await?;
+            }
             Ok((transaction, number))
         };
         let (transaction, number) = in_time(change).await.map_err(NotStored::Failed)?;
@@ -209,7 +256,8 @@ impl Store for Postgres {
         Ok(version)
     }
 
-    async fn make_live(&self, name: &Name, version: Version) -> Result<(), NotStored> {
+    async fn make_live(&self, app: &App, version: Version) -> Result<(), NotStored> {
+        let number = i64::from(version.number());
         let mut connection = self.connect_to_change().await?;
         let change = async {
             let mut transaction = begin_change(&mut connection).await?;
@@ -218,15 +266,16 @@ impl Store for Postgres {
                     live_order = (SELECT max(live_order) + 1 FROM neocloud.versions WHERE app = $1)
                 WHERE app = $1 AND number = $2";
             let updated = sqlx::query(update)
-                .bind(name.to_string())
-                .bind(i64::from(version.number()))
+                .bind(app.name.to_string())
+                .bind(number)
                 .execute(&mut *transaction)
                 .await?;
+            pause_feed(&mut transaction, app, number).await?;
             Ok((transaction, updated.rows_affected()))
         };
         let (transaction, updated) = in_time(change).await.map_err(NotStored::Failed)?;
         if updated == 0 {
-            let problem = format!("version {version} of `{name}` is not there");
+            let problem = format!("version {version} of `{}` is not there", app.name);
             return Err(NotStored::Failed(problem.into()));
         }
         commit(transaction).await
@@ -245,19 +294,10 @@ impl Store for Postgres {
 
     async fn load(&self, name: &Name, version: Version) -> Outcome<Option<App>> {
         let mut connection = self.connect().await?;
-        let files = sqlx::query_as(
-            "SELECT path, content FROM neocloud.version_files WHERE app = $1 AND version = $2",
-        )
-        .bind(name.to_string())
-        .bind(i64::from(version.number()));
-        let files: Vec<(String, Vec<u8>)> = in_time(files.fetch_all(&mut connection)).await?;
-        // An app that is kept has the file that runs first at least.
-        if files.is_empty() {
-            return Ok(None);
-        }
+        let files = in_time(read_files(&mut connection, name, version)).await?;
         // Its manifest is one of them, so the app gets the same as when it was deployed.
-        let files = AppFiles::from(BTreeMap::from_iter(files));
-        Ok(Some(App::new(name.clone(), files)?))
+        let app = files.map(|files| App::new(name.clone(), files));
+        Ok(app.transpose()?)
     }
 
     async fn versions(&self, name: &Name) -> Outcome<Vec<KeptVersion>> {
@@ -303,6 +343,27 @@ impl Store for Postgres {
         commit(transaction).await
     }
 
+    async fn feed(&self, name: &Name) -> Outcome<Option<(Feed, Option<Vec<u8>>)>> {
+        let mut connection = self.connect().await?;
+        in_time(read_feed(&mut connection, name)).await
+    }
+
+    async fn put_feed(
+        &self,
+        name: &Name,
+        feed: &Feed,
+        archive: Option<&[u8]>,
+    ) -> Result<(), NotStored> {
+        let mut connection = self.connect_to_change().await?;
+        let change = async {
+            let mut transaction = begin_change(&mut connection).await?;
+            write_feed(&mut transaction, name, feed, archive).await?;
+            Ok(transaction)
+        };
+        let transaction = in_time(change).await.map_err(NotStored::Failed)?;
+        commit(transaction).await
+    }
+
     async fn remove(&self, name: &Name) -> Result<(), NotStored> {
         let name = name.to_string();
         let mut connection = self.connect_to_change().await?;
@@ -318,6 +379,8 @@ impl Store for Postgres {
                 .bind(&name)
                 .execute(&mut *transaction)
                 .await?;
+            // An app can have a feed before its first version.
+            delete_feed(&mut transaction, &name).await?;
             Ok(transaction)
         };
         let transaction = in_time(change).await.map_err(NotStored::Failed)?;

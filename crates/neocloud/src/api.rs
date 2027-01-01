@@ -1,5 +1,7 @@
 //! What operators reach with the server's token.
 
+mod releases;
+
 use std::{
     io::{self, Write},
     sync::Arc,
@@ -57,10 +59,11 @@ where
 }
 
 /// All that this server can do. Both its routes and what it says about itself come from here, so that they are the same.
-fn operations<S: Store>() -> [Operation<S>; 13] {
+fn operations<S: Store>() -> [Operation<S>; 18] {
     const APP: &str = "/api/apps/{app}";
     const ACCESS: &str = "/api/apps/{app}/access";
     const DEPLOYMENTS: &str = "/api/apps/{app}/deployments";
+    const SOURCE: &str = "/api/apps/{app}/source";
     [
         operation(Method::GET, "/api/health", health::<S>),
         operation(Method::GET, "/api/capabilities", capabilities),
@@ -79,6 +82,19 @@ fn operations<S: Store>() -> [Operation<S>; 13] {
         operation(Method::POST, "/api/apps/{app}/invoke", invoke::<S>),
         operation(Method::GET, ACCESS, review_access::<S>),
         operation(Method::POST, ACCESS, change_access::<S>),
+        operation(Method::GET, SOURCE, releases::get_source::<S>),
+        operation(Method::POST, SOURCE, releases::set_source::<S>),
+        operation(Method::POST, "/api/apps/{app}/sync", releases::sync::<S>),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/preview",
+            releases::preview::<S>,
+        ),
+        operation(
+            Method::POST,
+            "/api/apps/{app}/promote",
+            releases::promote::<S>,
+        ),
     ]
 }
 

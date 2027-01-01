@@ -280,6 +280,21 @@ Once an app with `@neocloud/env` has a setting or a secret from the operator, th
 
 **The app controls its public answers**, and what it writes to its database, its keys and values, or the registry. Review that code before you give it a secret.
 
+## Follow releases
+
+An app can come from the releases of a repository on GitHub. [The guide](neocloud-releases.md) has the bodies, the answers and examples from the first installation to a rollback:
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/apps/NAME/source` | Shows the source, the live release, the release that waits and why, and the last `problem` |
+| `POST /api/apps/NAME/source` | Sets the source, a pin, and whether updates are automatic |
+| `POST /api/apps/NAME/sync` | Fetches a public release, or takes the archive in the body |
+| `POST /api/apps/NAME/preview` | Sends a test request to the release that waits |
+| `POST /api/apps/NAME/promote` | Makes that release live, with its exact `sha256` and grants |
+
+Each success is 200. **A sync can answer 200 although its release could not be fetched or did not start**, so check [`problem`](neocloud-releases.md#tell-success-from-failure) as well. An app without a source answers 404, and a release or
+promotion that does not fit 409.
+
 ## Find out what is wrong
 
 Four of these only read. [A test request](#send-a-test-request) runs the app, with all that the app does for it:
@@ -388,3 +403,4 @@ echo "it is gone"
 | A withdrawal that stops an app | 042: An app stops when it loses what it needs, until that is granted again |
 | Settings and secrets of two apps, with a restart and a rollback | 042: Apps with the same names of settings stay apart, also after a restart and a rollback |
 | Values in answers and logs | 042: The server tells no value, even if the app does |
+| A release that waits, fails or is announced again | [043](../requirements/features/043-follow-the-releases-of-an-app.feature): all scenarios |

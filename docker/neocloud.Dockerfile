@@ -16,8 +16,9 @@ LABEL org.opencontainers.image.source="https://gitlab.beluga-sirius.ts.net/flyin
       org.opencontainers.image.revision="$REVISION" \
       org.opencontainers.image.version="$VERSION"
 # The first process of a container ignores SIGTERM unless it handles it, which NeoCloud does not. So `tini` is first, and passes it on.
+# `ca-certificates` has the roots that NeoCloud checks GitHub with when it fetches a release.
 RUN apt-get update \
-    && apt-get install --yes --no-install-recommends tini \
+    && apt-get install --yes --no-install-recommends ca-certificates tini \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/target/release/neocloud /usr/local/bin/neocloud
 USER 65532:65532

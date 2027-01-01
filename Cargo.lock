@@ -1669,6 +1669,7 @@ dependencies = [
  "md-5",
  "neoc-module",
  "neoc-packages",
+ "rustls",
  "serde_json",
  "sha1",
  "sha2",
@@ -1681,6 +1682,7 @@ dependencies = [
  "tokio",
  "tokio-io-timeout",
  "unicode-segmentation",
+ "ureq",
  "url",
  "uuid",
 ]

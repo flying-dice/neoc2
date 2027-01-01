@@ -734,7 +734,7 @@ mod tests {
             }
             let app = App::new(name(app), AppFiles::from(files)).unwrap();
             let policy = Policy::new(app.name.clone());
-            let version = deployed.save(&app, &policy).await;
+            let version = deployed.save(&app, &policy, None).await;
             version.ok().expect("not stored")
         }
 
@@ -794,7 +794,8 @@ mod tests {
             assert_eq!(list, Err(KvError::NotShared));
             assert_eq!(put(&chats, json!(5)).await, Ok(()));
             // An older version is live again.
-            assert!(deployed.make_live(&apps, all).await.is_ok());
+            let owner = deployed.load(&apps, all).await.unwrap().unwrap();
+            assert!(deployed.make_live(&owner, all).await.is_ok());
             assert_eq!(put(&notes, json!(6)).await, Ok(()));
             deploy(&deployed, "apps", None).await;
             assert_eq!(put(&notes, json!(7)).await, Err(KvError::NotShared));
