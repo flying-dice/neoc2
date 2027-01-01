@@ -37,9 +37,32 @@ impl Arguments {
         Self::parse(env::args_os().skip(1))
     }
 
+    /// Those behind a command that runs scripts, such as `neoc eval`. It takes the same flags, but for `--forget`.
+    pub fn of_command(arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
+        Self::parse(arguments)?.without_forget()
+    }
+
+    pub fn of_eval(arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
+        Self::parse_flags(arguments, true)?.without_forget()
+    }
+
+    fn without_forget(self) -> Result<Self, String> {
+        if self.forgets && self.about.is_none() {
+            return Err("there is no option `--forget` for this command".into());
+        }
+        Ok(self)
+    }
+
     /// Flags come first, and `--allow` takes the argument behind it. The first other one that is no flag is the script, and all
     /// behind it is for the script.
     fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
+        Self::parse_flags(arguments, false)
+    }
+
+    fn parse_flags(
+        arguments: impl Iterator<Item = OsString>,
+        allow_separator: bool,
+    ) -> Result<Self, String> {
         let mut result = Self {
             about: None,
             wants_native_code: true,
@@ -52,6 +75,7 @@ impl Arguments {
         let mut arguments = arguments.peekable();
         while let Some(flag) = next_flag(&mut arguments) {
             match flag.as_str() {
+                "--" if allow_separator => break,
                 "-h" | "--help" => return Ok(result.with_about(About::Help)),
                 "-V" | "--version" => return Ok(result.with_about(About::Version)),
                 "--no-native" => result.wants_native_code = false,
@@ -95,7 +119,7 @@ pub fn names_in(text: &str) -> impl Iterator<Item = String> {
     names.filter(|name| !name.is_empty()).map(str::to_owned)
 }
 
-fn is_flag(argument: &OsStr) -> bool {
+pub fn is_flag(argument: &OsStr) -> bool {
     argument.as_encoded_bytes().starts_with(b"-")
 }
 
@@ -151,6 +175,26 @@ mod tests {
         ] {
             assert_eq!(parse(line).map(|parsed| parsed.about), Ok(about), "{line}");
         }
+    }
+
+    #[test]
+    fn eval_accepts_a_separator_before_a_leading_comment() {
+        let args = ["--no-native", "--", "--!strict\nprint(42)", "--"];
+        let parsed = Arguments::of_eval(args.into_iter().map(OsString::from)).unwrap();
+        assert_eq!(parsed.of_script, args[2..]);
+        assert!(!parsed.wants_native_code);
+        assert!(Arguments::of_eval([OsString::from("--typo")].into_iter()).is_err());
+    }
+
+    #[test]
+    fn a_command_takes_the_flags_of_a_script_but_not_forget() {
+        let of_command =
+            |line: &str| Arguments::of_command(line.split_whitespace().map(OsString::from));
+        let line = "--allow pears --no-prompt main.luau --forget";
+        assert_eq!(of_command(line), parse(line));
+        assert!(of_command("--forget main.luau").is_err());
+        let about = of_command("--forget --help").map(|parsed| parsed.about);
+        assert_eq!(about, Ok(Some(About::Help)));
     }
 
     #[test]

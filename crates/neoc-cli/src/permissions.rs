@@ -160,8 +160,27 @@ pub fn allowed_in_environment() -> Vec<String> {
     names_in(&names.to_string_lossy()).collect()
 }
 
+/// Fails for a name with an `@` that is not in [`OF_NEOC`], and for one that no native module can have. `in_environment` is from [`allowed_in_environment`].
+pub fn check(arguments: &Arguments, in_environment: &[String]) -> Result<(), String> {
+    let check = |name: &String| {
+        if name.starts_with('@') {
+            check_name_of_neoc(name)
+        } else {
+            check_native_name(name)
+        }
+    };
+    for (place, names) in [
+        ("--allow", &arguments.allowed[..]),
+        (VARIABLE, in_environment),
+    ] {
+        let result = names.iter().try_for_each(check);
+        result.map_err(|problem| format!("{place}: {problem}"))?;
+    }
+    Ok(())
+}
+
 impl Grants {
-    /// `in_environment` is from [`allowed_in_environment`]. Fails for a name with an `@` that is not in [`OF_NEOC`], and for one that no native module can have. `script` is the absolute
+    /// `in_environment` is from [`allowed_in_environment`]. Fails as [`check`] does. `script` is the absolute
     /// path of the script, if the system says it.
     pub fn new(
         arguments: &Arguments,
@@ -169,17 +188,7 @@ impl Grants {
         directory: &StartDirectory,
         script: Option<&Path>,
     ) -> Result<Self, String> {
-        let check = |name: &String| {
-            if name.starts_with('@') {
-                check_name_of_neoc(name)
-            } else {
-                check_native_name(name)
-            }
-        };
-        for (place, names) in [("--allow", &arguments.allowed), (VARIABLE, &in_environment)] {
-            let result = names.iter().try_for_each(check);
-            result.map_err(|problem| format!("{place}: {problem}"))?;
-        }
+        check(arguments, &in_environment)?;
         let can_ask = arguments.can_ask && !arguments.allows_everything && terminal::can_prompt();
         let allowed = arguments
             .allowed
