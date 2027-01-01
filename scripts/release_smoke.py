@@ -120,6 +120,8 @@ def main(target, version, folder):
         installed = {name: to / f"{name}{ending}" for name in names}
         check_programs(installed, version, work)
 
+        check("reinstall over an existing version", install(version, folder, to), 0)
+        check_programs(installed, version, work)
         before = state(installed)
         for name, asset in assets.items():
             corrupt = work / f"corrupt-{name}"
