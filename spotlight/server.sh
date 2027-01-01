@@ -2,8 +2,8 @@
 # Run inside server.Dockerfile with a private network namespace and a new database.
 set -euo pipefail
 case "${1:-}" in
-  35|36) ;;
-  *) echo 'Choose ticket 35 or 36' >&2; exit 1 ;;
+  35|36|37) ;;
+  *) echo 'Choose ticket 35, 36 or 37' >&2; exit 1 ;;
 esac
 export TICKET=$1
 umask 077
@@ -60,6 +60,21 @@ LUA
     jq -Rn '{secrets:{KEY:input}}' < /proc/sys/kernel/random/uuid > "$change.json"
   done
   jq '.settings.MODE = "express"' setup.json > open.json
+elif [[ $TICKET == 37 ]]; then
+  mkdir release
+  echo '{"apis":["@neocloud/http"]}' > release/neocloud.json
+  for tag in v1 v2 v3; do
+    if [[ $tag == v3 ]]; then
+      echo '{"apis":["@neocloud/http","@neocloud/kv"]}' > release/neocloud.json
+    fi
+    printf 'require("@neocloud/http").on_request(function() return "%s" end)\n' "$tag" > release/main.luau
+    tar czf "$tag.tgz" -C release .
+  done
+  echo '{"repository":"example/shop","asset":"shop.tar.gz","automatic":true,"pinned":null}' > source.json
+  api apps/shop/source --fail --json @source.json >/dev/null
+  api 'apps/shop/sync?repository=example/shop&asset=shop.tar.gz&tag=v1' --fail --data-binary @v1.tgz >/dev/null
+  jq -n --arg sha "$(sha256sum v1.tgz | cut -d' ' -f1)" \
+    '{tag:"v1",sha256:$sha,grant:["@neocloud/http"]}' > approval.json
 else
   neocloud init shop
   tar czf good.tgz -C shop .

@@ -25,6 +25,21 @@ const stories: Record<string, { title: string; steps: [string, string, RegExp][]
       ["Confirm the same shop is serving again", "echo Shop: $(curl -sS $NEOCLOUD_URL/apps/shop/)", /^Shop: express \/ key configured$/m],
     ],
   },
+  "37": {
+    title: "Preview a release and control promotion",
+    steps: [
+      ["Inspect the source and requested access", "api apps/shop/source | jq '.repository,.candidate.requested_grants'", /@neocloud\/http/],
+      ["Preview the candidate before going live", `api apps/shop/preview --json '{"path":"/"}' | jq '{status,body}'`, /"body": "v1"/],
+      ["Review the exact tag, digest and grant", "cat approval.json", /"sha256":/],
+      ["Approve the first release", "api apps/shop/promote --json @approval.json | jq .live", /^"v1"$/m],
+      ["Choose the delivery endpoint for CI", `sync='apps/shop/sync?repository=example/shop&asset=shop.tar.gz&tag='; echo ready`, /^ready$/m],
+      ["Automatic updates take v2 live", 'api "${sync}v2" --data-binary @v2.tgz | jq .live', /^"v2"$/m],
+      ["The next update asks for storage", 'api "${sync}v3" --data-binary @v3.tgz | jq .candidate.new_grants', /@neocloud\/kv/],
+      ["The operator can review it while v2 serves traffic", "api apps/shop/source | jq '.live,.candidate.held_for'", /more_grants/],
+      ["Roll back to version 1", `api apps/shop/rollback --json '{"version":1}' | jq .version`, /^1$/m],
+      ["Future updates wait for the operator to resume", "api apps/shop/source | jq '{live,paused}'", /"paused": true/],
+    ],
+  },
 }
 
 const story = stories[process.env.TICKET!]
