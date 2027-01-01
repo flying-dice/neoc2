@@ -14,6 +14,7 @@ What the command line promises, such as its statuses, is [its contract](../docs/
 A program that hosts the VM can [limit a script's time and memory](features/018-keep-a-script-within-limits.feature). `neoc` itself sets no limits.
 
 Scripts can be [split into files](features/012-split-a-script-into-files.feature).
+`neoc eval` runs code from the command line, and `neoc test` runs files and says which failed, both [without setting anything up](features/039-try-code-and-run-tests.feature).
 
 `neoc` has no library of its own: without packages, a script has Luau and its own files. Rust's standard library is in the packages of
 [neoc-std](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc-std), and Lute's in those of
