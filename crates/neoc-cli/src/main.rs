@@ -70,7 +70,7 @@ const OFFERS: &[NativeOffer] = &[
 const USAGE: &str = "\
 usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT...]
        neoc --forget FILE
-       neoc eval [FLAG...] CODE [ARGUMENT...]
+       neoc eval [FLAG...] [--] CODE [ARGUMENT...]
        neoc install [ARGUMENT...]
        neoc bundle [ARGUMENT...]
        neoc build [ARGUMENT...]

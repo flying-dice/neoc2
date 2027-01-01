@@ -10,6 +10,8 @@ use crate::{
 };
 
 pub const GITHUB: &str = "https://github.com";
+/// The same server, as `gh` takes it in front of a repository.
+pub const GITHUB_HOST: &str = "github.com";
 /// Where packages come from instead of that, such as a mirror inside a company.
 const MIRROR: &str = "NEOC_GITHUB_URL";
 
@@ -33,6 +35,22 @@ impl<'a> GitHub<'a> {
 
     pub fn url(&self) -> &str {
         &self.url
+    }
+
+    /// GitHub itself, whatever mirror is set for downloads.
+    pub fn public(web: &'a Web) -> Self {
+        Self {
+            web,
+            url: GITHUB.to_owned(),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn at(web: &'a Web, url: &str) -> Self {
+        Self {
+            web,
+            url: url.to_owned(),
+        }
     }
 
     /// The release that its author has marked as the latest. An author who takes a bad one back marks another.
@@ -109,5 +127,17 @@ impl<'a> GitHub<'a> {
         } else {
             format!("the server in {MIRROR}")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn releases_are_made_where_the_tag_is_read() {
+        let web = Web::new();
+        let github = GitHub::public(&web);
+        assert_eq!(github.url(), format!("https://{GITHUB_HOST}"));
     }
 }

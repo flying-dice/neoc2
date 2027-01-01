@@ -173,6 +173,27 @@ mod tests {
         assert_eq!(folder(&[]), before);
     }
 
+    /// Or else an update of neoc would move it, and the answers for its folder would not count any more.
+    #[test]
+    fn a_release_keeps_its_folder_whatever_its_libraries_are() {
+        for checksum in [None, Some("1"), Some("2")] {
+            let native = checksum.map(|checksum| ("system".to_owned(), checksum.to_owned()));
+            let package = Package {
+                source: "example/pears@v1.2.0".parse().unwrap(),
+                commit: None,
+                version: None,
+                checksum: "same".to_owned(),
+                starts_in_src: false,
+                dependencies: Dependencies::new(),
+                native: native.into_iter().collect(),
+            };
+            assert_eq!(
+                folder_from_project(&package),
+                Path::new("neoc_packages/github.com/example/pears@v1.2.0")
+            );
+        }
+    }
+
     #[test]
     fn packages_can_be_lute_rust_and_std() {
         let reserved = ReservedAliases::parse(neoc_packages::installer::NEOC_ALIASES).unwrap();

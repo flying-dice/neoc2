@@ -39,11 +39,18 @@ impl Arguments {
 
     /// Those behind a command that runs scripts, such as `neoc eval`. It takes the same flags, but for `--forget`.
     pub fn of_command(arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
-        let result = Self::parse(arguments)?;
-        if result.forgets && result.about.is_none() {
+        Self::parse(arguments)?.without_forget()
+    }
+
+    pub fn of_eval(arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
+        Self::parse_flags(arguments, true)?.without_forget()
+    }
+
+    fn without_forget(self) -> Result<Self, String> {
+        if self.forgets && self.about.is_none() {
             return Err("there is no option `--forget` for this command".into());
         }
-        Ok(result)
+        Ok(self)
     }
 
     /// For a program that `neoc build` has made. All of its arguments are for the script, after the name of the program in the place of the file. So nobody
@@ -71,10 +78,18 @@ impl Arguments {
     /// Flags come first, and `--allow` takes the argument behind it. The first other one that is no flag is the script, and all
     /// behind it is for the script.
     fn parse(arguments: impl Iterator<Item = OsString>) -> Result<Self, String> {
+        Self::parse_flags(arguments, false)
+    }
+
+    fn parse_flags(
+        arguments: impl Iterator<Item = OsString>,
+        allow_separator: bool,
+    ) -> Result<Self, String> {
         let mut result = Self::without_any();
         let mut arguments = arguments.peekable();
         while let Some(flag) = next_flag(&mut arguments) {
             match flag.as_str() {
+                "--" if allow_separator => break,
                 "-h" | "--help" => return Ok(result.with_about(About::Help)),
                 "-V" | "--version" => return Ok(result.with_about(About::Version)),
                 "--no-native" => result.wants_native_code = false,
@@ -174,6 +189,15 @@ mod tests {
         ] {
             assert_eq!(parse(line).map(|parsed| parsed.about), Ok(about), "{line}");
         }
+    }
+
+    #[test]
+    fn eval_accepts_a_separator_before_a_leading_comment() {
+        let args = ["--no-native", "--", "--!strict\nprint(42)", "--"];
+        let parsed = Arguments::of_eval(args.into_iter().map(OsString::from)).unwrap();
+        assert_eq!(parsed.of_script, args[2..]);
+        assert!(!parsed.wants_native_code);
+        assert!(Arguments::of_eval([OsString::from("--typo")].into_iter()).is_err());
     }
 
     #[test]

@@ -45,7 +45,7 @@ neoc eval 'print(1 + 1)'
 neoc test tests/price.luau tests/stock.luau
 ```
 
-`neoc eval [FLAG...] CODE [ARGUMENT...]` runs `CODE` as a script in the current folder, where `require` starts.
+`neoc eval [FLAG...] [--] CODE [ARGUMENT...]` runs `CODE` as a script in the current folder, where `require` starts. Use `--` before code that begins with a dash, including a comment.
 
 - It shows what the code prints, and not the value of an expression.
 - The code gets `(eval)` and the arguments as `...`. Errors call it `(eval)` too, as in `./(eval):1: no pears`.
@@ -129,7 +129,7 @@ neoc package publish --output FOLDER [--assets FOLDER] [--github OWNER/REPOSITOR
 | `publish` | Checks all of it, then writes `FOLDER/NAME-VERSION`. It needs a native module for every system in `loom.config.luau`. | No |
 
 - **`build` needs Rust, which `neoc` does not have in it.** `--github` needs GitHub's program `gh`, with your account. Nothing else needs a program.
-- **Only `--github` sends anything to others.** Without it, `publish` only writes files.
+- **Only `--github` sends anything to others,** and always to github.com, whatever `NEOC_GITHUB_URL` and `GH_HOST` say. Without it, `publish` only writes files.
 - `--assets` is where the native modules for all systems are, each with its record. Without it, that is `target/neoc-package` in the package.
 - `--output` and `--assets` cannot be in the package, or they would become a part of it. In a package with a `Cargo.toml`, they can be in its `target`.
 - A version that is there already is never replaced.

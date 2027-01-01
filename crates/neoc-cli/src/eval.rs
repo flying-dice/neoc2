@@ -16,7 +16,7 @@ use crate::{
 pub const COMMAND: &str = "eval";
 
 const USAGE: &str = "\
-usage: neoc eval [--no-native] [--allow MODULE,...] [-A] [--no-prompt] CODE [ARGUMENT...]
+usage: neoc eval [--no-native] [--allow MODULE,...] [-A] [--no-prompt] [--] CODE [ARGUMENT...]
        neoc eval -h | --help | -V | --version";
 
 const HELP: &str = "\
@@ -24,6 +24,7 @@ Runs CODE as a script in the current folder, where `require` starts. What it doe
 The code gets `(eval)` and each ARGUMENT as `...`, and errors call it `(eval)` too.
 
 The flags come before CODE, and are those of `neoc FILE`. `neoc --help` lists them.
+Use -- before CODE if it starts with a dash, including a comment.
 CODE belongs to no project: neither a `neoc.json` nor an earlier answer `always` counts for it.
 
 The status is 0 if nothing failed, and 1 for any error that nothing catches, also in a task.
@@ -35,7 +36,7 @@ const NAME: &str = "(eval)";
 /// `arguments` are those behind the command.
 pub fn run(arguments: impl Iterator<Item = OsString>) -> Outcome<ExitCode> {
     let with_usage = |problem: &str| format!("{problem}\n{USAGE}");
-    let arguments = Arguments::of_command(arguments).map_err(|problem| with_usage(&problem))?;
+    let arguments = Arguments::of_eval(arguments).map_err(|problem| with_usage(&problem))?;
     if let Some(about) = &arguments.about {
         tell(about, &format!("{USAGE}\n\n{HELP}"));
         return Ok(ExitCode::SUCCESS);

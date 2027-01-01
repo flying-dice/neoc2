@@ -27,12 +27,12 @@ use crate::{
     release::Repository,
     requested_modules::line_for_requested_modules,
     shown::{end_of_path, list_of},
-    source::Source,
+    source::{Source, is_archive},
     system,
     web::{LARGEST_DOWNLOAD, Web},
 };
 
-/// The file in a release with the checksums of its native modules, as `sha256sum` prints them.
+/// The file in a release with the checksums of its native modules, as `sha256sum` prints them. `neoc package publish` adds that of the archive.
 pub const CHECKSUMS: &str = "SHA256SUMS";
 
 /// Gets packages, and keeps each until it is written.
@@ -211,6 +211,7 @@ impl<'a> Downloads<'a> {
         let list = self.release_file(source, CHECKSUMS)?;
         let list = String::from_utf8_lossy(&list);
         let checksums = checksum::parse_list(&list);
+        self.check_archive(source, &checksums)?;
         let of_system = |system: &String| {
             let asset = system::asset(system);
             let checksum = checksums.get(&*asset).ok_or_else(|| {
@@ -219,6 +220,34 @@ impl<'a> Downloads<'a> {
             Ok((system.clone(), checksum.clone()))
         };
         systems.iter().map(of_system).collect()
+    }
+
+    /// Whether an archive on this computer, which [`Self::unpack_and_keep`] has kept, is the one that was published with the files
+    /// beside it. A list that was written by hand can be for the libraries only, as for a release on GitHub, and then says nothing
+    /// about it.
+    fn check_archive(
+        &self,
+        source: &Source,
+        checksums: &BTreeMap<&str, String>,
+    ) -> Result<(), Error> {
+        let Source::File(path) = source else {
+            return Ok(());
+        };
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let belongs = match checksums.get(name) {
+            Some(expected) => {
+                let content = read_archive(&self.archives[source].content);
+                let content = content.map_err(|error| format!("`{source}`: {error}"))?;
+                checksum::of(&content) == *expected
+            }
+            None => !checksums.keys().any(|name| is_archive(name)),
+        };
+        if belongs {
+            return Ok(());
+        }
+        Err(format!(
+            "`{source}` is not the archive that {CHECKSUMS} beside it is for. Get all files of one version again, and keep them together"
+        ))
     }
 
     /// A file that was released with the package: an asset on GitHub, or what `neoc package publish` has put beside an archive.
