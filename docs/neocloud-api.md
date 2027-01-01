@@ -12,7 +12,7 @@ editorial:
 # Write a client for NeoCloud
 
 This is what a client of `neocloud serve` can rely on, whether it is a script, a terminal program, a console or an MCP server. [NEOCLOUD.md](../requirements/NEOCLOUD.md)
-says how to start a server. Coming from the NeoCloud before this one? See [what has changed](neocloud-parity.md).
+says how to start a server, and [the operator guide](neocloud-cli.md) how to use this API through the `neocloud` command. Coming from the NeoCloud before this one? See [what has changed](neocloud-parity.md).
 
 The examples are one script, from top to bottom. The [tests](../requirements/features/030-write-a-client-for-neocloud.feature) run it against a real server and PostgreSQL. To try it
 yourself, start a server for that with an empty database, and **not one that others use**: the example deploys and removes an app `contract-example`. Put it in a file and run it with `sh`, with `NEOCLOUD_URL`,

@@ -1,4 +1,4 @@
-//! NeoCloud's server, which runs apps and gives them the requests for their URLs.
+//! NeoCloud's server, which runs apps and gives them the requests for their URLs, and the commands for its operators.
 
 mod access;
 mod api;
@@ -20,6 +20,7 @@ mod kv_store;
 mod library;
 mod logs;
 mod manifest;
+mod operator;
 mod platform;
 mod policy;
 mod postgres;
@@ -70,6 +71,20 @@ const USAGE: &str = "\
 usage: neocloud dev [--listen ADDRESS] FOLDER
        neocloud init [FOLDER]
        neocloud serve [--listen ADDRESS]
+       neocloud [--server URL] list
+       neocloud [--server URL] status NAME
+       neocloud [--server URL] deploy NAME FOLDER_OR_TGZ
+       neocloud [--server URL] history NAME
+       neocloud [--server URL] logs NAME [--limit N]
+       neocloud [--server URL] access NAME
+       neocloud [--server URL] setting NAME KEY
+       neocloud [--server URL] secret NAME KEY
+       neocloud [--server URL] unset NAME KEY
+       neocloud [--server URL] rollback NAME VERSION
+       neocloud [--server URL] remove NAME --yes
+       neocloud [--server URL] source NAME [OWNER/REPO ASSET [--pin TAG] [--automatic] [--resume]]
+       neocloud [--server URL] sync NAME [OWNER/REPO ASSET TAG FILE]
+       neocloud [--server URL] promote NAME
        neocloud -h | --help | -V | --version";
 
 const DEFAULT_ADDRESS: &str = "127.0.0.1:8080";
@@ -81,6 +96,8 @@ const LISTEN_VARIABLE: &str = "NEOCLOUD_LISTEN";
 const DATABASE_VARIABLE: &str = "NEOCLOUD_DATABASE_URL";
 /// What every request to the API has to bring.
 const TOKEN_VARIABLE: &str = "NEOCLOUD_API_TOKEN";
+/// The server that the commands for operators reach. The flag `--server` wins.
+const SERVER_VARIABLE: &str = "NEOCLOUD_URL";
 
 /// What `--help` shows.
 fn help() -> String {
@@ -95,15 +112,34 @@ commands:
   init [FOLDER]  writes a first app into FOLDER, by default the current one. Changes no file that is there
   serve          answers with all apps that are deployed to it, and has the API to deploy them
 
+commands for operators of a server, each of which prints its answer as one line of JSON:
+  list      shows all apps
+  status    shows an app, and why its last change failed
+  deploy    deploys a folder or a `.tar.gz`. Of a folder, it sends only the files of the app
+  history   shows the versions of an app
+  logs      shows what happened to an app, the newest first
+  access    shows what an app may use, and the names of its settings and secrets
+  setting   sets a setting to exactly what comes on stdin, as in: printf %s fast | neocloud setting shop MODE
+  secret    the same for a secret
+  unset     removes a setting or a secret
+  rollback  goes back to a version
+  remove    deletes an app with all its versions
+  source    shows where the releases of an app come from, or sets all of it
+  sync      fetches the release that the source names, or sends the one in FILE
+  promote   makes a release live with the approval on stdin:
+            {{\"repository\":\"OWNER/REPO\",\"asset\":\"ASSET\",\"tag\":\"TAG\",\"sha256\":\"SHA256\",\"grant\":[]}}
+
 flags:
   --listen ADDRESS  where the server listens, by default {DEFAULT_ADDRESS}
+  --server URL      the server of the operator: HTTPS, or HTTP on this computer
   -h, --help        shows this
   -V, --version     shows the version
 
 environment:
   {LISTEN_VARIABLE}        the same as --listen, which wins
   {DATABASE_VARIABLE}  the address of a PostgreSQL. `serve` needs it, and with it apps have databases.
-  {TOKEN_VARIABLE}     what every request to the API has to bring. `serve` needs it.
+  {TOKEN_VARIABLE}     what every request to the API has to bring. `serve` needs it. So do the commands for operators.
+  {SERVER_VARIABLE}           the same as --server, which wins
   {SECRET_KEY_VARIABLE}    64 hexadecimal digits that encrypt the secrets of apps. `serve` needs it only for secrets."
     )
 }
@@ -132,6 +168,7 @@ fn run() -> Outcome<()> {
         }
         Command::Init(folder) => tell(&init(&folder, &address(None))?),
         Command::Serve => match runtime()?.block_on(serve(&address(listen)))? {},
+        Command::Operate(call) => call.run(io::stdout())?,
     }
     Ok(())
 }
@@ -197,6 +234,8 @@ enum Command {
     /// With the folder for a new app.
     Init(PathBuf),
     Serve,
+    /// Asks a server that runs already.
+    Operate(operator::Call),
     Help,
     Version,
 }
@@ -249,6 +288,9 @@ impl Arguments {
         }
         if name == "init" {
             return without_listen(Command::parse_init(arguments)?);
+        }
+        if operator::is_command(&name) {
+            return without_listen(operator::parse(name, arguments)?);
         }
         let takes_folder = match name.to_str() {
             Some("dev") => true,
@@ -406,6 +448,18 @@ mod tests {
             let parsed = parse(line).map(|parsed| parsed.command);
             assert_eq!(parsed, Ok(command), "{line}");
         }
+    }
+
+    #[test]
+    fn commands_for_operators_are_told_from_the_others() {
+        for line in ["list", "--server https://example.com status shop"] {
+            let parsed = parse(line).map(|parsed| parsed.command);
+            assert!(matches!(parsed, Ok(Command::Operate(_))), "{line}");
+        }
+        let help = parse("deploy --help").map(|parsed| parsed.command);
+        assert_eq!(help, Ok(Command::Help));
+        let problem = "--server comes before a command for a server, such as `list`";
+        assert_eq!(parse("--server a dev shop"), Err(problem.to_owned()));
     }
 
     #[test]

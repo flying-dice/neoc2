@@ -18,6 +18,7 @@ luau-vm = { path = "../luau-vm" }
 md-5 = "0.11"
 neoc-module = { path = "../neoc-module" }
 neoc-packages = { path = "../neoc-packages" }
+neocloud-client = { path = "../neocloud-client" }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde_json = "1"
 sha1 = "0.11"

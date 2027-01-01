@@ -196,7 +196,9 @@ export NEOCLOUD_DATABASE_URL=postgres://USER:PASSWORD@localhost/neocloud NEOCLOU
 neocloud serve
 ```
 
-Once it says where it is, this deploys the folder `hello`. The archive is a file first, so that nothing is sent if `tar` cannot read all of the folder:
+Once it says where it is, `neocloud --server http://127.0.0.1:8080 deploy hello ./hello` deploys the folder `hello`, with the same `NEOCLOUD_API_TOKEN` in the environment. [Operate NeoCloud from the command line](../docs/neocloud-cli.md) has this and the other commands for operators, also for CI.
+
+The same through the API, as in the examples below, needs only `tar` and `curl`. The archive is a file first, so that nothing is sent if `tar` cannot read all of the folder:
 
 ```sh
 tar -czf hello.tar.gz -C hello . &&

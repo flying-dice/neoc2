@@ -14,6 +14,8 @@ mod diagnosing;
 #[cfg(unix)]
 mod neighbours;
 #[cfg(unix)]
+mod operating;
+#[cfg(unix)]
 mod releases;
 #[cfg(unix)]
 mod releasing;
@@ -57,6 +59,8 @@ struct World {
     #[cfg(unix)]
     clients: Option<neighbours::Clients>,
     #[cfg(unix)]
+    operating: operating::Operating,
+    #[cfg(unix)]
     releasing: releasing::Releasing,
     #[cfg(unix)]
     holds_lock: Option<sqlx::PgConnection>,
@@ -81,6 +85,8 @@ impl World {
             holding: Vec::new(),
             #[cfg(unix)]
             clients: None,
+            #[cfg(unix)]
+            operating: operating::Operating::default(),
             #[cfg(unix)]
             releasing: releasing::Releasing::default(),
             #[cfg(unix)]
