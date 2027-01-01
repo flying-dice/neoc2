@@ -6,7 +6,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use native_release::{Package as NativePackage, Record, Verified, verify};
+use native_release::{Package as NativePackage, Record, Verified, asset, verify};
 use semver::Version;
 
 use super::{Host, say};
@@ -104,12 +104,7 @@ impl Checked {
         let files = Files::read_folder(folder, &left_out)
             .map_err(|error| format!("{}: {error}", folder.display()))?;
         for path in files.paths() {
-            let name = path
-                .rsplit('/')
-                .next()
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-            if name == ".env" || (name.starts_with(".env.") && name != ".env.example") {
+            if path.split('/').any(is_environment) {
                 return Err(format!(
                     "remove `{path}` before packaging: an environment file can contain private settings"
                 ));
@@ -218,11 +213,45 @@ impl Checked {
         let Some(native) = &self.native else {
             return Ok(None);
         };
+        check_sizes(native, assets)?;
         let verified = verify(native, assets, &self.source(), allow_missing);
-        verified.map(Some).map_err(|error| {
+        let verified = verified.map_err(|error| {
             format!("{error}\nrun `neoc package build` on each system that is missing or stale, with the same files")
-        })
+        })?;
+        // What is published is what was read, and a file can have grown since its size was looked at.
+        for (record, library) in verified.records.iter().zip(&verified.libraries) {
+            check_size(&record.system, library.len() as u64)?;
+        }
+        Ok(Some(verified))
     }
+}
+
+/// Whether a file or folder with this name can have private settings in it.
+fn is_environment(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name == ".env" || (name.starts_with(".env.") && name != ".env.example")
+}
+
+/// Refuses a library that an installation would not download, before it is read. [`verify`] says which ones are missing.
+fn check_sizes(native: &NativePackage, assets: &Path) -> Result<(), Error> {
+    for system in &native.systems {
+        if let Ok(file) = assets.join(asset(system)).metadata() {
+            check_size(system, file.len())?;
+        }
+    }
+    Ok(())
+}
+
+/// For the library of this system, in bytes.
+fn check_size(system: &str, size: u64) -> Result<(), Error> {
+    if size <= LARGEST_DOWNLOAD {
+        return Ok(());
+    }
+    Err(format!(
+        "`{}` has more than {} MB, which neoc does not install. Build it without debug information, such as with `strip = true` in the release profile",
+        asset(system),
+        LARGEST_DOWNLOAD >> 20
+    ))
 }
 
 /// The file with a package, in the folder of its version. Its name is the one that scripts are allowed a native module by, so
@@ -277,7 +306,7 @@ fn real_path(path: &Path) -> Result<PathBuf, Error> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::fs::{self, File};
 
     use neoc_module::needs;
     use neoc_packages::installer::NEOC_ALIASES;
@@ -320,6 +349,50 @@ mod tests {
         assert_eq!(paths(&folder), ["init.luau", MANIFEST, "target/a.luau"]);
         fs::write(folder.path().join(CARGO_MANIFEST), "").unwrap();
         assert_eq!(paths(&folder), [CARGO_MANIFEST, "init.luau", MANIFEST]);
+    }
+
+    #[test]
+    fn private_settings_are_refused_in_any_folder() {
+        for path in [
+            ".env",
+            "src/.ENV.local",
+            ".env/secrets",
+            "src/.env.local/deep/secrets",
+            ".env/.env.example",
+        ] {
+            let folder = package(&[PEARS, ("init.luau", ""), (path, "")]);
+            let error = read(folder.path()).err().expect(path);
+            assert!(error.contains(&format!("remove `{path}`")), "{error}");
+        }
+        for path in [".env.example", "src/.env.example", ".environment/a", "env"] {
+            let folder = package(&[PEARS, ("init.luau", ""), (path, "")]);
+            assert!(read(folder.path()).is_ok(), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_library_that_is_too_large_to_install_is_refused() {
+        let manifest = r#"return { package = { name = "pears", version = "1.0.0" }, native = { systems = { "a" } } }"#;
+        let folder = package(&[
+            (MANIFEST, manifest),
+            ("init.luau", "return 1"),
+            ("native.luau", "return nil"),
+        ]);
+        let checked = read(folder.path()).unwrap();
+        let assets = TempDir::new().unwrap();
+        let library = File::create(assets.path().join(asset("a"))).unwrap();
+        for (size, expected) in [
+            (LARGEST_DOWNLOAD + 1, "`native-a.so` has more than 256 MB"),
+            // The next check, so nothing has read all of it.
+            (LARGEST_DOWNLOAD, "it has no record"),
+        ] {
+            library.set_len(size).unwrap();
+            for allow_missing in [true, false] {
+                let verified = checked.verify(assets.path(), allow_missing);
+                let error = verified.err().unwrap();
+                assert!(error.contains(expected), "{error}");
+            }
+        }
     }
 
     #[test]

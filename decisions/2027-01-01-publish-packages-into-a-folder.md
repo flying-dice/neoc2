@@ -14,12 +14,12 @@ which is issue 30. `neoc install` took archives from anywhere, but native module
 ## Decision
 
 - **`neoc package publish` writes a folder for each version:** an archive, a library for each system, and `SHA256SUMS`. Libraries have the names that they have in a release on GitHub.
-- **`neoc install` takes the libraries beside an archive on this computer.** They stay out of the archive, as before, so the rule against libraries among the files of a package holds. `neoc.lock` has their checksums in the form that it has for releases.
+- **`neoc install` takes the libraries beside an archive on this computer.** They stay out of the archive, as before, so the rule against libraries among the files of a package holds. `neoc.lock` has their checksums in the form that it has for releases. If `SHA256SUMS` names an archive, it must be this one. A list for the libraries only, as authors write by hand for GitHub, is still taken.
 - **The archive has no version in its name, only its folder has.** Scripts are allowed a native module by the name of the archive, and a permission should not change with each version.
 - **Another library is another source for an answer at the terminal.** The id of an installed archive counts the checksums of its libraries. Two archives of one name with native code are refused in one project, as two repositories are.
 - **Checking uses the code of the installer** on the archive that is published, and `native-release` for libraries. Neither loads a library. Only `build` runs code of the package.
 - **Cargo and `gh` are programs of the author.** `neoc` starts them only for `build` and `--github`.
-- **With `--github`, the tag must have exactly the files that were checked,** because an installation takes them from the tag.
+- **With `--github`, the tag must have exactly the files that were checked,** because an installation takes them from the tag. Both are on github.com, whatever `NEOC_GITHUB_URL` and `GH_HOST` say: a mirror for downloads can be stale, and nobody should publish to it by accident. So there is no publishing to another GitHub server.
 
 ## Consequences
 
