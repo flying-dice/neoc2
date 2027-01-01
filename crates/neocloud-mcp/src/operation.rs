@@ -17,6 +17,9 @@ const GZIP: [u8; 2] = [0x1f, 0x8b];
 
 const LOOK_FIRST: &str = "The outcome is unknown: the change may have been made. Do not repeat it. Show the user what list_revisions and get_app say now, and let the user decide.";
 
+/// Unlike a deployment, a rollback can also be refused because of the release that the version came from.
+const ROLLBACK_CONFLICT: &str = "HTTP 409: the version needs a grant, its secrets cannot be read, or the tag of its release has other content now. Nothing has changed. The operator has to review the access of the app and check the source of its releases first. A grant does not help if the tag was replaced: then the older content needs a new tag, or has to be deployed by hand.";
+
 /// The requests that the tools need.
 pub trait Api: Send + Sync + 'static {
     fn get(&self, path: &str) -> Answer;
@@ -133,6 +136,9 @@ impl Operation {
             Self::RollbackApp { name, version } => {
                 let path = format!("/api/apps/{name}/rollback");
                 let answer = api.post(&path, &json!({ "version": version }));
+                if let Ok((409, _)) = answer {
+                    return Err(ROLLBACK_CONFLICT.to_owned());
+                }
                 if confirmed(answer, 200, &name)? != version {
                     return Err(format!(
                         "HTTP 200, but the server named another version than {version}. {LOOK_FIRST}"
@@ -572,6 +578,31 @@ pub mod tests {
             let problem = call(tool, arguments, [Ok((200, answer))]).0.unwrap_err();
             assert!(problem.starts_with("HTTP 200, but"), "{tool}: {problem}");
         }
+    }
+
+    #[test]
+    fn only_a_refused_rollback_names_a_replaced_tag() {
+        let refused = |tool, arguments| {
+            let answer = Ok((409, json!({ "error": SECRET })));
+            let problem = call(tool, arguments, [answer]).0.unwrap_err();
+            assert!(problem.starts_with("HTTP 409: "), "{problem}");
+            for text in [
+                "needs a grant",
+                "secrets cannot be read",
+                "Nothing has changed",
+            ] {
+                assert!(problem.contains(text), "{text}: {problem}");
+            }
+            assert!(!problem.contains(SECRET), "{problem}");
+            problem
+        };
+        let rollback = refused("rollback_app", json!({ "name": "shop", "version": 2 }));
+        assert!(rollback.contains("the tag of its release has other content now"));
+        assert!(rollback.contains("check the source of its releases"));
+
+        let arguments = json!({ "name": "shop", "archive_base64": archive() });
+        let deployment = refused("deploy_app", arguments);
+        assert!(!deployment.contains("tag") && !deployment.contains("release"));
     }
 
     #[test]

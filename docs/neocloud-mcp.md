@@ -136,14 +136,17 @@ Name the app and the version, and ask for a check afterwards. For example, after
 
 [`operator`](../crates/neocloud-mcp/examples/operator.rs) is a whole MCP client, made with the official Rust SDK. For each command it starts `neocloud mcp`, calls one tool and prints its JSON. `operator tools` prints what the server offers.
 
-Use a server for tests. The demo makes an app `mcp-demo`, and stops if there is one. It needs `NEOCLOUD_URL` and `NEOCLOUD_API_TOKEN` in the environment. Take the token from your store, as the script of step 2 does, and close the shell afterwards. From the top of the repository:
+Use a server for tests. The demo makes an app `mcp-demo`, and stops if there is one. It needs `NEOCLOUD_URL` and `NEOCLOUD_API_TOKEN` in the environment. Take the token from your store, as the script of step 2 does, and close the shell afterwards.
+You also need `tar`, `curl`, `python3`, Rust, a C++17 compiler and the submodules, which `git submodule update --init` fetches. From the top of the repository:
 
 ```sh
-cargo build --locked -p neocloud --bin neocloud -p neocloud-mcp --example operator
-export PATH="$PWD/target/debug/examples:$PWD/target/debug:$PATH"
+cargo build --locked -p neocloud --bin neocloud -p neocloud-mcp --example operator &&
+  target=$(cargo metadata --locked --no-deps --format-version 1 |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])') &&
+  export NEOCLOUD_BIN="$target/debug/neocloud" PATH="$target/debug/examples:$PATH"
 ```
 
-`NEOCLOUD_BIN` names another program than the `neocloud` in `PATH`. Put the rest in a file, and run it with `sh`:
+Cargo says where its target directory is, because `CARGO_TARGET_DIR` can move it, as in the dev container. `operator` starts the program in `NEOCLOUD_BIN`, and without that the `neocloud` in `PATH`. If this succeeds, put the rest in a file, and run it with `sh`:
 
 ```sh
 set -eu
@@ -151,23 +154,27 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 
-# Packs an app that answers with the text, or has this code.
+# Packs an app with this code. Its manifest asks for HTTP and nothing else.
 pack() {
   mkdir "$1"
   echo "$2" > "$1/main.luau"
+  echo '{ "apis": ["@neocloud/http"] }' > "$1/neocloud.json"
   tar -czf "$1.tar.gz" -C "$1" .
 }
-pack one 'require("@lute/net/server").serve(function() return "one" end)'
-pack two 'require("@lute/net/server").serve(function() return "two" end)'
+pack one 'require("@neocloud/http").on_request(function() return "one" end)'
+pack two 'require("@neocloud/http").on_request(function() return "two" end)'
 pack broken 'error("no")'
 
 echo "# Discover and inspect"
 operator tools
 operator platform_info
-if operator list_apps | grep -F '"name":"mcp-demo"' > /dev/null; then
-  echo "there is an app mcp-demo already" >&2
-  exit 1
-fi
+# Nothing is deployed unless the list arrives and has no such app. In a pipe, a failure of `operator` would not count.
+apps=$(operator list_apps)
+printf '%s\n' "$apps" | python3 -c '
+import json, sys
+if any(app["name"] == "mcp-demo" for app in json.load(sys.stdin)["apps"]):
+    sys.exit("there is an app mcp-demo already")
+'
 
 echo "# Two releases"
 operator deploy_app mcp-demo one.tar.gz
@@ -196,7 +203,7 @@ The third deployment is refused with HTTP 422, and version 2 stays live. In the 
 # Two releases
 {"name":"mcp-demo","path":"/apps/mcp-demo/","problem":null,"state":"running","version":1}
 {"name":"mcp-demo","path":"/apps/mcp-demo/","problem":null,"state":"running","version":2}
-{"apis":null,"deployed_at":"2027-01-01T18:12:06Z","entry":"main.luau","files":[{"bytes":63,"path":"main.luau"}],"live":true,"live_at":"2027-01-01T18:12:06Z","version":2}
+{"apis":["@neocloud/http"],"deployed_at":"2027-01-01T18:12:06Z","entry":"main.luau","files":[{"bytes":66,"path":"main.luau"},{"bytes":31,"path":"neocloud.json"}],"live":true,"live_at":"2027-01-01T18:12:06Z","version":2}
 # A release that fails, and why
 operator: HTTP 422: the app does not run, or the archive is not valid. It did not go live, but what its code wrote to the database stays. Call read_logs for the reason.
 {"name":"mcp-demo","path":"/apps/mcp-demo/","problem":{"at":"2027-01-01T18:12:06Z","event":"deployment_failed","id":3,"level":"error","location":{"file":"main.luau","line":1},"message":"the deployment failed: a script raised an error","reason":"script_error","version":null},"state":"running","version":2}
@@ -208,7 +215,7 @@ operator: HTTP 422: the app does not run, or the archive is not valid. It did no
 one
 ```
 
-No tool removes an app, so do that with the API:
+No tool removes an app, so do that with the API, but only if the demo made this one:
 
 ```sh
 printf 'Authorization: Bearer %s\n' "$NEOCLOUD_API_TOKEN" |
@@ -225,7 +232,8 @@ A refusal is an error of the tool, `isError` in MCP, with the status of the API 
 | No valid answer arrived | Check `NEOCLOUD_URL`, the server, and the certificate and time limit of the proxy |
 | HTTP 401 | Correct the token in your store, and start the assistant again |
 | HTTP 404 | There is no such app or version. Call `list_apps` or `list_revisions` |
-| HTTP 409 | An operator has to [review the access of the app](neocloud-api.md#review-and-change-grants) first. No tool can |
+| HTTP 409 | Nothing has changed. The version needs a grant, or its secrets cannot be read: an operator has to [review the access of the app](neocloud-api.md#review-and-change-grants), which no tool can |
+| HTTP 409 for a rollback | As above, or the version is a release whose tag has other content now, and grants do not help. `read_logs` then has `rollback_failed` with the reason `tag_replaced`: check the source of the releases, and [publish the older content under a new tag or deploy it by hand](neocloud-releases.md#roll-back) |
 | HTTP 413 | The archive has more than 8 MiB |
 | HTTP 422 | The version did not start, or the archive is not valid. The one before stays live, but what `main.luau` wrote to the database stays too. `read_logs` has the reason, and the line if it is known |
 | HTTP 503 | The server is busy. Look at the current state, and try again later |
