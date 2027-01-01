@@ -4,7 +4,10 @@ use std::{
     collections::BTreeMap,
     error::Error,
     fmt::{self, Display, Formatter},
-    sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard},
+    sync::{
+        Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Duration,
 };
 
@@ -47,6 +50,10 @@ pub struct Apps {
     rooms: Mutex<BTreeMap<Name, Rooms>>,
     /// Wakes all who wait in [`Self::once_started`].
     changed: Notify,
+    /// Random for each start of the server. Each next [`Revision`] is one more.
+    first_revision: u128,
+    /// How many there were.
+    revisions: AtomicU64,
 }
 
 /// The version of an app that this server answers with.
@@ -54,6 +61,32 @@ pub struct Apps {
 pub struct Live {
     pub version: Version,
     pub state: State,
+    pub revision: Revision,
+}
+
+/// Names one [`Live`]. What takes the place of another has a new one, also with the same version, and none comes again after a removal or a restart of the
+/// server. For clients it is an opaque text.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Revision(u128);
+
+impl Revision {
+    const LENGTH: usize = 32;
+
+    /// Takes only what [`Display`] gives.
+    pub fn parse(text: &[u8]) -> Option<Self> {
+        let is_digit = |byte: &u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+        if text.len() != Self::LENGTH || !text.iter().all(is_digit) {
+            return None;
+        }
+        let text = std::str::from_utf8(text).ok()?;
+        u128::from_str_radix(text, 16).ok().map(Self)
+    }
+}
+
+impl Display for Revision {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{:0length$x}", self.0, length = Self::LENGTH)
+    }
 }
 
 #[derive(Clone)]
@@ -92,7 +125,10 @@ impl Display for NotStarted {
 }
 
 impl Apps {
+    /// Panics if the system has no random numbers. Nothing asks for any later, in the middle of a change.
     pub fn new(vms: usize, port: u16, databases: Option<AppDatabases>, kv: KvStore) -> Self {
+        let mut first_revision = [0; 16];
+        getrandom::fill(&mut first_revision).expect("the system has no random numbers");
         Self {
             vms,
             port,
@@ -102,6 +138,8 @@ impl Apps {
             by_name: RwLock::default(),
             rooms: Mutex::default(),
             changed: Notify::new(),
+            first_revision: u128::from_ne_bytes(first_revision),
+            revisions: AtomicU64::new(0),
         }
     }
 
@@ -186,7 +224,13 @@ impl Apps {
 
     /// In place of an earlier one, which still answers the requests that it has. An app that runs needs [`Self::activate`].
     pub fn set(&self, name: Name, version: Version, state: State) {
-        let earlier = self.change().insert(name, Live { version, state });
+        let count = self.revisions.fetch_add(1, Ordering::Relaxed);
+        let live = Live {
+            version,
+            state,
+            revision: Revision(self.first_revision.wrapping_add(count.into())),
+        };
+        let earlier = self.change().insert(name, live);
         // Not while the lock is held.
         drop(earlier);
         self.changed.notify_waiters();
@@ -280,6 +324,48 @@ mod tests {
             }
             let app = App::new(Name::new("shop").unwrap(), AppFiles::from(files)).unwrap();
             assert_eq!(uses_database(&app), expected, "{manifest:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn no_revision_comes_again() {
+        let shop = Name::new("shop").unwrap();
+        let mut seen = Vec::new();
+        // As before and after a restart of the server.
+        for _ in 0..2 {
+            let apps = Apps::new(1, 0, None, KvStore::in_memory());
+            for is_removed in [false, false, true] {
+                if is_removed {
+                    assert!(apps.remove(&shop).await);
+                }
+                apps.set(shop.clone(), Version::FIRST, State::Failed);
+                let revision = apps.get(&shop).unwrap().revision;
+                assert_eq!(apps.list()[0].1.revision, revision);
+                assert!(!seen.contains(&revision));
+                seen.push(revision);
+            }
+        }
+    }
+
+    #[test]
+    fn a_revision_is_read_only_as_it_is_written() {
+        for number in [0, 0xab, u128::MAX] {
+            let text = Revision(number).to_string();
+            assert_eq!(text.len(), 32);
+            assert_eq!(Revision::parse(text.as_bytes()), Some(Revision(number)));
+        }
+        let digits = "0123456789abcdef".repeat(2);
+        for wrong in [
+            String::new(),
+            digits[1..].to_owned(),
+            format!("{digits}0"),
+            digits.to_uppercase(),
+            // `from_str_radix` would take it.
+            format!("+{}", &digits[1..]),
+            format!("\"{digits}\""),
+            format!("\"{}\"", &digits[2..]),
+        ] {
+            assert_eq!(Revision::parse(wrong.as_bytes()), None, "{wrong}");
         }
     }
 

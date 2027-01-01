@@ -100,6 +100,29 @@ look at the list of apps before a deployment cannot promise that. An app that is
 
 Offer this only if [the capabilities](#what-a-server-can-do) name `POST /api/apps/{app}/create`. **Do not fall back to a deployment on an older server**, because that could replace the app of somebody else.
 
+#### Replace only the app that you have seen
+
+Between your look at an app and its replacement, somebody can change it, remove it, or create another one with its name. A deployment replaces whatever is there then, and brings a removed app back with all that it requests.
+`POST /api/apps/NAME/replace` takes the same archive, but replaces the app only as you have seen it. The header `X-NeoCloud-Revisions: 1` adds a `revision` to each `APP` in the list of apps:
+
+```text
+api --header 'X-NeoCloud-Revisions: 1' "$NEOCLOUD_URL/api/apps"
+```
+
+Send the one of your app with the archive, without quotes around it:
+
+```text
+api --header "X-NeoCloud-Revision: $revision" --data-binary @hello.tar.gz "$app/replace"
+```
+
+- A `revision` is an opaque text of 32 lowercase hexadecimal digits. Without the first header, the list has none.
+- An app gets a new one with each deployment, rollback, promoted release and start, also when an access change or a restart of the server starts it. None comes again, even for an app with the same name and version.
+- The answer is that of a deployment, with 201 and `APP`. If the app is gone or has another revision, it is **409, and nothing has changed**. The server checks this when the change has its turn.
+- If the second header is missing, is there twice or has no revision, the answer is 400.
+
+Keep the revision from when the operator chose the app, and do not take a newer one without asking again. Offer this only if [the capabilities](#what-a-server-can-do) name `POST /api/apps/{app}/replace`, and **do not fall back to a
+deployment** when you promise this.
+
 ### Read what is live
 
 ```sh
@@ -122,13 +145,14 @@ A refusal is `{"error":"..."}`. The text is for people and can change, so show i
 
 | Status | Meaning | What to do |
 | --- | --- | --- |
-| 400 | No app can have this name, the body names no version or is no test request or access change, a number is wrong, or the body broke off | Correct the request |
+| 400 | No app can have this name, the body names no version or is no test request or access change, a number is wrong, `replace` has no revision, or the body broke off | Correct the request |
 | 401 | The token is missing or wrong | Ask for another token, do not repeat |
 | 404 | There is no such app, or no such version of it | List again |
 | 404 or 405 with `"code":"unsupported"` | [This server has no such operation](#what-a-server-can-do) | Do without it |
 | 408 | The body took more than 5 minutes, or that of an access change more than 30 seconds | Send it again |
 | 409 | The version of a deployment, rollback or test request needs a grant, or its secrets cannot be read. Nothing has changed | [Review its access](#decide-what-an-app-may-use), then send it again |
 | 409 for `create` | The name is taken, or the app requests something that cannot be granted. Nothing has changed | Choose another name, or [deploy](#deploy) if you mean to replace that app |
+| 409 for `replace` | The app is gone or has another revision, or the new version needs a grant. Nothing has changed | List the apps again and let the operator decide, or [review its access](#decide-what-an-app-may-use) |
 | 409 for `invoke-isolated` | The version is live now, or it needs a grant | List the versions again, or [review its access](#decide-what-an-app-may-use) |
 | 413 | The body has more than 8 MiB, an access change more than 2 MiB, or a test request more than 1 MiB | Make it smaller |
 | 422 | The app does not run, or this is no archive. The version before stays live, but what `main.luau` wrote to the database stays too | Correct the app |
@@ -156,6 +180,9 @@ say "only if nothing has changed since", so a client cannot know what a second o
 - `main.luau` runs before its version is live, so it can have written to the app's database although the list of versions looks as before. A second start writes again, unless the app is made for that.
 
 Sending [`create`](#create-a-new-app-only) again replaces no app, but it can also run `main.luau` a second time. Its 409 says that the name is taken, and not whether your first request or somebody else has taken it.
+
+Sending [`replace`](#replace-only-the-app-that-you-have-seen) again with the same revision does not replace what somebody else has deployed since. Its 409 does not say whether your first request was made. After a 500, the revision can still be the same although PostgreSQL has kept the
+new version, and then the second one is made too and runs `main.luau` again.
 
 So show what the server says now, and let the operator decide. Read `GET /api/apps/NAME/deployments` first, because it waits for changes under way, and then `GET /api/apps`. After a 500, both are only this
 server's view, and PostgreSQL can have kept something else, such as an app that neither shows. Only once the server has started again do they say what is kept. Reads can be repeated at any time.
@@ -448,6 +475,7 @@ echo "it is gone"
 | Why a release fails, and whether the next one works | [041](../requirements/features/041-find-out-why-a-release-fails.feature): A failed deployment is diagnosed, and the recovery is verified |
 | A test request | 041: A version that is not live gets no database in a test. 041: A test request cannot leave its app or pass for somebody |
 | A new app whose name is taken | 027: A new app does not take the place of another one |
+| A replacement of an app that was changed or removed | 027: A replacement takes the place only of the app that was seen. 027: A replacement does not bring back an app that was removed |
 | A test that must not reach the live version | 041: An isolated test never reaches the live version |
 | An update that needs a grant | [042](../requirements/features/042-decide-what-an-app-may-use.feature): An update gets no more than what was granted |
 | A withdrawal that stops an app | 042: An app stops when it loses what it needs, until that is granted again |

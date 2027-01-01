@@ -13,7 +13,7 @@ use axum::{
     extract::{Path, Request, State},
     handler::Handler,
     http::{
-        Method, StatusCode, Uri,
+        HeaderMap, Method, StatusCode, Uri,
         header::{AUTHORIZATION, CACHE_CONTROL, WWW_AUTHENTICATE},
     },
     middleware::{self, Next},
@@ -27,10 +27,10 @@ use tokio::sync::Semaphore;
 use crate::{
     access::{self, AccessChange},
     app::{App, Name, Version},
-    apps::{self, AnyError},
+    apps::{self, AnyError, Revision},
     deployments::{
-        Deployments, KeptVersion, NotCreated, NotDeployed, NotReviewed, NotRolledBack, NotStored,
-        NotTested, NotThere, Review, Store, Tested,
+        Deployments, KeptVersion, NotCreated, NotDeployed, NotReplaced, NotReviewed, NotRolledBack,
+        NotStored, NotTested, NotThere, Review, Store, Tested,
     },
     feed,
     http::{LARGEST_BODY, path_of, read_body},
@@ -48,6 +48,10 @@ const ROOM_FOR_UPLOADS: usize = 64 << 20;
 const NO_ROOM: &str = "the server has no room for the upload now";
 /// So many wait or are made at the same time. Together they take no more than half of [`ROOM_FOR_UPLOADS`].
 const MOST_ACCESS_CHANGES: usize = 16;
+/// A header. With `1`, [`list`] also gives the revision of each app.
+const WANTS_REVISIONS: &str = "x-neocloud-revisions";
+/// A header, with the revision of the app that [`replace`] takes the place of.
+const REVISION: &str = "x-neocloud-revision";
 
 /// With one permit for each of [`MOST_ACCESS_CHANGES`].
 #[derive(Clone)]
@@ -72,7 +76,7 @@ where
 }
 
 /// All that this server can do. Both its routes and what it says about itself come from here, so that they are the same.
-fn operations<S: Store>() -> [Operation<S>; 21] {
+fn operations<S: Store>() -> [Operation<S>; 22] {
     const APP: &str = "/api/apps/{app}";
     const ACCESS: &str = "/api/apps/{app}/access";
     const DEPLOYMENTS: &str = "/api/apps/{app}/deployments";
@@ -86,6 +90,7 @@ fn operations<S: Store>() -> [Operation<S>; 21] {
         operation(Method::GET, DEPLOYMENTS, versions::<S>),
         operation(Method::POST, DEPLOYMENTS, deploy::<S>),
         operation(Method::POST, "/api/apps/{app}/create", create::<S>),
+        operation(Method::POST, "/api/apps/{app}/replace", replace::<S>),
         operation(
             Method::GET,
             "/api/apps/{app}/deployments/{version}",
@@ -305,11 +310,21 @@ async fn capabilities(Extension(Names(operations)): Extension<Names>) -> Json<Va
     }))
 }
 
-async fn list<S: Store>(State(deployments): State<Arc<Deployments<S>>>) -> Json<Value> {
+/// The revisions only for who asks for them, so that the answer to others stays as it was.
+async fn list<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    headers: HeaderMap,
+) -> Json<Value> {
+    let wanted = headers.get(WANTS_REVISIONS);
+    let has_revisions = wanted.is_some_and(|wanted| wanted == "1");
     let apps = deployments.apps.list();
-    let apps = apps
-        .iter()
-        .map(|(name, live)| view(name, name_of_state(&live.state), live.version));
+    let apps = apps.iter().map(|(name, live)| {
+        let mut view = view(name, name_of_state(&live.state), live.version);
+        if has_revisions {
+            view["revision"] = live.revision.to_string().into();
+        }
+        view
+    });
     Json(json!({ "apps": apps.collect::<Vec<_>>() }))
 }
 
@@ -551,6 +566,42 @@ async fn create<S: Store>(
     });
     let answer = view(&name, RUNNING, version.await?);
     Ok((StatusCode::CREATED, Json(answer)).into_response())
+}
+
+/// Like [`deploy`], but only in place of the app as the client has seen it.
+async fn replace<S: Store>(
+    State(deployments): State<Arc<Deployments<S>>>,
+    Path(app): Path<String>,
+    Extension(room): Extension<Arc<Semaphore>>,
+    request: Request,
+) -> Result<Response, Refusal> {
+    let name = name_of(&app)?;
+    let seen = revision_in(request.headers()).ok_or_else(|| {
+        let problem = "the header `X-NeoCloud-Revision` has to be the `revision` of the app";
+        Refusal(StatusCode::BAD_REQUEST, problem.to_owned())
+    })?;
+    let archive = read_body(request.into_body(), LONGEST_UPLOAD, room, NO_ROOM).await?;
+    let replaced = name.clone();
+    let version = to_its_end(async move {
+        let version = deployments.replace(replaced.clone(), seen, archive).await;
+        version.map_err(|problem| match problem {
+            NotReplaced::Changed => {
+                let problem =
+                    format!("`{replaced}` is not the app that was seen: nothing has changed");
+                Refusal(StatusCode::CONFLICT, problem)
+            }
+            NotReplaced::NotDeployed(problem) => problem.into(),
+        })
+    });
+    let answer = view(&name, RUNNING, version.await?);
+    Ok((StatusCode::CREATED, Json(answer)).into_response())
+}
+
+/// `None` also if there is more than one.
+fn revision_in(headers: &HeaderMap) -> Option<Revision> {
+    let mut sent = headers.get_all(REVISION).iter();
+    let revision = Revision::parse(sent.next()?.as_bytes())?;
+    sent.next().is_none().then_some(revision)
 }
 
 async fn versions<S: Store>(
@@ -873,10 +924,11 @@ mod tests {
         let answer: Value = serde_json::from_slice(&answer).unwrap();
         let names = answer["operations"].as_array().unwrap();
         let names: BTreeSet<_> = names.iter().map(|name| name.as_str().unwrap()).collect();
-        assert_eq!(names.len(), 21);
+        assert_eq!(names.len(), 22);
         for name in [
             "POST /api/apps/{app}/deployments",
             "POST /api/apps/{app}/create",
+            "POST /api/apps/{app}/replace",
             "POST /api/apps/{app}/invoke",
             "POST /api/apps/{app}/invoke-isolated",
         ] {
@@ -907,6 +959,7 @@ mod tests {
             ("GET", "/api/capabilities", None, 401),
             ("GET", "/api/apps/shop/deployments/1/code", None, 401),
             ("POST", "/api/apps/shop/create", None, 401),
+            ("POST", "/api/apps/shop/replace", None, 401),
             ("POST", "/api/apps/shop/invoke-isolated", None, 401),
             (
                 "GET",
