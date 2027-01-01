@@ -1669,6 +1669,7 @@ dependencies = [
  "md-5",
  "neoc-module",
  "neoc-packages",
+ "neocloud-client",
  "rustls",
  "serde_json",
  "sha1",
@@ -1685,6 +1686,16 @@ dependencies = [
  "ureq",
  "url",
  "uuid",
+]
+
+[[package]]
+name = "neocloud-client"
+version = "0.0.1"
+dependencies = [
+ "rustls",
+ "serde_json",
+ "ureq",
+ "url",
 ]
 
 [[package]]
