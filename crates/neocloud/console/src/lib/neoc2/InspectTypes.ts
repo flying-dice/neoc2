@@ -1,3 +1,5 @@
+import { GUARDED } from "./api";
+
 /** What the server answers for one app. See docs/neocloud-api.md. Later servers can add fields and values. */
 export type Section = "overview" | "code" | "deployments" | "logs" | "invoke";
 
@@ -45,9 +47,10 @@ export const OPERATIONS = {
   app: "GET /api/apps/{app}",
   deployments: "GET /api/apps/{app}/deployments",
   deployment: "GET /api/apps/{app}/deployments/{version}",
-  rollback: "POST /api/apps/{app}/rollback",
+  rollback: GUARDED.rollback,
   logs: "GET /api/apps/{app}/logs",
-  invoke: "POST /api/apps/{app}/invoke",
+  /** Only for the live version, and only while that is the one that was reviewed. */
+  invoke: GUARDED.invoke,
   /** Never reaches the live version: the server refuses it if the version has become that. */
   invokeIsolated: "POST /api/apps/{app}/invoke-isolated",
 } as const;

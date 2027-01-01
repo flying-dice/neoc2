@@ -1,4 +1,4 @@
-import type { App, PanelProps } from "./api";
+import { REVISION_HEADER, type App, type PanelProps } from "./api";
 import { CODE_OPERATION } from "./CodeViewer.svelte";
 import { OPERATIONS, type Deployment, type DeploymentDetail, type InvokeAnswer, type LogEntry } from "./InspectTypes";
 
@@ -11,8 +11,10 @@ export type Scenario = {
   deployments?: Deployment[];
   /** The modules that every version requests, instead of its own. */
   apis?: string[];
-  /** Operations that answer with this refusal, such as `{ "POST /api/apps/{app}/rollback": "..." }`. */
+  /** Operations that answer with this refusal, such as `{ "GET /api/apps/{app}/logs": "..." }`. */
   refusals?: Record<string, string>;
+  /** Somebody else makes the app again, with the same version, just before the first guarded request arrives. */
+  recreated?: boolean;
   /** Operations that this server does not have. */
   without?: string[];
   /** Nothing is ever answered. */
@@ -67,7 +69,20 @@ export function server(scenario: Scenario): { app: () => App } & Pick<PanelProps
   let deployments = (scenario.deployments ?? DEPLOYMENTS).map((version) => ({ ...version }));
   let state = scenario.state ?? "running";
   const live = () => deployments.find((version) => version.live)?.version ?? 1;
-  const app = (): App => ({ name: "shop", path: "/apps/shop/", state, version: live() });
+  let made = 1;
+  let isRecreated = false;
+  const revision = () => made.toString(16).padStart(32, "0");
+  const app = (): App => ({ name: "shop", path: "/apps/shop/", state, version: live(), revision: revision() });
+
+  function guard(init?: RequestInit) {
+    if (scenario.recreated && !isRecreated) {
+      isRecreated = true;
+      made += 1;
+    }
+    const named = new Headers(init?.headers).get(REVISION_HEADER);
+    if (!named) throw Object.assign(new Error("a guarded request has to name the revision that it is for"), { status: 400 });
+    if (named !== revision()) throw Object.assign(new Error("`shop` is not what it was: nothing has changed"), { status: 409, code: "stale_revision" });
+  }
 
   function answer(operation: string, version: number, body: { version?: number; method?: string }): unknown {
     switch (operation) {
@@ -83,6 +98,7 @@ export function server(scenario: Scenario): { app: () => App } & Pick<PanelProps
       case OPERATIONS.rollback:
         deployments = deployments.map((kept) => ({ ...kept, live: kept.version === body.version, live_at: kept.version === body.version ? new Date().toISOString() : kept.live_at }));
         state = "running";
+        made += 1;
         return app();
       case OPERATIONS.invoke:
         // The real server takes one, but the console must not send it: that version can have become live.
@@ -106,6 +122,7 @@ export function server(scenario: Scenario): { app: () => App } & Pick<PanelProps
       const operation = `${init?.method ?? "GET"} ${path.replace("/apps/shop", "/apps/{app}").replace(/\/deployments\/\d+/, "/deployments/{version}")}`;
       const refusal = scenario.refusals?.[operation];
       if (refusal) throw Object.assign(new Error(refusal), { status: 409 });
+      if (operation.includes("/guarded/")) guard(init);
       return answer(operation, version, typeof init?.body === "string" ? JSON.parse(init.body) : {}) as T;
     },
   };

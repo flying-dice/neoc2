@@ -64,8 +64,8 @@ pub struct Live {
     pub revision: Revision,
 }
 
-/// Names one [`Live`]. What takes the place of another has a new one, also with the same version, and none comes again after a removal or a restart of the
-/// server. For clients it is an opaque text.
+/// Names one [`Live`]. What takes the place of another has a new one, also with the same version, and so has an app whose access or source changes. None comes
+/// again after a removal or a restart of the server. For clients it is an opaque text.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Revision(u128);
 
@@ -224,16 +224,29 @@ impl Apps {
 
     /// In place of an earlier one, which still answers the requests that it has. An app that runs needs [`Self::activate`].
     pub fn set(&self, name: Name, version: Version, state: State) {
-        let count = self.revisions.fetch_add(1, Ordering::Relaxed);
         let live = Live {
             version,
             state,
-            revision: Revision(self.first_revision.wrapping_add(count.into())),
+            revision: self.next_revision(),
         };
         let earlier = self.change().insert(name, live);
         // Not while the lock is held.
         drop(earlier);
         self.changed.notify_waiters();
+    }
+
+    /// For a change of what belongs to an app but not to its running version, such as its source. That version goes on. Nothing happens if there is no such
+    /// app.
+    pub fn renew_revision(&self, name: &Name) {
+        let revision = self.next_revision();
+        if let Some(live) = self.change().get_mut(name) {
+            live.revision = revision;
+        }
+    }
+
+    fn next_revision(&self) -> Revision {
+        let count = self.revisions.fetch_add(1, Ordering::Relaxed);
+        Revision(self.first_revision.wrapping_add(count.into()))
     }
 
     /// Waits while it is [`State::Starting`]. `None` if there is no such app.
@@ -344,6 +357,15 @@ mod tests {
                 assert!(!seen.contains(&revision));
                 seen.push(revision);
             }
+            apps.renew_revision(&shop);
+            let live = apps.get(&shop).unwrap();
+            assert!(!seen.contains(&live.revision));
+            assert!(live.version == Version::FIRST && matches!(live.state, State::Failed));
+            seen.push(live.revision);
+            // It brings back nothing.
+            assert!(apps.remove(&shop).await);
+            apps.renew_revision(&shop);
+            assert!(apps.get(&shop).is_none());
         }
     }
 

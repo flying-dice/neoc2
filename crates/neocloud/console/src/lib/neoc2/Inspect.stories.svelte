@@ -70,7 +70,23 @@
   await waitFor(() => expect(canvas.getByTestId("deployments-page-error")).toHaveTextContent("@neocloud/kv"));
   expect(canvas.getByTestId("history-row-3")).toHaveAttribute("data-live", "true");
 }} />
-<Story name="Deployments without rollback" args={{ section: "deployments", scenario: { without: [OPERATIONS.rollback] } }} />
+<Story name="Deployments of an app that was made again" args={{ section: "deployments", scenario: { recreated: true } }} play={async (context) => {
+  await rollBack(context);
+  const canvas = within(context.canvasElement);
+  await waitFor(() => expect(canvas.getByTestId("deployments-page-error")).toHaveTextContent("Nothing has changed"));
+  expect(canvas.getByTestId("history-row-3")).toHaveAttribute("data-live", "true");
+  // Only another question, about what is live now, gets through.
+  await waitFor(() => expect(screen.queryByTestId("rollback-dialog")).toBeNull());
+  await waitFor(() => expect(canvas.getByTestId("rollback-1")).toBeEnabled());
+  await rollBack(context);
+  await waitFor(() => expect(canvas.getByTestId("deployments-page-notice")).toHaveTextContent("Version 1 is live again."));
+}} />
+<Story name="Deployments without rollback" args={{ section: "deployments", scenario: { without: [OPERATIONS.rollback] } }} play={async ({ canvasElement }) => {
+  const canvas = within(canvasElement);
+  await canvas.findByTestId("history-row-1");
+  expect(canvas.getByTestId("history-rollback-unsupported")).toBeVisible();
+  expect(canvas.queryByTestId("rollback-1")).toBeNull();
+}} />
 <Story name="Deployments that load" args={{ section: "deployments", scenario: { hangs: true } }} />
 
 <Story name="Logs" args={{ section: "logs" }} />
@@ -98,6 +114,23 @@
   await waitFor(() => expect(canvas.getByTestId("invoke-answered-version")).toHaveTextContent("3"));
   expect(canvas.getByTestId("invoke-isolated-unsupported")).toBeVisible();
   expect(within(canvas.getByTestId("invoke-version")).getAllByRole("option")).toHaveLength(1);
+}} />
+<Story name="Test request to an app that was made again" args={{ section: "invoke", scenario: { recreated: true } }} play={async (context) => {
+  const canvas = await send(context);
+  await waitFor(() => expect(canvas.getByTestId("invoke-error")).toHaveTextContent("The app did not get it."));
+  expect(canvas.queryByTestId("invoke-result")).toBeNull();
+  expect(canvas.getByTestId("invoke-submit")).toBeDisabled();
+  await userEvent.click(canvas.getByTestId("invoke-outdated-reread"));
+  await waitFor(() => expect(canvas.getByTestId("invoke-submit")).toBeEnabled());
+  await send(context);
+  await waitFor(() => expect(canvas.getByTestId("invoke-status")).toHaveTextContent("200"));
+}} />
+<Story name="Test request on a server without guarded requests" args={{ section: "invoke", scenario: { without: [OPERATIONS.invoke] } }} play={async (context) => {
+  const canvas = within(context.canvasElement);
+  expect(await canvas.findByTestId("invoke-live-unsupported")).toBeVisible();
+  expect(canvas.getByTestId("invoke-submit")).toBeDisabled();
+  await sendTo2(context);
+  await waitFor(() => expect(canvas.getByTestId("invoke-answered-version")).toHaveTextContent("2"));
 }} />
 <Story name="Test request with a hidden answer" args={{ section: "invoke", scenario: { answer: { outcome: "answered", version: 3, live: true, status: 201, redacted: true } } }} play={async (context) => {
   const canvas = await send(context);

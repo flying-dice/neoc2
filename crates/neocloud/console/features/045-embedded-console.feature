@@ -12,6 +12,7 @@ Feature: Run an app from the console in the server
   answers that are late or lost, and answers that are failures. A change that succeeds has always been made by the server.
 
   All the time, the browser reaches only this server, and nothing may be in its console. The token may only be in the header of requests to `/api/`.
+  Each change of an app that is there has to name the revision that the page has shown, and none may go to an operation that takes whatever has the name.
 
   Scenario: The page comes from the program and needs no other server
     Given a server without apps
@@ -149,8 +150,15 @@ Feature: Run an app from the console in the server
     When the server has `POST /api/apps/{app}/deployments` but not `POST /api/apps/{app}/replace`
     Then I can deploy no new version, also if I open the address of the form
     And I can still create an app
-    When the server has both, but its list of apps has no revisions
+    When the server has both, but tells no revisions
     Then I can deploy no new version either
+    And I can remove, roll back, change, sync, promote and test nothing, and the page says why
+    And nothing but reads is sent
+
+  Scenario: A server that cannot check what I have seen is sent no change
+    When the server has the older operations to change an app, but none below `/api/apps/{app}/guarded`
+    Then there is nothing to roll back, change, sync, promote or remove, and I can send no test request to the live version
+    And I can still preview the release, and test a version that is not live
     And nothing but reads is sent
 
   Scenario: What the server cannot do is not offered
@@ -205,6 +213,52 @@ Feature: Run an app from the console in the server
     Then the server refuses it, and the other app stays as it is
     When I ask for what is live now and deploy
     Then the new version is live
+
+  Scenario: A removal never removes another app that has got the name
+    Given the page asks me whether to remove the app
+    When somebody removes it and creates another one with the same name and version, and the page sees that one
+    Then I cannot confirm before I have asked for what is live now
+    When I confirm, and the same happens again before the server gets it
+    Then the server refuses it, and the other app stays as it is
+    When I ask for what is live now and confirm again
+    Then that app is removed
+
+  Scenario: An access change never reaches what I have not reviewed
+    When I save a setting and a secret, and the app is removed and created again before the server gets them
+    Then the server refuses them, and the other app has neither
+    And the page has dropped both
+    When I save a setting, and somebody else sets it before the server gets mine
+    Then the server refuses mine, and the app has the other value
+    When I review the access again and save my setting
+    Then the app has it
+
+  Scenario: A release source never goes to another app, and never takes a free name
+    When I save a source, and the app is removed and created again before the server gets it
+    Then the server refuses it, and the other app has no source
+    And I have to load what is there now, and to enter the source again
+    When I save it, and the app is removed before the server gets it
+    Then the server refuses it, and the name is free for a new app
+    When I save a source for that app
+    Then it has the source
+
+  Scenario: A promotion, a rollback and a test request are only for what I have seen
+    When I promote a release, and somebody changes the access of the app before the server gets it
+    Then the server refuses it, and the release still waits
+    When I sync, and somebody changes the source before the server gets it
+    Then the server refuses it, and fetches nothing
+    When I roll back, and the app is removed and created again with as many versions before the server gets it
+    Then the server refuses it, and the other app keeps its live version
+    When I send a test request, and the same happens
+    Then the server refuses it, and the page sends no other before I have asked for what is live now
+
+  Scenario: The server refuses each guarded change of what has changed since
+    Given an app whose access has changed since a client has read its revision
+    When the client sends each of the changes below `/api/apps/{app}/guarded` with that revision
+    Then each answers 409 with the code `stale_revision`, or 400 without a proper revision, and nothing has changed
+    And the access and the source have the revision of the list, but only for who asks for it
+    When the client sends them with the revision that is live
+    Then each but the sync, which would fetch from GitHub, succeeds
+    And each change makes another revision, also one by an older client, and a test request makes none
 
   Scenario: A token that is no longer valid ends the session
     When the server answers 401 to who was connected
