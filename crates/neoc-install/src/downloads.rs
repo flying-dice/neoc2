@@ -24,16 +24,16 @@ use crate::{
         Configuration, configurations_without_aliases_of_author, warnings_for_names,
     },
     project::Project,
-    release::{Release, Repository},
+    release::Repository,
     requested_modules::line_for_requested_modules,
     shown::{end_of_path, list_of},
-    source::Source,
+    source::{Source, is_archive},
     system,
     web::{LARGEST_DOWNLOAD, Web},
 };
 
-/// The file in a release with the checksums of its native modules, as `sha256sum` prints them.
-const CHECKSUMS: &str = "SHA256SUMS";
+/// The file in a release with the checksums of its native modules, as `sha256sum` prints them. `neoc package publish` adds that of the archive.
+pub const CHECKSUMS: &str = "SHA256SUMS";
 
 /// Gets packages, and keeps each until it is written.
 pub struct Downloads<'a> {
@@ -82,14 +82,10 @@ impl<'a> Downloads<'a> {
             manifest,
             commit,
         } = self.unpack_and_keep(source, None)?;
-        let native = match source.release() {
-            _ if manifest.systems.is_empty() => BTreeMap::new(),
-            Some(release) => self.native_checksums(release, &manifest.systems)?,
-            None => {
-                return Err(format!(
-                    "`{source}` has native modules, and neoc gets those only from a release on GitHub"
-                ));
-            }
+        let native = if manifest.systems.is_empty() {
+            BTreeMap::new()
+        } else {
+            self.native_checksums(source, &manifest.systems)?
         };
         let version = manifest.version.filter(|_| source.release().is_none());
         Ok(Package {
@@ -209,20 +205,65 @@ impl<'a> Downloads<'a> {
     /// For every system, so that the lock file is good for all of them.
     fn native_checksums(
         &self,
-        release: &Release,
+        source: &Source,
         systems: &BTreeSet<String>,
     ) -> Result<BTreeMap<String, String>, Error> {
-        let list = self.github.asset(release, CHECKSUMS)?;
+        let list = self.release_file(source, CHECKSUMS)?;
         let list = String::from_utf8_lossy(&list);
         let checksums = checksum::parse_list(&list);
+        self.check_archive(source, &checksums)?;
         let of_system = |system: &String| {
             let asset = system::asset(system);
             let checksum = checksums.get(&*asset).ok_or_else(|| {
-                format!("{CHECKSUMS} of `{release}` has no checksum for `{asset}`")
+                format!("{CHECKSUMS} of `{source}` has no checksum for `{asset}`")
             })?;
             Ok((system.clone(), checksum.clone()))
         };
         systems.iter().map(of_system).collect()
+    }
+
+    /// Whether an archive on this computer, which [`Self::unpack_and_keep`] has kept, is the one that was published with the files
+    /// beside it. A list that was written by hand can be for the libraries only, as for a release on GitHub, and then says nothing
+    /// about it.
+    fn check_archive(
+        &self,
+        source: &Source,
+        checksums: &BTreeMap<&str, String>,
+    ) -> Result<(), Error> {
+        let Source::File(path) = source else {
+            return Ok(());
+        };
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let belongs = match checksums.get(name) {
+            Some(expected) => {
+                let content = read_archive(&self.archives[source].content);
+                let content = content.map_err(|error| format!("`{source}`: {error}"))?;
+                checksum::of(&content) == *expected
+            }
+            None => !checksums.keys().any(|name| is_archive(name)),
+        };
+        if belongs {
+            return Ok(());
+        }
+        Err(format!(
+            "`{source}` is not the archive that {CHECKSUMS} beside it is for. Get all files of one version again, and keep them together"
+        ))
+    }
+
+    /// A file that was released with the package: an asset on GitHub, or what `neoc package publish` has put beside an archive.
+    fn release_file(&self, source: &Source, name: &str) -> Result<Vec<u8>, Error> {
+        match source {
+            Source::Release(release) => self.github.asset(release, name),
+            Source::File(path) => {
+                let file = self.project.path(path).with_file_name(name);
+                read_archive(&file).map_err(|error| {
+                    format!("`{source}` has native modules, and needs `{name}` beside it: {error}")
+                })
+            }
+            _ => Err(format!(
+                "`{source}` has native modules, and neoc gets those only from a release on GitHub, or from what `neoc package publish` has written"
+            )),
+        }
     }
 
     /// Writes a package into this folder, with the native module for this system. Returns what to tell the user about it.
@@ -260,17 +301,13 @@ impl<'a> Downloads<'a> {
     }
 
     fn library(&self, wanted: &LibraryAsset) -> Result<Vec<u8>, Error> {
-        let LibraryAsset {
-            source,
-            release,
-            checksum,
-        } = wanted;
+        let LibraryAsset { source, checksum } = wanted;
         let asset = system::asset(system::THIS);
-        let library = self.github.asset(release, &asset)?;
+        let library = self.release_file(source, &asset)?;
         verify_checksum(
             &checksum::of(&library),
             checksum,
-            &format!("{asset} of {release}"),
+            &format!("{asset} of {source}"),
             source,
         )?;
         Ok(library)
@@ -280,33 +317,28 @@ impl<'a> Downloads<'a> {
 /// The native module of a package for this system, in its release.
 struct LibraryAsset<'a> {
     source: &'a Source,
-    release: &'a Release,
     checksum: &'a str,
 }
 
 /// `None` if the package has no native modules. Fails if it has some, and none for this system.
 fn asset_for_this_system(package: &Package) -> Result<Option<LibraryAsset<'_>>, Error> {
     let source = &package.source;
-    let Some(release) = source.release().filter(|_| !package.native.is_empty()) else {
+    if package.native.is_empty() {
         return Ok(None);
-    };
+    }
     let Some(checksum) = package.native.get(system::THIS) else {
         let systems: Vec<_> = package.native.keys().map(String::as_str).collect();
         return Err(format!(
-            "`{release}` has no native module for {}, only for {}",
+            "`{source}` has no native module for {}, only for {}",
             system::THIS,
             systems.join(", ")
         ));
     };
-    Ok(Some(LibraryAsset {
-        source,
-        release,
-        checksum,
-    }))
+    Ok(Some(LibraryAsset { source, checksum }))
 }
 
 /// Names what was left out of a folder, if anything was. `folder` is how the sentence calls that.
-fn note_on_others(files: &Files, folder: &str) -> Option<String> {
+pub fn note_on_others(files: &Files, folder: &str) -> Option<String> {
     let paths = files.others().iter();
     let names: Vec<_> = paths
         .map(|path| format!("`{}`", end_of_path(path)))
@@ -320,10 +352,10 @@ fn note_on_others(files: &Files, folder: &str) -> Option<String> {
 }
 
 /// What is in a package. Whoever has one knows that it is a package.
-struct Contents {
-    files: Files,
+pub struct Contents {
+    pub files: Files,
     /// An empty one if the package has none. Its dependencies are named as the project would.
-    manifest: Manifest,
+    pub manifest: Manifest,
     commit: Option<String>,
 }
 
@@ -334,7 +366,11 @@ impl Contents {
         Self::unpack(source, file, archive.commit.clone())
     }
 
-    fn unpack(source: &Source, archive: impl Read, commit: Option<String>) -> Result<Self, Error> {
+    pub fn unpack(
+        source: &Source,
+        archive: impl Read,
+        commit: Option<String>,
+    ) -> Result<Self, Error> {
         let files = Files::unpack(archive).map_err(|error| format!("`{source}`: {error}"))?;
         Self::new(source, files, commit)
     }
@@ -393,7 +429,7 @@ impl Contents {
 }
 
 /// As in Lute, a package can start in its folder `src`.
-fn starts_in_src(files: &Files) -> bool {
+pub fn starts_in_src(files: &Files) -> bool {
     let starts_in = |folder: &str| {
         let mut names = ["init.luau", "init.lua"].iter();
         names.any(|name| files.has(&format!("{folder}{name}")))
@@ -434,6 +470,7 @@ fn keep_for_later(archive: &[u8]) -> Result<TempPath, Error> {
     keep().map_err(|error: io::Error| format!("a temporary file: {error}"))
 }
 
+/// Also for the files beside one.
 fn read_archive(path: &Path) -> Result<Vec<u8>, Error> {
     let mut content = Vec::new();
     let read =

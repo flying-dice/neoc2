@@ -14,7 +14,8 @@ Feature: Install packages from anywhere
   - `github:example/pears` is short for `git+https://github.com/example/pears.git`.
 
   neoc runs `git` for those, so it has the keys and passwords that I have set up for `git` and `ssh`. It never sees or keeps them. A version on
-  GitHub, such as `github:example/pears#v1.2.0`, is a [release](009-install-packages.feature), and only a release can have native modules.
+  GitHub, such as `github:example/pears#v1.2.0`, is a [release](009-install-packages.feature). Only a release can have native modules, or an archive
+  with its libraries and `SHA256SUMS` beside it, as [`neoc package publish`](036-publish-a-package.feature) writes them.
   A registry is still to come.
 
   A folder is installed with all files that are in it, apart from those in `.git`, `neoc_packages` and my project, or neoc says why not. As in Git

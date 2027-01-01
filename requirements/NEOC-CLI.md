@@ -32,6 +32,7 @@ Rust's standard library is made in this way too. Its package gives scripts `requ
 An editor [finds the functions](features/033-find-rust-functions-in-my-editor.feature) of a native package with [this setup](../docs/use-an-editor.md).
 
 [Packages](features/009-install-packages.feature) made by others come into a project with `neoc install example/pears`, or [from anywhere else](features/022-install-packages-from-anywhere.feature), and a script loads one with `require("@pears")`.
+An author checks, builds and [publishes one](features/036-publish-a-package.feature) with `neoc package`.
 [How to publish one](../docs/publish-a-package.md), also with a [native module](features/021-use-a-native-module.feature) made from Rust functions.
 Whoever uses that needs neither Rust nor a compiler.
 `neoc` includes the installer, and reserves only the alias `@neoc`. Another host can start the same installer as a program of its own, and [say which aliases it has itself](features/009-install-packages.feature).

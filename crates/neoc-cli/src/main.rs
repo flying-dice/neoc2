@@ -70,13 +70,15 @@ usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT
        neoc --forget FILE
        neoc eval [FLAG...] [--] CODE [ARGUMENT...]
        neoc install [ARGUMENT...]
+       neoc package [ARGUMENT...]
        neoc test [FLAG...] FILE... [-- ARGUMENT...]
        neoc -h | --help | -V | --version";
 
 const INSTALL: &str = "install";
+const PACKAGE: &str = "package";
 
 /// Each counts only as the first argument.
-const COMMANDS: [&str; 3] = [eval::COMMAND, INSTALL, test::COMMAND];
+const COMMANDS: [&str; 4] = [eval::COMMAND, INSTALL, PACKAGE, test::COMMAND];
 
 /// What `--help` shows behind [`USAGE`].
 const HELP: &str = "\
@@ -84,9 +86,10 @@ commands:
   FILE     runs the script. All that is behind FILE is for the script.
   eval     runs CODE. `neoc eval --help` says more.
   install  installs packages into a project. `neoc install --help` says more.
+  package  checks, builds and publishes a package. `neoc package --help` says more.
   test     runs each FILE, and says which failed. `neoc test --help` says more.
 
-As the first argument, `eval`, `install` and `test` are always commands. A script with that name runs as `./install`.
+As the first argument, `eval`, `install`, `package` and `test` are always commands. A script with that name runs as `./install`.
 
 flags, which come before FILE:
   --allow MODULE,...  lets scripts load these modules
@@ -122,6 +125,13 @@ fn run_command_line() -> Outcome<ExitCode> {
             let capabilities = NativeOffer::names(OFFERS);
             let status = neoc_install::run(arguments, installer::NEOC_ALIASES, &capabilities);
             return Ok(status);
+        }
+        Some(PACKAGE) => {
+            return Ok(neoc_install::run_package(
+                arguments,
+                installer::NEOC_ALIASES,
+                &NativeOffer::names(OFFERS),
+            ));
         }
         Some(test::COMMAND) => return test::run(arguments),
         _ => {}
