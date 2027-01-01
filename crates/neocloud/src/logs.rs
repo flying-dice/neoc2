@@ -6,7 +6,7 @@
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, VecDeque},
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -220,6 +220,8 @@ pub struct Logs(Mutex<Journals>);
 #[derive(Default)]
 struct Journals {
     by_app: BTreeMap<Name, Journal>,
+    /// See [`Logs::lifetime`]. Apart from the journals, so that an app that runs keeps its own when its journal goes because there are too many.
+    lifetimes: BTreeMap<Name, Weak<()>>,
     uses: u64,
 }
 
@@ -273,6 +275,19 @@ impl Logs {
         self.lock().open(app);
     }
 
+    /// For [`Self::report`]. The same for all versions of an app while something holds it, until [`Self::remove`]. A later app of that name gets another one.
+    pub fn lifetime(&self, app: &Name) -> Arc<()> {
+        let mut journals = self.lock();
+        let lifetimes = &mut journals.lifetimes;
+        lifetimes.retain(|_, lifetime| lifetime.strong_count() > 0);
+        if let Some(lifetime) = lifetimes.get(app).and_then(Weak::upgrade) {
+            return lifetime;
+        }
+        let lifetime = Arc::new(());
+        lifetimes.insert(app.clone(), Arc::downgrade(&lifetime));
+        lifetime
+    }
+
     /// Something that an operator or the start of the server has done with an app.
     pub fn change(
         &self,
@@ -287,15 +302,20 @@ impl Logs {
         add(&mut journal.changes, entry, MOST_CHANGES);
     }
 
-    /// Something that an app does while it runs. Nothing is kept of one that was removed, whose last requests may still run.
+    /// Something that an app does while it runs. Nothing is kept of one that was removed, whose last requests may still run, also if its name is used again.
     pub fn report(
         &self,
         app: &Name,
+        lifetime: &Arc<()>,
         version: Option<Version>,
         event: Event,
         failure: Option<Failure>,
     ) {
         let mut journals = self.lock();
+        let current = journals.lifetimes.get(app);
+        if current.is_none_or(|current| current.as_ptr() != Arc::as_ptr(lifetime)) {
+            return;
+        }
         if let Some(journal) = journals.by_app.get_mut(app) {
             let entry = journal.entry(version, event, failure);
             add(&mut journal.reports, entry, MOST_REPORTS);
@@ -303,7 +323,9 @@ impl Logs {
     }
 
     pub fn remove(&self, app: &Name) {
-        self.lock().by_app.remove(app);
+        let mut journals = self.lock();
+        journals.by_app.remove(app);
+        journals.lifetimes.remove(app);
     }
 
     /// The newest first. `None` if nothing is known of such an app.
@@ -409,8 +431,9 @@ mod tests {
         let shop = name("shop");
         let failure = || Some(Failure::from(Reason::Script));
         logs.change(&shop, None, Event::DeploymentFailed, failure());
+        let lifetime = logs.lifetime(&shop);
         for _ in 0..3 * MOST_REPORTS {
-            logs.report(&shop, None, Event::AppFailed, failure());
+            logs.report(&shop, &lifetime, None, Event::AppFailed, failure());
         }
         let all = ids(&logs, "shop", MOST_ENTRIES).unwrap();
         assert_eq!(all.len(), MOST_REPORTS + 1);
@@ -432,7 +455,7 @@ mod tests {
         assert!(logs.problem(&shop).is_none());
         let failure = Some(Reason::NoHandler.into());
         logs.change(&shop, None, Event::DeploymentFailed, failure);
-        logs.report(&shop, None, Event::Warned, None);
+        logs.report(&shop, &logs.lifetime(&shop), None, Event::Warned, None);
         assert_eq!(logs.problem(&shop).unwrap().id, 1);
         logs.change(&shop, Some(Version::FIRST), Event::RolledBack, None);
         assert!(logs.problem(&shop).is_none());
@@ -443,9 +466,10 @@ mod tests {
         let logs = Logs::default();
         let shop = name("shop");
         logs.open(&shop);
-        logs.report(&shop, None, Event::Warned, None);
+        let lifetime = logs.lifetime(&shop);
+        logs.report(&shop, &lifetime, None, Event::Warned, None);
         logs.remove(&shop);
-        logs.report(&shop, None, Event::Warned, None);
+        logs.report(&shop, &lifetime, None, Event::Warned, None);
         assert_eq!(ids(&logs, "shop", 1), None);
 
         for number in 0..=MOST_APPS {
@@ -455,5 +479,23 @@ mod tests {
         assert_eq!(logs.lock().by_app.len(), MOST_APPS);
         assert!(ids(&logs, "app0", 1).is_some());
         assert_eq!(ids(&logs, "app1", 1), None);
+    }
+
+    #[test]
+    fn an_app_that_runs_reports_again_after_its_journal_was_one_too_many() {
+        let logs = Logs::default();
+        let shop = name("shop");
+        logs.open(&shop);
+        let lifetime = logs.lifetime(&shop);
+        for number in 0..MOST_APPS {
+            logs.open(&name(&format!("app{number}")));
+        }
+        logs.report(&shop, &lifetime, None, Event::Warned, None);
+        assert_eq!(ids(&logs, "shop", 1), None);
+
+        let failure = Some(Reason::NoHandler.into());
+        logs.change(&shop, None, Event::DeploymentFailed, failure);
+        logs.report(&shop, &lifetime, None, Event::Warned, None);
+        assert_eq!(ids(&logs, "shop", 10), Some(vec![2, 1]));
     }
 }
