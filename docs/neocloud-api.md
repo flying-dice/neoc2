@@ -134,7 +134,7 @@ refused 404 --json '{"version": 7}' "$app/rollback"
 
 ### When you do not know what a change did
 
-This is so after a 500, after a 502 or 504 from what is in between, and if the connection breaks, because the server makes a change that has arrived to its end. **Then never repeat a deployment, a rollback or a removal without a person.** No request can
+This is so after a 500, after a 502 or 504 from what is in between, and if the connection breaks, because the server makes a change that has arrived to its end. **Then never repeat a deployment, a rollback, a removal or an access change without a person.** No request can
 say "only if nothing has changed since", so a client cannot know what a second one would hit:
 
 - Somebody else can have deployed in between. A rollback would undo that, and a removal would delete the new app with all its versions.
@@ -143,8 +143,12 @@ say "only if nothing has changed since", so a client cannot know what a second o
 So show what the server says now, and let the operator decide. Read `GET /api/apps/NAME/deployments` first, because it waits for changes under way, and then `GET /api/apps`. After a 500, both are only this
 server's view, and PostgreSQL can have kept something else, such as an app that neither shows. Only once the server has started again do they say what is kept. Reads can be repeated at any time.
 
-For an access change, read `GET /api/apps/NAME/access`. Until the change is confirmed, treat a withdrawn capability as still in use and a replaced secret as still needed. If no other operator has changed the access since, sending the
-same change again is safe: it also applies a change that was kept but is still `pending`.
+For an access change, read `GET /api/apps/NAME/access` as well. It shows grants and the names of settings, but not whether a new value has arrived. Until the change is confirmed, treat a withdrawn capability as still in use and a
+replaced secret as still needed.
+
+**Do not send a secret again just because the access looks unchanged.** The request identifies the app only by name, so a different app deployed under that name since would receive the secret. Before sending it again, an operator must confirm
+that this is still the same app, that neither the app nor its access has been replaced or changed since, and that `main.luau` can safely run again, because sending a secret always restarts the app. The API cannot confirm this, so automation must
+stop and leave the decision to an operator.
 
 **A change can take minutes.** Changes wait for each other, for all apps of a server. Then the app starts in one VM for each core, one after the other, and each may take 10 seconds. The work of
 PostgreSQL comes on top. So a client must not give up after a few seconds. The list of versions waits too, but the list of apps does not.
@@ -264,6 +268,7 @@ can finish with that. `main.luau` runs again, with all that it writes.
 - If the app cannot start with the change, the change stays and the app stops, with `state` `failed`. Correct the value or the grant with another change, which starts the app again.
 - A change that alters nothing leaves the running app as it is. Sending a secret always counts as a change, also with the same value.
 - Access changes wait for other changes, [which can take minutes](#when-you-do-not-know-what-a-change-did).
+- Up to 16 access changes can be pending on a server, and another gets 503. Each body, of up to 2 MiB, counts towards the 64 MiB that all uploads share until its change is made or refused.
 
 ### Where values are hidden
 

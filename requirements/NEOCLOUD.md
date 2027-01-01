@@ -287,7 +287,10 @@ one and send the secrets again, as for [a new key](#replace-the-key).
 3. Check that the answer is 200 with the `state` `running`, and that the app works.
 4. Revoke the old credential once requests that were under way have ended.
 
-If the app stops with the new value, send the old one again, which starts it. A rollback of the app keeps the new value. For a plain setting, steps 2 and 3 are enough.
+If no answer arrives, or a 500, 502 or 504, keep the old credential valid and do not simply send the value again: the name can belong to another app by now, and each secret starts the app again.
+[Check both first](../docs/neocloud-api.md#when-you-do-not-know-what-a-change-did).
+
+If the answer says that the app stopped with the new value, send the old one again, which starts it. A rollback of the app keeps the new value. For a plain setting, steps 2 and 3 are enough.
 
 ##### Replace the key
 

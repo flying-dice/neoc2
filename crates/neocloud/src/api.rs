@@ -43,6 +43,18 @@ const LARGEST_ACCESS_CHANGE: usize = 2 << 20;
 /// In bytes, of all uploads that are not deployed yet. No app takes of it, so none holds up a deployment.
 const ROOM_FOR_UPLOADS: usize = 64 << 20;
 const NO_ROOM: &str = "the server has no room for the upload now";
+/// So many wait or are made at the same time. Together they take no more than half of [`ROOM_FOR_UPLOADS`].
+const MOST_ACCESS_CHANGES: usize = 16;
+
+/// With one permit for each of [`MOST_ACCESS_CHANGES`].
+#[derive(Clone)]
+struct AccessChanges(Arc<Semaphore>);
+
+impl Default for AccessChanges {
+    fn default() -> Self {
+        Self(Arc::new(Semaphore::new(MOST_ACCESS_CHANGES)))
+    }
+}
 
 /// A method and a path, with what answers them.
 type Operation<S> = (Method, &'static str, MethodRouter<Arc<Deployments<S>>>);
@@ -101,6 +113,7 @@ pub fn router<S: Store>(deployments: Arc<Deployments<S>>, token: String) -> Rout
         // Before the layers, so that they are around it too.
         .method_not_allowed_fallback(no_such_method)
         .layer(Extension(room_for_uploads))
+        .layer(Extension(AccessChanges::default()))
         .layer(Extension(Names(names.into())))
         .route_layer(middleware::from_fn_with_state(token.into(), check_token))
         .with_state(deployments)
@@ -515,19 +528,34 @@ async fn change_access<S: Store>(
     State(deployments): State<Arc<Deployments<S>>>,
     Path(app): Path<String>,
     Extension(room): Extension<Arc<Semaphore>>,
+    Extension(AccessChanges(places)): Extension<AccessChanges>,
     request: Request,
 ) -> Result<Json<Value>, Refusal> {
     let name = name_of(&app)?;
-    let body = read_body(request.into_body(), LONGEST_ACCESS_CHANGE, room, NO_ROOM).await?;
+    let mut body = read_body(request.into_body(), LONGEST_ACCESS_CHANGE, room, NO_ROOM).await?;
     if body.content.len() > LARGEST_ACCESS_CHANGE {
         let problem = format!("the body has more than {} MiB", LARGEST_ACCESS_CHANGE >> 20);
         return Err(Refusal(StatusCode::PAYLOAD_TOO_LARGE, problem));
     }
     let change = AccessChange::parse(body.as_ref());
     let change = change.map_err(|problem| Refusal(StatusCode::BAD_REQUEST, problem))?;
-    drop(body);
+    if let Err(problem) = change.check() {
+        let problem = match deployments.apps.get(&name) {
+            Some(_) => NotReviewed::Refused(problem),
+            None => NotReviewed::NoApp,
+        };
+        return Err(not_reviewed(&name, problem));
+    }
+    let place = places.try_acquire_owned().map_err(|_| {
+        let problem = "too many access changes wait: send it again later".to_owned();
+        Refusal(StatusCode::SERVICE_UNAVAILABLE, problem)
+    })?;
+    // `change` has copies of its texts, which take up the room of the body from here on.
+    body.content = Vec::new();
     to_its_end(async move {
         let review = deployments.change_access(&name, &change).await;
+        // In this order, so that the room is free only once the texts are gone. They wait here also without their client.
+        drop((change, body, place));
         let review = review.map_err(|problem| not_reviewed(&name, problem))?;
         Ok(Json(view_of_access(&name, &review)))
     })
@@ -558,4 +586,126 @@ async fn to_its_end<T: Send + 'static>(
             error.to_string(),
         ))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::{task::yield_now, time::timeout};
+
+    use super::*;
+    use crate::{
+        app::App, apps::Apps, deployments::KeptVersion, kv_store::KvStore, manifest::LONGEST_VAR,
+        policy::Policy,
+    };
+
+    /// Each load waits for a permit, and then finds nothing. Access changes ask for no more than that.
+    struct Held(Arc<Semaphore>);
+
+    impl Store for Held {
+        async fn check(&self) -> Result<(), AnyError> {
+            unreachable!()
+        }
+
+        async fn save(&self, _: &App, _: &Policy) -> Result<Version, NotStored> {
+            unreachable!()
+        }
+
+        async fn make_live(&self, _: &Name, _: Version, _: &Policy) -> Result<(), NotStored> {
+            unreachable!()
+        }
+
+        async fn live(&self) -> Result<Vec<(Name, Version)>, AnyError> {
+            unreachable!()
+        }
+
+        async fn load(&self, _: &Name, _: Version) -> Result<Option<App>, AnyError> {
+            let _permit = self.0.acquire().await?;
+            Ok(None)
+        }
+
+        async fn versions(&self, _: &Name) -> Result<Vec<KeptVersion>, AnyError> {
+            unreachable!()
+        }
+
+        async fn policy(&self, _: &Name) -> Result<Option<Policy>, AnyError> {
+            unreachable!()
+        }
+
+        async fn put_policy(&self, _: &Name, _: &mut Policy) -> Result<(), NotStored> {
+            unreachable!()
+        }
+
+        async fn remove(&self, _: &Name) -> Result<(), NotStored> {
+            unreachable!()
+        }
+    }
+
+    async fn until_free(places: &Semaphore, count: usize) {
+        let free = async {
+            while places.available_permits() != count {
+                yield_now().await;
+            }
+        };
+        let free = timeout(Duration::from_secs(5), free).await;
+        free.expect("the places do not become free or taken");
+    }
+
+    #[tokio::test]
+    async fn access_changes_that_wait_keep_their_room_and_have_a_limit() {
+        let release = Arc::new(Semaphore::new(0));
+        let apps = Arc::new(Apps::new(1, 0, None, KvStore::in_memory()));
+        let shop = Name::new("shop").unwrap();
+        apps.set(shop, Version::FIRST, apps::State::Failed);
+        let deployments = Arc::new(Deployments::new(apps, Held(release.clone()), None));
+        let room = Arc::new(Semaphore::new(ROOM_FOR_UPLOADS));
+        let changes = AccessChanges::default();
+        let places = changes.0.clone();
+        let send = |app: &str, body: &str| {
+            change_access(
+                State(deployments.clone()),
+                Path(app.to_owned()),
+                Extension(room.clone()),
+                Extension(changes.clone()),
+                Request::new(body.to_owned().into()),
+            )
+        };
+        let refusal = async |app: &str, body: &str| {
+            let answer = timeout(Duration::from_secs(5), send(app, body)).await;
+            let Err(Refusal(status, _)) = answer.expect("it waits for its turn") else {
+                panic!("the change is made");
+            };
+            status
+        };
+
+        let body = r#"{ "settings": { "A": "pears" } }"#;
+        let mut clients = Vec::new();
+        for count in 1..=MOST_ACCESS_CHANGES {
+            clients.push(tokio::spawn(send("shop", body)));
+            until_free(&places, MOST_ACCESS_CHANGES - count).await;
+        }
+        let taken = || ROOM_FOR_UPLOADS - room.available_permits();
+        assert_eq!(taken(), MOST_ACCESS_CHANGES * body.len());
+        for client in clients {
+            client.abort();
+            assert!(client.await.is_err_and(|error| error.is_cancelled()));
+        }
+        assert_eq!(places.available_permits(), 0);
+        assert_eq!(taken(), MOST_ACCESS_CHANGES * body.len());
+
+        let too_many = refusal("shop", body).await;
+        assert_eq!(too_many, StatusCode::SERVICE_UNAVAILABLE);
+        // What can never be made needs no place to be refused.
+        let long = "a".repeat(LONGEST_VAR + 1);
+        let long = json!({ "secrets": { "A": long } }).to_string();
+        let too_long = refusal("shop", &long).await;
+        assert_eq!(too_long, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refusal("blog", &long).await, StatusCode::NOT_FOUND);
+        assert_eq!(taken(), MOST_ACCESS_CHANGES * body.len());
+
+        release.add_permits(1);
+        until_free(&places, MOST_ACCESS_CHANGES).await;
+        assert_eq!(taken(), 0);
+        // There is a place again. The store does not have the app.
+        assert_eq!(refusal("shop", body).await, StatusCode::NOT_FOUND);
+    }
 }

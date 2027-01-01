@@ -39,6 +39,8 @@ pub struct KeptVersion {
 }
 
 /// Where deployed apps are kept, with their versions. Each change is made as a whole or not at all, and none takes for ever.
+///
+/// A change that gets a policy was decided with it. It fails and changes nothing if the app's policy is another one by now: see [`Policy::stamp`].
 pub trait Store: Send + Sync + 'static {
     /// Fails if it does not answer now.
     fn check(&self) -> impl Future<Output = Result<(), AnyError>> + Send;
@@ -54,6 +56,7 @@ pub trait Store: Send + Sync + 'static {
         &self,
         name: &Name,
         version: Version,
+        policy: &Policy,
     ) -> impl Future<Output = Result<(), NotStored>> + Send;
     /// The live version of each app.
     fn live(&self) -> impl Future<Output = Result<Vec<(Name, Version)>, AnyError>> + Send;
@@ -68,12 +71,14 @@ pub trait Store: Send + Sync + 'static {
         &self,
         name: &Name,
     ) -> impl Future<Output = Result<Vec<KeptVersion>, AnyError>> + Send;
-    /// `None` if the app has none, as one that was deployed before there were any.
+    /// `None` if the app has none, as one that was deployed before there were any. Waits for a change before that is still going on, even if that was
+    /// [`NotStored::Unsure`].
     fn policy(&self, name: &Name) -> impl Future<Output = Result<Option<Policy>, AnyError>> + Send;
+    /// Of an app that is kept. `policy` is the current one afterwards, so that the next change can go on from it.
     fn put_policy(
         &self,
         name: &Name,
-        policy: &Policy,
+        policy: &mut Policy,
     ) -> impl Future<Output = Result<(), NotStored>> + Send;
     /// All its versions and its policy. Nothing happens if there is none.
     fn remove(&self, name: &Name) -> impl Future<Output = Result<(), NotStored>> + Send;
@@ -301,7 +306,7 @@ impl<S: Store> Deployments<S> {
         let mut policy = Policy::new(live.name.clone());
         let admitted = policy.admit(live, Change::FirstManual);
         admitted.map_err(|problem| NotStored::Failed(problem.into()))?;
-        self.store.put_policy(&live.name, &policy).await?;
+        self.store.put_policy(&live.name, &mut policy).await?;
         Ok(policy)
     }
 
@@ -410,7 +415,7 @@ impl<S: Store> Deployments<S> {
         let (started, revision) = self.start(&app, policy).await?;
         let version = match kept {
             Some(version) => {
-                let made = self.store.make_live(&app.name, version).await;
+                let made = self.store.make_live(&app.name, version, policy).await;
                 made.map(|()| version)
             }
             None => self.store.save(&app, policy).await,
@@ -555,7 +560,7 @@ impl<S: Store> Deployments<S> {
             .apply(&mut policy, self.key.as_ref())
             .map_err(NotReviewed::Refused)?;
         if policy.revision() != before.revision() {
-            let put = self.store.put_policy(name, &policy).await;
+            let put = self.store.put_policy(name, &mut policy).await;
             put.map_err(NotReviewed::NotStored)?;
         }
         let mut problem = None;
@@ -629,7 +634,10 @@ impl<S: Store> Deployments<S> {
 mod tests {
     use std::{
         pin::pin,
-        sync::{MutexGuard, PoisonError},
+        sync::{
+            MutexGuard, PoisonError,
+            atomic::{AtomicI64, Ordering},
+        },
         task::{Context, Waker},
         time::Duration,
     };
@@ -684,6 +692,10 @@ mod tests {
         /// For each version that was kept, with the one that was live in the server then.
         keeping: std::sync::Mutex<Vec<(u32, Option<u32>)>>,
         policies: std::sync::Mutex<BTreeMap<Name, Policy>>,
+        /// The last [`Policy::stamp`].
+        written: AtomicI64,
+        /// Takes the place of the policy that is read next, right after that.
+        late: std::sync::Mutex<Option<Policy>>,
         /// Whether versions have a manifest. That of version 3 also requests keys and values.
         has_manifests: bool,
     }
@@ -705,6 +717,20 @@ mod tests {
         fn policies(&self) -> MutexGuard<'_, BTreeMap<Name, Policy>> {
             self.policies.lock().unwrap_or_else(PoisonError::into_inner)
         }
+
+        fn check_policy(&self, name: &Name, policy: &Policy) -> Result<(), NotStored> {
+            let current = self.policies().get(name).and_then(Policy::stamp);
+            if current == policy.stamp() {
+                Ok(())
+            } else {
+                Err(NotStored::Failed("the policy has changed".into()))
+            }
+        }
+
+        fn write_policy(&self, name: &Name, policy: &mut Policy) {
+            policy.set_stamp(self.written.fetch_add(1, Ordering::Relaxed) + 1);
+            self.policies().insert(name.clone(), policy.clone());
+        }
     }
 
     impl Store for Kept {
@@ -714,11 +740,17 @@ mod tests {
 
         async fn save(&self, app: &App, policy: &Policy) -> Result<Version, NotStored> {
             self.keep(&app.name, 2)?;
-            self.put_policy(&app.name, policy).await?;
+            self.put_policy(&app.name, &mut policy.clone()).await?;
             Ok(version(2))
         }
 
-        async fn make_live(&self, name: &Name, kept: Version) -> Result<(), NotStored> {
+        async fn make_live(
+            &self,
+            name: &Name,
+            kept: Version,
+            policy: &Policy,
+        ) -> Result<(), NotStored> {
+            self.check_policy(name, policy)?;
             self.keep(name, kept.number())
         }
 
@@ -776,11 +808,17 @@ mod tests {
         }
 
         async fn policy(&self, name: &Name) -> Result<Option<Policy>, AnyError> {
-            Ok(self.policies().get(name).cloned())
+            let policy = self.policies().get(name).cloned();
+            let late = self.late.lock().unwrap().take();
+            if let Some(mut late) = late {
+                self.write_policy(name, &mut late);
+            }
+            Ok(policy)
         }
 
-        async fn put_policy(&self, name: &Name, policy: &Policy) -> Result<(), NotStored> {
-            self.policies().insert(name.clone(), policy.clone());
+        async fn put_policy(&self, name: &Name, policy: &mut Policy) -> Result<(), NotStored> {
+            self.check_policy(name, policy)?;
+            self.write_policy(name, policy);
             Ok(())
         }
 
@@ -1020,6 +1058,45 @@ mod tests {
             let versions = deployments.versions(&Name::new("shop").unwrap()).await;
             assert!(matches!(versions, Ok(Some((Version::FIRST, _)))));
         }
+    }
+
+    #[tokio::test]
+    async fn a_decision_with_an_outdated_policy_changes_nothing() {
+        let deployments = restoring(&["shop"], "").await;
+        answer_of(&deployments, "shop").await;
+        let shop = Name::new("shop").unwrap();
+        for attempt in ["deploy", "roll back", "change"] {
+            let mut late = deployments.store.policies()[&shop].clone();
+            late.set_plain("LATE", attempt).unwrap();
+            let record = late.to_record();
+            *deployments.store.late.lock().unwrap() = Some(late);
+            let problem = match attempt {
+                "deploy" => match try_to_deploy(&deployments, "shop").await {
+                    Err(NotDeployed::NotStored(problem)) => Some(problem),
+                    _ => None,
+                },
+                "roll back" => match roll_back(&deployments, 3).await {
+                    Err(NotRolledBack::NotDeployed(NotDeployed::NotStored(problem))) => {
+                        Some(problem)
+                    }
+                    _ => None,
+                },
+                _ => {
+                    let change = br#"{ "settings": { "MODE": "fast" } }"#;
+                    let change = AccessChange::parse(change).unwrap();
+                    match deployments.change_access(&shop, &change).await {
+                        Err(NotReviewed::NotStored(problem)) => Some(problem),
+                        _ => None,
+                    }
+                }
+            };
+            assert!(matches!(problem, Some(NotStored::Failed(_))), "{attempt}");
+            let kept = deployments.store.policies()[&shop].to_record();
+            assert_eq!(kept, record, "{attempt}");
+            assert_eq!(answer_of(&deployments, "shop").await, b"kept 1");
+        }
+        // The next one reads the current policy.
+        deploy(&deployments, "shop").await;
     }
 
     /// Of the version of `shop` that is live, once it has started.

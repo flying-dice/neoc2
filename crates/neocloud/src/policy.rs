@@ -113,6 +113,8 @@ pub struct Policy {
     /// `None` until something was granted or withdrawn.
     grants: Option<BTreeSet<Capability>>,
     settings: BTreeMap<String, Setting>,
+    /// See [`Self::stamp`].
+    stamp: Option<i64>,
 }
 
 impl Policy {
@@ -123,7 +125,19 @@ impl Policy {
             revision: 0,
             grants: None,
             settings: BTreeMap::new(),
+            stamp: None,
         }
+    }
+
+    /// Which write of the store this comes from, or `None` if the store had no policy. The store gives each write another one and never the same again, unlike
+    /// the revision, which starts anew with an app that is removed and deployed again. Changes of this policy leave it, and it is not in the record.
+    pub fn stamp(&self) -> Option<i64> {
+        self.stamp
+    }
+
+    /// For the store alone, once it has read or kept this.
+    pub fn set_stamp(&mut self, stamp: i64) {
+        self.stamp = Some(stamp);
     }
 
     /// An app that has started has the policy as of then. Its revision goes into [`Self::report`].
@@ -294,6 +308,7 @@ impl Policy {
             revision: record.get("revision")?.as_u64()?,
             grants,
             settings: settings.collect::<Option<_>>()?,
+            stamp: None,
         })
     }
 
