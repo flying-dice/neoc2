@@ -8,7 +8,7 @@ mod archive;
 use std::{
     collections::BTreeMap,
     ffi::{OsStr, OsString},
-    io::{self, Read},
+    io::{self, Read, Write},
     iter,
     path::PathBuf,
 };
@@ -318,6 +318,24 @@ impl Operation {
             Action::Status | Action::History | Action::Logs(_) | Action::Access | Action::Source
         )
     }
+
+    /// Gives the line to print for the answer to `request`.
+    fn result(&self, request: &Request, status: u16, answer: &Value) -> Result<String, String> {
+        let line = answer::check(self, status, answer)?;
+        if let (Self::App(_, Action::Promote), Request::Post(_, approval)) = (self, request) {
+            answer::check_promotion(self, approval, answer)?;
+        }
+        Ok(line)
+    }
+
+    /// Fails if not all of the line arrives, because scripts rely on it after a success.
+    fn print(&self, line: &str, mut output: impl Write) -> Result<(), String> {
+        let written = writeln!(output, "{line}").and_then(|()| output.flush());
+        written.map_err(|error| {
+            let problem = format!("the result cannot be written to stdout: {error}");
+            answer::with_doubt(self, &problem)
+        })
+    }
 }
 
 impl Request {
@@ -332,12 +350,13 @@ impl Request {
 }
 
 impl Call {
-    /// Gives the line of JSON to print.
-    pub fn run(&self) -> Result<String, String> {
+    /// Writes the answer to `output` as one line of JSON.
+    pub fn run(&self, output: impl Write) -> Result<(), String> {
         let client = Client::from_env(self.server.as_deref())?;
         let request = self.operation.request(io::stdin().lock())?;
         let (status, answer) = request.send(&client)?;
-        answer::check(&self.operation, status, &answer)
+        let line = self.operation.result(&request, status, &answer)?;
+        self.operation.print(&line, output)
     }
 }
 
@@ -515,6 +534,35 @@ mod tests {
     }
 
     #[test]
+    fn a_promotion_makes_the_approved_release_live() {
+        let approval = json!({
+            "repository": "a/shop", "asset": "shop.tar.gz",
+            "tag": "v1", "sha256": "0a", "grant": [],
+        });
+        let answer = json!({
+            "repository": "a/shop", "asset": "shop.tar.gz", "pinned": null,
+            "automatic": false, "paused": false, "live": "v1",
+            "candidate": null, "problem": null,
+        });
+        let promote = call("promote shop").operation;
+        let request = promote.request(approval.to_string().as_bytes()).unwrap();
+        let line = promote.result(&request, 200, &answer);
+        assert_eq!(line, Ok(answer.to_string()));
+        for (field, other) in [
+            ("repository", "a/pears"),
+            ("asset", "pears.tar.gz"),
+            ("live", "pears"),
+        ] {
+            let mut answer = answer.clone();
+            answer[field] = json!(other);
+            let problem = promote.result(&request, 200, &answer).unwrap_err();
+            assert!(problem.contains("unexpected result"), "{problem}");
+            assert!(problem.contains("may have been made"), "{problem}");
+            assert!(!problem.contains("pears"), "{problem}");
+        }
+    }
+
+    #[test]
     fn a_release_that_is_sent_is_named_in_the_query() {
         let call = call("sync shop a/shop shop.tar.gz v1+2 shop.tgz");
         let query = "repository=a%2Fshop&asset=shop.tar.gz&tag=v1%2B2".to_owned();
@@ -579,5 +627,97 @@ mod tests {
             assert!(!problem.contains("pears"), "{line}: {problem}");
         }
         assert!(parse_line("remove shop").unwrap_err().contains("--yes"));
+    }
+
+    /// Takes `room` bytes. Like a buffer, it can also fail only once it is flushed.
+    struct Output {
+        room: usize,
+        flushes: bool,
+        written: Vec<u8>,
+        flushed: bool,
+    }
+
+    impl Output {
+        fn new(room: usize, flushes: bool) -> Self {
+            Self {
+                room,
+                flushes,
+                written: Vec::new(),
+                flushed: false,
+            }
+        }
+    }
+
+    impl Write for Output {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let taken = bytes.len().min(self.room - self.written.len());
+            if taken == 0 && !bytes.is_empty() {
+                return Err(io::Error::other("no room"));
+            }
+            self.written.extend_from_slice(&bytes[..taken]);
+            Ok(taken)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            if !self.flushes {
+                return Err(io::Error::other("no flush"));
+            }
+            self.flushed = true;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_result_is_one_line_that_is_flushed() {
+        let mut output = Output::new(100, true);
+        let printed = call("list").operation.print(r#"{"apps":[]}"#, &mut output);
+        assert_eq!(printed, Ok(()));
+        assert_eq!(output.written, b"{\"apps\":[]}\n");
+        assert!(output.flushed);
+    }
+
+    #[test]
+    fn a_result_that_cannot_be_written_is_a_failure() {
+        let line = r#"{"apps":[]}"#;
+        for (room, flushes, reason) in [
+            (0, true, "no room"),
+            (5, true, "no room"),
+            // All but the line break.
+            (line.len(), true, "no room"),
+            (100, false, "no flush"),
+        ] {
+            let print = |command: &str| {
+                let output = Output::new(room, flushes);
+                call(command).operation.print(line, output).unwrap_err()
+            };
+            let problem = format!("the result cannot be written to stdout: {reason}");
+            for command in [
+                "list",
+                "status shop",
+                "history shop",
+                "logs shop",
+                "access shop",
+                "source shop",
+            ] {
+                assert_eq!(print(command), problem, "{command}");
+            }
+            let unsure = format!(
+                "{problem}\nThe change may have been made: look at what the server has before you send it again"
+            );
+            for command in [
+                "deploy shop folder",
+                "setting shop MODE",
+                "secret shop KEY",
+                "unset shop MODE",
+                "rollback shop 1",
+                "remove shop --yes",
+                "source shop a/shop shop.tar.gz",
+                "sync shop",
+                "sync shop a/shop shop.tar.gz v1 file",
+                "promote shop",
+            ] {
+                assert_eq!(print(command), unsure, "{command}");
+            }
+        }
     }
 }

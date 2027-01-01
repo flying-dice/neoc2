@@ -168,7 +168,7 @@ fn run() -> Outcome<()> {
         }
         Command::Init(folder) => tell(&init(&folder, &address(None))?),
         Command::Serve => match runtime()?.block_on(serve(&address(listen)))? {},
-        Command::Operate(call) => tell(&call.run()?),
+        Command::Operate(call) => call.run(io::stdout())?,
     }
     Ok(())
 }
