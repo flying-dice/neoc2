@@ -33,20 +33,21 @@ fn run_command(world: &mut World, mut command: Command) {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    end_in_time(&mut process);
+    end_in_time(&mut process, TIME_TO_END);
     world.output = Some(process.wait_with_output().unwrap());
 }
 
-/// Waits for the program to end. Kills it and fails if that takes too long.
-fn end_in_time(process: &mut Child) -> ExitStatus {
-    const TIME_TO_END: Duration = Duration::from_secs(10);
+/// For a program that waits for no server.
+const TIME_TO_END: Duration = Duration::from_secs(10);
 
+/// Waits for the program to end. Kills it and fails if that takes too long.
+pub fn end_in_time(process: &mut Child, time_to_end: Duration) -> ExitStatus {
     let start = Instant::now();
     loop {
         if let Some(status) = process.try_wait().unwrap() {
             return status;
         }
-        if start.elapsed() >= TIME_TO_END {
+        if start.elapsed() >= time_to_end {
             process.kill().unwrap();
             panic!("it goes on");
         }
@@ -54,7 +55,7 @@ fn end_in_time(process: &mut Child) -> ExitStatus {
     }
 }
 
-fn output(world: &World) -> &Output {
+pub fn output(world: &World) -> &Output {
     world.output.as_ref().expect("nothing was run")
 }
 
@@ -140,7 +141,8 @@ fn send_signal(world: &mut World, signal: String) {
 #[then(regex = "^`(SIGINT|SIGTERM)` has ended NeoCloud$")]
 fn has_ended(world: &mut World, signal: String) {
     let number = if signal == "SIGINT" { 2 } else { 15 };
-    let status = end_in_time(&mut world.server.as_mut().unwrap().process);
+    let process = &mut world.server.as_mut().unwrap().process;
+    let status = end_in_time(process, TIME_TO_END);
     let ended_by = std::os::unix::process::ExitStatusExt::signal(&status);
     assert_eq!(ended_by, Some(number), "{status}");
 }

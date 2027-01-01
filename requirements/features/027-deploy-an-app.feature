@@ -214,11 +214,11 @@ Feature: Deploy an app
     And that answer has the header `www-authenticate: Bearer`
 
     Examples:
-      | request                          | header                      |
-      | GET /api/apps                    | X-Kind: none                |
-      | GET /api/apps                    | Authorization: Bearer wrong |
-      | DELETE /api/apps/shop            | Authorization: Bearer       |
-      | POST /api/apps/shop/deployments  | Authorization: Basic secret |
+      | request                          | header                                                                 |
+      | GET /api/apps                    | X-Kind: none                                                           |
+      | GET /api/apps                    | Authorization: Bearer wrong                                            |
+      | DELETE /api/apps/shop            | Authorization: Bearer                                                  |
+      | POST /api/apps/shop/deployments  | Authorization: Basic fixture-api-token-for-neocloud-feature-tests-only |
 
   Scenario Outline: An app that cannot run changes nothing
     Given I deploy the folder `hello` as `shop`
