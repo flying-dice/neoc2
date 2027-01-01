@@ -1,3 +1,14 @@
+---
+title: From the NeoCloud before this one
+description: Map old operations to supported ones and identify what needs redeploying.
+editorial:
+  status: existing
+  kind: procedure
+  section: Running a NeoCloud server
+  audience: Server operators
+  reviewer: luna
+---
+
 # From the NeoCloud before this one
 
 What operators could do with [the original NeoCloud](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc/-/tree/858580f9/crates/neocloud), and where it is now. Compared on 2026-12-29 by reading

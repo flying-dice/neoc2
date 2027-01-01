@@ -1,3 +1,14 @@
+---
+title: Follow the releases of an app
+description: Compare live and candidate versions, preview and promote a trusted release, or keep it on hold. Include CI uploads.
+editorial:
+  status: existing
+  kind: procedure
+  section: Running a NeoCloud server
+  audience: Server operators
+  reviewer: luna
+---
+
 # Follow the releases of an app
 
 `neocloud serve` can install an app from the releases of a repository on GitHub, and update it from there. A release that arrives is the **candidate**. The live version answers all requests until the

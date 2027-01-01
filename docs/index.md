@@ -1,0 +1,26 @@
+---
+title: NeoC2 Help and Support
+description: Find a task or browse the NeoC2 guides.
+editorial:
+  status: draft
+  kind: home
+  section: Home
+  audience: NeoC2 users
+  reviewer: luna
+---
+
+# NeoC2 Help and Support
+
+## Pick a task
+
+- [Install NeoC2](install.md)
+- [Run your first script](start/first-script.md)
+- [Give someone a program](hand-over-a-program.md)
+- [Publish a package](publish-a-package.md)
+
+## Pick a Help topic
+
+- [Editing Luau scripts](use-an-editor.md)
+- [Commands and exit status](command-line.md)
+- [NeoCloud releases](neocloud-releases.md)
+- [The NeoCloud API](neocloud-api.md)

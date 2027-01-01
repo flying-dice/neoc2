@@ -1,3 +1,14 @@
+---
+title: Publish a package
+description: Check a manifest, publish locally and verify the archive in a second project. Keep public release a separate choice.
+editorial:
+  status: existing
+  kind: procedure
+  section: Scripts and packages
+  audience: Luau developers
+  reviewer: luna
+---
+
 # Publish a package
 
 ## Files

@@ -1,3 +1,14 @@
+---
+title: Hand over a program
+description: Choose a portable bundle or a matching-platform executable. Test away from the source files. Flag the native-module restriction before building.
+editorial:
+  status: existing
+  kind: procedure
+  section: Scripts and packages
+  audience: Luau developers
+  reviewer: luna
+---
+
 # Hand over a program
 
 Two commands make one file of a script and all that it needs. [These scenarios](../requirements/features/040-hand-over-a-program.feature) test them.

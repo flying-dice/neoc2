@@ -1,3 +1,14 @@
+---
+title: The command line
+description: Check commands, arguments, permissions, output and exit status.
+editorial:
+  status: existing
+  kind: reference
+  section: Commands and contracts
+  audience: Developers and operators
+  reviewer: luna
+---
+
 # The command line
 
 What `neoc` and `neocloud` promise to people and CI. The features
