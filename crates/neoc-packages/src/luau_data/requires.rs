@@ -1,6 +1,6 @@
 //! Finds what a file of Luau loads, without running it.
 
-use std::iter;
+use std::{borrow::Cow, iter};
 
 use super::{Mistake, Reader};
 
@@ -31,9 +31,12 @@ pub struct Require {
 
 /// What `require` gets at each of these places, which Luau's parser has found: the sorted offsets of the word in the file. Unlike
 /// [`required_names`], this hides nothing: what it cannot read is there without a path, and a mistake is an error with its line.
-pub fn requires(file: &str, places: &[usize]) -> Result<Vec<Require>, String> {
-    let lines_in = |part: &str| part.bytes().filter(|byte| *byte == b'\n').count();
-    let mut search = Search::new(file);
+/// The file need not be UTF-8, but a path that is not is none.
+pub fn requires(file: &[u8], places: &[usize]) -> Result<Vec<Require>, String> {
+    let lines_in = |part: &[u8]| part.iter().filter(|byte| **byte == b'\n').count();
+    let text = with_same_places(file);
+    let has_stand_ins = matches!(text, Cow::Owned(_));
+    let mut search = Search::new(&text);
     let mut found = Vec::new();
     // Each place is counted from the one before, because a file can have very many.
     let (mut counted, mut line) = (0, 1);
@@ -44,9 +47,24 @@ pub fn requires(file: &str, places: &[usize]) -> Result<Vec<Require>, String> {
         let path = search.argument().map_err(|Mistake { at, what }| {
             format!("line {}: {what}", lines_in(&file[..at]) + 1)
         })?;
+        let path = path.filter(|path| !(has_stand_ins && path.contains('\0')));
         found.push(Require { line, path });
     }
     Ok(found)
+}
+
+/// The file as text, in which each byte that is not UTF-8 is a zero byte, so that all others stay where they are. No path of a module
+/// has a zero byte.
+fn with_same_places(file: &[u8]) -> Cow<'_, str> {
+    if let Ok(text) = str::from_utf8(file) {
+        return Cow::Borrowed(text);
+    }
+    let mut text = String::with_capacity(file.len());
+    for chunk in file.utf8_chunks() {
+        text.push_str(chunk.valid());
+        text.extend(chunk.invalid().iter().map(|_| '\0'));
+    }
+    Cow::Owned(text)
 }
 
 /// What a `{` belongs to.
@@ -168,8 +186,9 @@ mod tests {
     #[test]
     fn says_what_it_cannot_read() {
         let places = |file: &str| Vec::from_iter(file.match_indices("require").map(|(at, _)| at));
-        let found = |file| {
-            let found = requires(file, &places(file)).unwrap().into_iter();
+        let found = |file: &str| {
+            let found = requires(file.as_bytes(), &places(file)).unwrap();
+            let found = found.into_iter();
             Vec::from_iter(found.map(|Require { line, path }| (line, path)))
         };
         let file =
@@ -188,10 +207,24 @@ mod tests {
             assert_eq!(found(file), [(1, None)], "{file}");
         }
         // Only the given places count.
-        assert_eq!(requires("require('./a')", &[]), Ok(Vec::new()));
+        assert_eq!(requires(b"require('./a')", &[]), Ok(Vec::new()));
         let file = "require('./a')\nrequire('./b";
-        let error = requires(file, &places(file)).unwrap_err();
+        let error = requires(file.as_bytes(), &places(file)).unwrap_err();
         assert_eq!(error, "line 2: a text has no end");
+    }
+
+    #[test]
+    fn a_file_need_not_be_utf_8() {
+        let file = b"-- \xe4\xff\nrequire(--[[ \xfc ]] './\xc3\xa4')\nrequire('./\xe4')";
+        let word = b"require";
+        let places = file.windows(word.len()).enumerate();
+        let places = places.filter(|(_, part)| part == word).map(|(at, _)| at);
+        let found = requires(file, &Vec::from_iter(places)).unwrap();
+        let found = found.into_iter().map(|Require { line, path }| (line, path));
+        assert_eq!(
+            Vec::from_iter(found),
+            [(2, Some("./ä".to_owned())), (3, None)]
+        );
     }
 
     #[test]

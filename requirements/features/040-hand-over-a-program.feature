@@ -147,6 +147,39 @@ Feature: Hand over a program
         | bundle  | shop.neoc | `neoc shop.neoc`         |
         | build   | shop.exe  | the program `shop.exe`   |
 
+    Scenario Outline: Data that only the running program knows
+      Given a file `main.luau` containing:
+        """
+        for _, name in { "one", "two" } do
+          print(name, (string.match(require("./data/" .. name .. ".json"), "%d+")))
+        end
+        """
+      And a file `data/one.json` containing:
+        """
+        { "price": 1 }
+        """
+      And a file `data/two.json` containing:
+        """
+        { "price": 2 }
+        """
+      When I run `neoc <command> main.luau --asset data --output <file>`
+      Then it exits with status 0
+      And it prints a line containing "main.luau:2: only the running program knows"
+      When only `<file>` is left, in another folder
+      And I run <run>
+      Then it exits with status 0
+      And stderr is empty
+      And stdout is:
+        """
+        one	1
+        two	2
+        """
+
+      Examples:
+        | command | file      | run                      |
+        | bundle  | shop.neoc | `neoc shop.neoc`         |
+        | build   | shop.exe  | the program `shop.exe`   |
+
     Scenario: A bundle says what is in it
       Given a file `main.luau` containing:
         """
@@ -256,11 +289,13 @@ Feature: Hand over a program
       And stderr does not contain "secret"
 
       Examples:
-        | arguments                       | problem                           |
-        | bundle                          | no FILE is named                  |
-        | build main.luau other.luau      | only one FILE can be named        |
-        | build --token=secret main.luau  | there is no option `--token=…`    |
-        | bundle a.luau --output --force  | --output: nothing is named        |
+        | arguments                                        | problem                                   |
+        | bundle                                           | no FILE is named                          |
+        | build main.luau other.luau                       | only one FILE can be named                |
+        | build --token=secret main.luau                   | there is no option `--token=…`            |
+        | bundle a.luau --output --force                   | --output: nothing is named                |
+        | bundle a.luau --output new.neoc --show old.neoc  | --show takes one BUNDLE and nothing else  |
+        | bundle --show old.neoc --token=secret            | --show takes one BUNDLE and nothing else  |
 
     Scenario Outline: The command behind a flag says where it belongs
       When I run `neoc -A <command>`

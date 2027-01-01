@@ -462,6 +462,35 @@ impl Vm {
         unsafe { self.run_with_globals(&script, |_| ()) }
     }
 
+    /// Compiles and loads a script as [`run`](Self::run) does, and runs nothing of it. So this finds all that keeps it from starting, also
+    /// what only the compiler refuses, such as a call with too many arguments. The [limits](Self::limit) apply as for a script.
+    ///
+    /// ```
+    /// # let mut vm = luau_vm::Vm::new()?;
+    /// vm.check(c"=example", b"error('this does not run')")?;
+    /// assert!(vm.check(c"=example", b"local = 1").is_err());
+    /// # Ok::<(), luau_vm::Error>(())
+    /// ```
+    pub fn check(&mut self, name: &CStr, source: &[u8]) -> Result<(), Error> {
+        if thread::panicking() {
+            return Err("cannot check a script while the thread is panicking".into());
+        }
+        // SAFETY: the VM is open, and `&mut self` means it is idle. `protect` catches all errors of Luau, and
+        // leaves nothing on the stack, so the function is garbage after it.
+        unsafe {
+            self.limiter.within(|| {
+                self.limiter.start_script();
+                let result = protect(self.main, |l| {
+                    if !load_source(l, name, source) {
+                        lua_error(l);
+                    }
+                });
+                self.limiter.end_script();
+                result
+            })
+        }
+    }
+
     /// Gives every script that runs from now on what [`vm_functions`](crate::vm_functions) needs. `new_vm` makes the VM for each `create`, on a new
     /// thread. That has only what `new_vm` gives it, also `require`, which it needs.
     ///

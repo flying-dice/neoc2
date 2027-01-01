@@ -28,9 +28,13 @@ commands say so, and make no file.
   ```
 
   This only works in a bundle or a built program. Run from its folder, the same script does not find `./data/fruits.json`, so bundle it to try it.
-- **Luau files that you name with `--include`**, for a `require` whose name only the running program knows, as in `require(name)` and `pcall(require, "./plugin")`. Without
-  the flag, that is an error. With it, you get a note for each such place: `neoc` cannot tell whether you have named all. The name can also have an alias, as in `"@plugin"`:
-  the `.luaurc` or `.config.luau` with it gets in too.
+- **Luau files that you name with `--include`**, for a `require` whose name only the running program knows, as in `require(name)` and `pcall(require, "./plugin")`.
+
+Such a `require` is an error unless you name files with `--include` or `--asset`. For data alone, as in `require("./data/" .. name .. ".json")`, `--asset data` is enough.
+You then get a note for each such place: `neoc` cannot tell whether you have named all. The name can also have an alias, as in `"@plugin"`: the `.luaurc` or `.config.luau` with it
+gets in too, if it is in the folder of the program. One above that folder is left out with a note. `--root` can name a folder that has both.
+
+The source of a script can have any bytes, also ones that are not UTF-8, and gets in as it is, except for a first line that starts with `#!`.
 
 Write `./-name` for a file whose name starts with `-`, also behind a flag such as `--output`. Otherwise it counts as a flag.
 

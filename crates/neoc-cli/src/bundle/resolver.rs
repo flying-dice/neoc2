@@ -6,12 +6,14 @@ use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
     ffi::CString,
-    io,
+    fs, io,
     path::{Path, PathBuf},
     rc::Rc,
 };
 
 use luau_vm::{Everything, Files, NativeLibrary, Vm};
+
+use super::{MAX_FILE_SIZE, read_within};
 
 pub struct Resolver {
     vm: Vm,
@@ -34,6 +36,8 @@ struct Seen {
     module: Option<PathBuf>,
     /// Why the module is a native one.
     native: Option<String>,
+    /// The configuration that is too large. `require` does not say so, and a search for all configurations ignores its error.
+    too_large: Option<String>,
     /// If it is there, no configuration outside of this folder is read, so none of them runs.
     root: Option<PathBuf>,
 }
@@ -83,7 +87,8 @@ impl Resolver {
         Ok(seen.configurations)
     }
 
-    /// What `require` says, and what it has asked for. With a `root`, it reads no configuration outside of that folder.
+    /// What `require` says, and what it has asked for. With a `root`, it reads no configuration outside of that folder. It is an error
+    /// if a configuration is too large, whatever `require` says.
     fn look(
         &mut self,
         from: &Path,
@@ -99,14 +104,17 @@ impl Resolver {
         let result = self
             .vm
             .run_with_arguments(&name, b"require(...)", &[path.as_bytes()]);
-        Ok((result, self.seen.take()))
+        let mut seen = self.seen.take();
+        match seen.too_large.take() {
+            Some(problem) => Err(problem),
+            None => Ok((result, seen)),
+        }
     }
 
     /// Compiles the source and runs nothing of it. The error has the name and the line.
     pub fn check(&mut self, name: &str, source: &[u8]) -> Result<(), String> {
         let name = CString::new(format!("={name}")).map_err(|error| error.to_string())?;
-        // All that is behind the `return` is compiled too. It adds no line.
-        self.vm.run(&name, &[b"do return end ", source].concat())
+        self.vm.check(&name, source)
     }
 }
 
@@ -168,7 +176,12 @@ impl<F: Files> Files for Watched<F> {
         if seen.module.as_deref() == Some(file) {
             return Ok(b"return nil".to_vec());
         }
-        let source = self.files.read(file)?;
+        let source = self.files.read(file).inspect_err(|error| {
+            if error.kind() == io::ErrorKind::FileTooLarge {
+                let file = file.display();
+                seen.too_large = Some(format!("{file}: it is larger than {MAX_FILE_SIZE} bytes"));
+            }
+        })?;
         seen.configurations.insert(file.to_owned(), source.clone());
         Ok(source)
     }
@@ -227,8 +240,9 @@ impl<F: Files> Files for ProjectFiles<F> {
         self.disk.is_directory(path)
     }
 
+    /// Not by the disk, which takes far larger files than a bundle does. Only configurations are read here.
     fn read(&self, file: &Path) -> io::Result<Vec<u8>> {
-        self.disk.read(file)
+        read_within(MAX_FILE_SIZE, Vec::new(), fs::File::open(file)?)
     }
 
     fn native_library(&self, file: &Path) -> Result<Option<NativeLibrary>, String> {
@@ -253,11 +267,50 @@ impl<F: Files> Files for ProjectFiles<F> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-
     use neoc_disk::{Disk, NativeOrigins, StartDirectory};
 
     use super::*;
+
+    fn project_files() -> ProjectFiles<Disk> {
+        let disk = Disk::new(StartDirectory::of_process(), NativeOrigins::default());
+        ProjectFiles {
+            disk: disk.with_bare_packages(),
+            assets: BTreeSet::new(),
+        }
+    }
+
+    #[test]
+    fn all_of_a_source_is_compiled_and_nothing_runs() {
+        let mut resolver = Resolver::new(project_files()).unwrap();
+        assert_eq!(resolver.check("main.luau", b"error('it ran')"), Ok(()));
+        // The syntax is right, but a function has no room for so many arguments.
+        let source = format!("\nprint({})", ["1"; 300].join(", "));
+        let problem = resolver.check("main.luau", source.as_bytes()).unwrap_err();
+        assert!(problem.contains("main.luau:2: "), "{problem}");
+        assert!(problem.contains("registers"), "{problem}");
+    }
+
+    #[test]
+    fn a_configuration_that_is_too_large_is_told() {
+        for name in [".luaurc", ".config.luau"] {
+            let folder = tempfile::tempdir().unwrap();
+            let root = fs::canonicalize(folder.path()).unwrap();
+            let main = root.join("main.luau");
+            fs::write(&main, "").unwrap();
+            let large = fs::File::create(root.join(name)).unwrap();
+            large.set_len(MAX_FILE_SIZE as u64 + 1).unwrap();
+            let error = project_files().read(&root.join(name)).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::FileTooLarge);
+            let mut resolver = Resolver::new(project_files()).unwrap();
+            for problem in [
+                resolver.resolve(&main, "@lib/a").err().unwrap(),
+                resolver.configurations(&main, &root).unwrap_err(),
+            ] {
+                let expected = format!("{name}: it is larger than {MAX_FILE_SIZE} bytes");
+                assert!(problem.ends_with(&expected), "{problem}");
+            }
+        }
+    }
 
     /// `configurations` gives all that was read, and only what is read can run.
     #[test]

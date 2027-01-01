@@ -147,7 +147,16 @@ fn parse(form: Form, mut arguments: impl Iterator<Item = OsString>) -> Result<As
         match &*flag {
             "-h" | "--help" => return Ok(Asked::About(About::Help)),
             "-V" | "--version" => return Ok(Asked::About(About::Version)),
-            "--show" if form == Form::Bundle => return Ok(Asked::Show(value()?)),
+            "--show" if form == Form::Bundle => {
+                let bundle = value()?;
+                let is_alone =
+                    script.is_none() && request == Request::default() && arguments.next().is_none();
+                return if is_alone {
+                    Ok(Asked::Show(bundle))
+                } else {
+                    Err("--show takes one BUNDLE and nothing else".to_owned())
+                };
+            }
             "--asset" => request.program.assets.push(value()?),
             "--include" => request.program.includes.push(value()?),
             "--root" => set(&mut request.program.root, value()?, "--root is there twice")?,
@@ -353,6 +362,33 @@ mod tests {
         );
         assert_eq!(
             parse_line(Form::Bundle, "--show --help"),
+            Err("--show: nothing is named".to_owned())
+        );
+    }
+
+    #[test]
+    fn show_stands_alone() {
+        for line in [
+            "main.luau --show a.neoc",
+            "main.luau --output new.neoc --show a.neoc",
+            "--asset data --show a.neoc",
+            "--include plugin.luau --show a.neoc",
+            "--root . --show a.neoc",
+            "--force --show a.neoc",
+            "--show a.neoc main.luau",
+            "--show a.neoc --force",
+            "--show a.neoc --show b.neoc",
+            "--show a.neoc --token=secret",
+            "--show a.neoc --help",
+        ] {
+            assert_eq!(
+                parse_line(Form::Bundle, line),
+                Err("--show takes one BUNDLE and nothing else".to_owned()),
+                "{line}"
+            );
+        }
+        assert_eq!(
+            parse_line(Form::Bundle, "--show"),
             Err("--show: nothing is named".to_owned())
         );
     }
