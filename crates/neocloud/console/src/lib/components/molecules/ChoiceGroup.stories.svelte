@@ -15,4 +15,4 @@
   choices: [{ value: "github", label: "GitHub Releases", icon: "github" }, { value: "gitlab", label: "GitLab Releases", icon: "gitlab" }],
   value: "gitlab", chipClass: "flex items-center gap-1",
 }} />
-<Story name="Namespaces (mono)" args={{ choices: [{ value: "", label: "default" }, { value: "registry", label: "registry" }], value: "", mono: true, gap: "gap-1" }} />
+<Story name="Mono" args={{ choices: [{ value: "GET", label: "GET" }, { value: "POST", label: "POST" }], value: "GET",mono: true, gap: "gap-1" }} />

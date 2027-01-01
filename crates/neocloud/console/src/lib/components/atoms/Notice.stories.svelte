@@ -6,4 +6,4 @@
   const { Story } = defineMeta({ title: "Atoms/Notice", component: Notice });
 </script>
 
-<Story name="Success">{#snippet template()}<Notice>Live on every node as 9f3a21c7b8d4.</Notice>{/snippet}</Story>
+<Story name="Success">{#snippet template()}<Notice>Version 4 of notes is deployed.</Notice>{/snippet}</Story>

@@ -20,8 +20,8 @@
   {#snippet template()}
     <div class="p-4">
       <SplitLayout width="14rem">
-        {#snippet sidebar()}<div class="rounded-lg border p-3 text-sm">Tables</div>{/snippet}
-        <div class="rounded-lg border p-3 text-sm">Console</div>
+        {#snippet sidebar()}<div class="rounded-lg border p-3 text-sm">Versions</div>{/snippet}
+        <div class="rounded-lg border p-3 text-sm">Files</div>
       </SplitLayout>
     </div>
   {/snippet}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  /** A narrow list beside a wide main area: the file editor, the SQL console. */
+  /** A narrow list beside a wide main area. */
   let { sidebar, children, width = "16rem", tall = false, testid = "split-layout" }: {
     sidebar: Snippet;
     children: Snippet;

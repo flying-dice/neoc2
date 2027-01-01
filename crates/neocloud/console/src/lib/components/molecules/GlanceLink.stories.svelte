@@ -11,5 +11,5 @@
   {#snippet template()}<div class="w-64 text-sm"><GlanceLink icon={IconCode} href="#/p/notes/code">6 Luau modules</GlanceLink></div>{/snippet}
 </Story>
 <Story name="Plain">
-  {#snippet template()}<div class="w-64 text-sm"><GlanceLink icon={IconClock}>no cron triggers</GlanceLink></div>{/snippet}
+  {#snippet template()}<div class="w-64 text-sm"><GlanceLink icon={IconClock}>deployed 3 h ago</GlanceLink></div>{/snippet}
 </Story>

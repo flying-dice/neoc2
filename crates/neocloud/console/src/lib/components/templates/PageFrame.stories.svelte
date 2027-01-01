@@ -12,8 +12,8 @@
 </Story>
 <Story name="With actions">
   {#snippet template()}
-    <PageFrame title="Code" description="Edit and deploy.">
-      {#snippet actions()}<Button data-testid="story-discard" variant="outline">Discard</Button><Button data-testid="story-deploy">Deploy</Button>{/snippet}
+    <PageFrame title="Access" description="Review and save.">
+      {#snippet actions()}<Button data-testid="story-discard" variant="outline">Discard</Button><Button data-testid="story-save">Save</Button>{/snippet}
       Content
     </PageFrame>
   {/snippet}
@@ -27,8 +27,8 @@
   {/snippet}
 </Story>
 <Story name="With an error">
-  {#snippet template()}<PageFrame title="Queues" error="Postgres is unreachable">Content</PageFrame>{/snippet}
+  {#snippet template()}<PageFrame title="Deployments" error="Postgres is unreachable">Content</PageFrame>{/snippet}
 </Story>
 <Story name="With a notice">
-  {#snippet template()}<PageFrame title="Queues" notice="Sent message 42 to thumbs.">Content</PageFrame>{/snippet}
+  {#snippet template()}<PageFrame title="Deployments" notice="Version 1 is live again.">Content</PageFrame>{/snippet}
 </Story>

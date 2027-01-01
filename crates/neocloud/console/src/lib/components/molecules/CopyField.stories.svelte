@@ -7,4 +7,4 @@
 </script>
 
 <Story name="Plain" args={{ text: "http://127.0.0.1:8788/apps/notes/" }} />
-<Story name="Masked secret" args={{ text: "https://node/api/webhooks/notes/abcdef0123456789", display: "https://node/api/webhooks/notes/abcdef••••••••••••" }} />
+<Story name="Masked secret" args={{ text: "example-abcdef0123456789", display: "example-abcdef••••••••••" }} />

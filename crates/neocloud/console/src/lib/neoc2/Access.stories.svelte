@@ -1,0 +1,151 @@
+<script module lang="ts">
+  import { defineMeta } from "@storybook/addon-svelte-csf";
+  import { expect, userEvent, waitFor, within } from "storybook/test";
+  import Access from "./Access.svelte";
+  import { panel, sent } from "./AccessFixtures";
+
+  /** What one app may use: its grants, settings and secrets. Rendered on a server in memory: no network. */
+  const { Story } = defineMeta({ title: "NeoC2/Access", component: Access, parameters: { layout: "fullscreen" } });
+
+  const page = () => within(document.body);
+  const click = async (testid: string) => userEvent.click(await page().findByTestId(testid));
+  const SECRET = "first line{enter}second line";
+
+  async function addSecret() {
+    await userEvent.type(await page().findByTestId("access-name"), "TOKEN");
+    await userEvent.type(page().getByTestId("access-value"), SECRET);
+    await click("access-add");
+  }
+
+  async function confirm() {
+    await click("save-access");
+    await click("confirm-access");
+  }
+
+  /** Sends only the differences, keeps line breaks, and shows the secret nowhere. */
+  async function saves() {
+    await addSecret();
+    await click("access-remove-MODE");
+    await click("grant-neocloud-sql");
+    await click("save-access");
+    await page().findByTestId("access-dialog");
+    await expect(document.body.textContent).not.toContain("first line");
+    await click("confirm-access");
+    await expect(await page().findByTestId("access-page-notice")).toHaveTextContent("Access saved");
+    await expect(sent).toEqual([{ grant: ["@neocloud/sql"], settings: { MODE: null }, secrets: { TOKEN: "first line\nsecond line" } }]);
+    await expect(page().getByTestId("access-value")).toHaveValue("");
+    await expect(page().queryByTestId("access-row-MODE")).toBeNull();
+    await expect(page().getByTestId("access-row-API_KEY")).toBeVisible();
+  }
+
+  /** Withdrawing what the live version requests says so first, and then shows why the app has stopped. */
+  async function stops() {
+    await click("grant-neocloud-http");
+    await click("save-access");
+    await expect(await page().findByTestId("access-dialog-stops")).toHaveTextContent("@neocloud/http");
+    await click("confirm-access");
+    await expect(await page().findByTestId("access-page-error")).toHaveTextContent("the app has stopped");
+    await expect(sent).toEqual([{ withdraw: ["@neocloud/http"] }]);
+  }
+
+  /** Nothing goes to an app that was not reviewed. */
+  async function isRedeployed() {
+    await addSecret();
+    await confirm();
+    await expect(await page().findByTestId("access-page-error")).toHaveTextContent("Nothing was sent");
+    await expect(sent).toEqual([]);
+    await expect(page().queryByTestId("access-row-TOKEN")).toBeNull();
+  }
+
+  /** Keeps what was typed, for another review. */
+  async function isChanged() {
+    await addSecret();
+    await confirm();
+    await expect(await page().findByTestId("access-page-error")).toHaveTextContent("Review it again");
+    await expect(sent).toEqual([]);
+    await expect(page().getByTestId("access-row-TOKEN")).toBeVisible();
+  }
+
+  async function isRefused() {
+    await addSecret();
+    await confirm();
+    await expect(await page().findByTestId("access-page-error")).toHaveTextContent("NEOCLOUD_SECRET_KEY");
+    await expect(page().getByTestId("save-access")).toBeEnabled();
+  }
+
+  /** A change with an unknown outcome is not offered again until the operator has looked. */
+  async function isUnsure() {
+    await addSecret();
+    await confirm();
+    await expect(await page().findByTestId("access-page-error")).toHaveTextContent("unknown whether");
+    await expect(page().getByTestId("access-add")).toBeDisabled();
+    await expect(page().getByTestId("grant-neocloud-sql")).toBeDisabled();
+    // The dialog blocks the pointer until it has closed.
+    await waitFor(() => userEvent.click(page().getByTestId("access-reload")));
+    await waitFor(() => expect(page().getByTestId("grant-neocloud-sql")).toBeEnabled());
+    await expect(page().getByTestId("save-access")).toBeDisabled();
+  }
+
+  async function asks() {
+    await addSecret();
+    await click("access-remove-MODE");
+    await click("grant-neocloud-http");
+    await click("save-access");
+    await expect(await page().findByTestId("confirm-access")).toHaveTextContent("stop the app");
+    await expect(sent).toEqual([]);
+  }
+
+  /** As in the shell, where another version mounts the panel anew. */
+  let live = $state(3);
+  const shell = panel({ next: () => { live = 4; } });
+  async function isRemounted() {
+    await addSecret();
+    await confirm();
+    await waitFor(() => expect(page().getByTestId("access-version")).toHaveTextContent("Version 4"));
+    await expect(await page().findByTestId("access-page-error")).toHaveTextContent("Nothing was sent");
+    await expect(sent).toEqual([]);
+    await expect(page().queryByTestId("access-row-TOKEN")).toBeNull();
+  }
+
+  async function keepsSecret() {
+    await userEvent.type(await page().findByTestId("access-name"), "API_KEY");
+    await userEvent.selectOptions(page().getByTestId("access-kind"), "plain");
+    await userEvent.type(page().getByTestId("access-value"), "x");
+    await expect(await page().findByTestId("access-input-problem")).toHaveTextContent("is a secret");
+    await expect(page().getByTestId("access-add")).toBeDisabled();
+    // What is typed and not added is not left out silently.
+    await click("grant-neocloud-sql");
+    await expect(page().getByTestId("save-access")).toBeDisabled();
+    await click("access-discard");
+    await expect(page().getByTestId("access-value")).toHaveValue("");
+  }
+
+  async function waits() {
+    await click("grant-neocloud-sql");
+    await confirm();
+    await waitFor(() => expect(page().getByTestId("access-status")).toHaveTextContent("Saving"));
+  }
+
+  const failed = { state: "failed", granted: ["@neocloud/http"], unmet: ["@neocloud/env"], unused: [], problem: "the app needs a grant for `@neocloud/env`" };
+</script>
+
+<Story name="Ready" args={panel()} />
+<Story name="No values" args={panel({ access: { settings: {} } })} />
+<Story name="Does not read values" args={panel({ access: { requested: ["@neocloud/http"], unused: ["@neocloud/env", "@neocloud/kv"] } })} />
+<Story name="Needs a grant" args={panel({ access: failed })} />
+<Story name="Loading" args={panel({ load: "never" })} />
+<Story name="Cannot load" args={panel({ load: "fails" })} />
+<Story name="Read only" args={panel({ without: ["POST /api/apps/{app}/access"] })} />
+<Story name="Unsupported" args={panel({ without: ["GET /api/apps/{app}/access"] })} />
+<Story name="Confirming" args={panel()} play={asks} />
+<Story name="Another version since the review" play={isRemounted}>
+  {#snippet template()}{#key live}<Access {...shell} app={{ ...shell.app, version: live }} />{/key}{/snippet}
+</Story>
+<Story name="Saving" args={panel({ change: "never" })} play={waits} />
+<Story name="Saved" args={panel()} play={saves} />
+<Story name="Withdrawal stops the app" args={panel()} play={stops} />
+<Story name="Redeployed since the review" args={panel({ redeployed: true })} play={isRedeployed} />
+<Story name="Changed since the review" args={panel({ changed: true })} play={isChanged} />
+<Story name="Refused" args={panel({ change: "refused" })} play={isRefused} />
+<Story name="Outcome unknown" args={panel({ change: "unsure" })} play={isUnsure} />
+<Story name="A secret stays secret" args={panel()} play={keepsSecret} />

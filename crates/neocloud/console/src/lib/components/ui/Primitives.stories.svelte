@@ -14,7 +14,7 @@
   import { Textarea } from "./textarea";
   import * as ToggleGroup from "./toggle-group";
 
-  /** The shadcn-svelte (vega preset) primitives the console uses. The sidebar is covered by the AppSidebar organism. */
+  /** The shadcn-svelte (vega preset) primitives the console uses. The sidebar is covered by the AppShell template. */
   const { Story } = defineMeta({ title: "Atoms/UI primitives" });
 </script>
 
@@ -71,10 +71,10 @@
 <Story name="Table">
   {#snippet template()}
     <Table.Root>
-      <Table.Header><Table.Row><Table.Head>Port</Table.Head><Table.Head>Adapter</Table.Head></Table.Row></Table.Header>
+      <Table.Header><Table.Row><Table.Head>File</Table.Head><Table.Head>Size</Table.Head></Table.Row></Table.Header>
       <Table.Body>
-        <Table.Row><Table.Cell class="font-medium">cache</Table.Cell><Table.Cell class="font-mono text-xs">postgres</Table.Cell></Table.Row>
-        <Table.Row><Table.Cell class="font-medium">queue</Table.Cell><Table.Cell class="font-mono text-xs">kafka</Table.Cell></Table.Row>
+        <Table.Row><Table.Cell class="font-medium">main.luau</Table.Cell><Table.Cell class="font-mono text-xs">1.2 KiB</Table.Cell></Table.Row>
+        <Table.Row><Table.Cell class="font-medium">neocloud.json</Table.Cell><Table.Cell class="font-mono text-xs">0.1 KiB</Table.Cell></Table.Row>
       </Table.Body>
     </Table.Root>
   {/snippet}

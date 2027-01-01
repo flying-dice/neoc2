@@ -15,7 +15,7 @@
   {#snippet template()}
     <div class="flex flex-wrap gap-1.5">
       <Chip>{#snippet icon()}<IconCode />{/snippet}6 modules</Chip>
-      <Chip>{#snippet icon()}<IconKey />{/snippet}128 KV</Chip>
+      <Chip>{#snippet icon()}<IconKey />{/snippet}3 grants</Chip>
       <Chip>{#snippet icon()}<IconLock />{/snippet}3 vars · 2 secrets</Chip>
     </div>
   {/snippet}

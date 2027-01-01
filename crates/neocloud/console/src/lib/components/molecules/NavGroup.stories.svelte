@@ -25,4 +25,4 @@
 {/snippet}
 
 <Story name="With an active item" />
-<Story name="Nothing active" args={{ items: [{ id: "cluster", href: "#/cluster", icon: IconHome, label: "Cluster", active: false }], label: "Platform" }} />
+<Story name="Nothing active" args={{ items: [{ id: "projects", href: "#/", icon: IconHome, label: "Projects", active: false }], label: "Console" }} />
