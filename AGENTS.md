@@ -54,5 +54,5 @@ The [benchmark scripts](benchmarks/README.md) isolate the named operation from i
 ## Closing an issue
 
 Keep the two documentation tasks from the [issue template](.gitlab/issue_templates/Default.md) on every ticket, including tickets created through the API.
-Before closure, link a dedicated GitLab wiki guide with a working example and expected result. Upload a [Spotlight](demos/README.md) recording directly to the ticket showing the user achieving that result.
+Before closure, link a dedicated GitLab wiki guide with a working example and expected result. Commit the [Spotlight](spotlight/README.md) script under `spotlight/`. Store the WebM under `spotlight/` in the separate wiki repository, embed it in the guide and link it from the ticket.
 Check the guide and play the upload before ticking both boxes. Use `Refs: #N` until the evidence is in place so merging cannot close the issue early.

@@ -2,7 +2,7 @@
 
 Show the task from the user's point of view. Start with the problem, run the actual commands and wait for an observable result. Show recovery when failure is part of the story. Use disposable data and keep credentials out of the recording.
 
-Upload the WebM to the GitLab ticket. Write a separate wiki guide for that ticket with prerequisites, steps, expected output and any limits. Link the guide from the ticket and the ticket from the guide. Follow the guide and play back the uploaded file before checking the two items under **Done when**.
+Commit the recording script under `spotlight/` in NeoC2. Put the WebM in the separate GitLab wiki repository under `spotlight/`. Embed it in the guide with `![Demo](spotlight/neoc2-15.webm)` from a top-level page and link the video from the ticket. Write a separate wiki guide for that ticket with prerequisites, steps, expected output and any limits. Link the guide from the ticket and the ticket from the guide. Follow the guide and play back the uploaded file before checking the two items under **Done when**.
 
 ## Replay the M3.2 examples
 
@@ -21,7 +21,7 @@ for issue in 15 16 17 18 19; do
     -v "$PWD:/src:ro" -v "$work/out:/out" \
     mcr.microsoft.com/playwright:v1.66.1-noble \
     bash -ec 'install /tools/spotlight-linux-x64 /usr/local/bin/spotlight
-              bash /src/demos/record.sh "$1"' bash "$issue"
+              bash /src/spotlight/record.sh "$1"' bash "$issue"
 done
 echo "$work/out"
 ```

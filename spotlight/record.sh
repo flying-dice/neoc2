@@ -22,4 +22,4 @@ case "$1" in
     neocloud init shop >/dev/null
     cp shop/main.luau original ;;
 esac
-spotlight /src/demos/m32.ts "/out/neoc2-$1.webm"
+spotlight /src/spotlight/m32.ts "/out/neoc2-$1.webm"
