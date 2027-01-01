@@ -137,14 +137,29 @@ enum Backend {
 #[derive(Default)]
 struct Memory {
     private: BTreeMap<Name, BTreeMap<String, String>>,
-    /// Only its owner gets here, since no other app is deployed.
     registry: BTreeMap<String, String>,
+    /// With any app. Otherwise only the owner has the registry, since no other app is deployed.
+    shares_registry: bool,
+}
+
+impl Memory {
+    fn may_use_registry(&self, app: &Name) -> bool {
+        self.shares_registry || owns_registry(app)
+    }
 }
 
 impl KvStore {
     /// For `dev`. Ends with the server.
     pub fn in_memory() -> Self {
         Self::new(Backend::Memory(Mutex::default()))
+    }
+
+    /// For the test of one version, which alone uses it. Its registry is shared, whatever the real owner shares, and has only what that version puts there.
+    pub fn for_one_test() -> Self {
+        Self::new(Backend::Memory(Mutex::new(Memory {
+            shares_registry: true,
+            ..Memory::default()
+        })))
     }
 
     /// For `serve`, with the administrator's login. [`crate::postgres::Postgres::new`] has to come before, because it makes the schema and the versions.
@@ -246,7 +261,7 @@ impl KvStore {
         encode_registry_entry(app, key, value)?;
         let is_shared = self.in_turn(app, async {
             match &self.backend {
-                Backend::Memory(_) => Ok(owns_registry(app)),
+                Backend::Memory(memory) => Ok(lock(memory).may_use_registry(app)),
                 Backend::Postgres(pool) => {
                     let mut connection = pool.acquire().await?;
                     may_use_registry(&mut connection, app).await
@@ -264,11 +279,12 @@ impl KvStore {
         let is_shared = self.in_turn(app, async {
             match &self.backend {
                 Backend::Memory(memory) => {
-                    let is_owner = owns_registry(app);
-                    if is_owner {
-                        lock(memory).registry.insert(key.to_owned(), value);
+                    let mut memory = lock(memory);
+                    let is_shared = memory.may_use_registry(app);
+                    if is_shared {
+                        memory.registry.insert(key.to_owned(), value);
                     }
-                    Ok(is_owner)
+                    Ok(is_shared)
                 }
                 Backend::Postgres(pool) => publish(pool, app, &value).await,
             }
@@ -286,13 +302,15 @@ impl KvStore {
         let limit = limit.min(MOST_LISTED);
         let entries = self.in_turn(app, async {
             match &self.backend {
-                Backend::Memory(memory) => Ok(owns_registry(app).then(|| {
+                Backend::Memory(memory) => {
                     let memory = lock(memory);
-                    let entries = memory.registry.iter().take(limit);
-                    entries
-                        .map(|(name, value)| (name.clone(), value.clone()))
-                        .collect::<Vec<_>>()
-                })),
+                    Ok(memory.may_use_registry(app).then(|| {
+                        let entries = memory.registry.iter().take(limit);
+                        entries
+                            .map(|(name, value)| (name.clone(), value.clone()))
+                            .collect::<Vec<_>>()
+                    }))
+                }
                 Backend::Postgres(pool) => published(pool, app, limit).await,
             }
         });
@@ -667,6 +685,21 @@ mod tests {
         assert_eq!(valid, Err(KvError::NotShared));
         let list = store.registry_list(&notes, 10).await;
         assert_eq!(list, Err(KvError::NotShared));
+    }
+
+    #[tokio::test]
+    async fn in_a_test_any_app_has_a_registry_for_its_own_entry() {
+        let store = KvStore::for_one_test();
+        let notes = name("notes");
+        let value = json!("me");
+        let valid = store.validate_registry_put(&notes, "notes", &value).await;
+        assert_eq!(valid, Ok(()));
+        assert_eq!(store.registry_list(&notes, 10).await, Ok(Vec::new()));
+        assert_eq!(store.registry_put(&notes, "notes", &value).await, Ok(()));
+        let other = store.registry_put(&notes, "apps", &value).await;
+        assert_eq!(other, Err(KvError::NotOwnKey));
+        let own = vec![("notes".to_owned(), value)];
+        assert_eq!(store.registry_list(&notes, 10).await, Ok(own));
     }
 
     #[test]

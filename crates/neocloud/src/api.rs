@@ -389,6 +389,10 @@ async fn invoke<S: Store>(
             let problem = "another version is tested now".to_owned();
             return Err(Refusal(StatusCode::SERVICE_UNAVAILABLE, problem));
         }
+        Err(NotTested::Starting) => {
+            let problem = "the app has not started yet: send it again later".to_owned();
+            return Err(Refusal(StatusCode::SERVICE_UNAVAILABLE, problem));
+        }
         Err(NotTested::NotAllowed(problem)) => return Err(NotDeployed::NotAllowed(problem).into()),
         Err(NotTested::NotThere(problem)) => {
             let problem_of_store =

@@ -119,7 +119,7 @@ A refusal is `{"error":"..."}`. The text is for people and can change, so show i
 | 422 | The app does not run, or this is no archive. The version before stays live, but what `main.luau` wrote to the database stays too | Correct the app |
 | 422 for an access change | A name, a value or the number of settings is outside [the limits](#settings-and-secrets), a secret would become a plain setting, or the server has no key for secrets. Nothing has changed | Correct the change, or set the key |
 | 500 | PostgreSQL fails, and the server may not know whether the change was made | [Look before you repeat](#when-you-do-not-know-what-a-change-did) |
-| 503 | Too many uploads at the same time, or another version is tested | Send it again later |
+| 503 | Too many uploads at the same time, another version is tested, or the live version to test is still starting | Send it again later |
 
 What is between client and server can answer too, and not in JSON. So look at the status first, and do not fail over a body that is no JSON.
 
@@ -340,25 +340,28 @@ This asks version 2 while version 1 stays live:
 api --json '{"version": 2, "method": "GET", "path": "/"}' "$app/invoke"
 ```
 
-All fields are optional. By default, `version` is the live one, `method` is `GET`, and `path` is `/`. The path starts behind the name of the app, and can have a query. `headers` is an object with texts, and `body` a text. Any other
+All fields are optional, but `null` is no way to leave one out, and is refused with 400. By default, `version` is the live one, `method` is `GET`, and `path` is `/`. The path starts behind the name of the app, and can have a query. `headers` is an object with texts, and `body` a text. Any other
 field is refused with 400. The answer has the `version`, whether it is `live`, and an `outcome`:
 
 | `outcome` | What else is there |
 | --- | --- |
-| `answered` | `status`, `headers` and `body` of the app. Up to 256 KiB of the body are shown, and `truncated` is true if there is more. `binary` is true if bytes that are not UTF-8 were replaced |
+| `answered` | `status`, `headers` and `body` of the app. Up to 256 KiB of the body are shown, and `truncated` is true if there is more. `binary` is true if bytes that are not UTF-8 were replaced. As for any client, `body` is empty for `HEAD` and with the status 204 or 304 |
 | `no_answer` | The `status` that a client at the URL of the app would get, and `problem` with a `message` |
 | `not_started` | `problem` with `message`, `reason` and, when available, `location`, as in the logs |
 
 When the live version runs with settings or secrets from the operator, the answer has only `outcome`, `version`, `live`, `status` and `"redacted":true`. To see its full answer, send the request to `/apps/NAME/`.
 
-- **The live version does what it does for everyone.** A `POST` that orders something orders it.
+- **The live version does what it does for everyone.** A `POST` that orders something orders it. While it is still starting with the server, a test of it gets 503.
 - **Any other version runs in isolation**, and so does a live version that has failed. It starts in one VM with empty keys and values of its own, answers this request, and ends, so the data of the app and the registry stay as they are.
   It runs without a database: a version whose `main.luau` uses SQL gives `not_started` here, and can still go live. One is tested at a time, and another gets 503. Its errors are on the output of the server.
   It needs the same grants as a live version, or the answer is 409. `@neocloud/env` gives it only the `vars` of its manifest, so the operator's settings and secrets stay with the running app.
+  An app that asks for the registry gets one of its own for the test, whatever `apps` shares. It has only what this version puts there, and ends with the test.
 - **The request goes straight to this app, inside the server.** Your token stays with the API, and the app sees the host `test.invalid`. `Authorization`, `Cookie`, `Host`, `Forwarded`, `X-Forwarded-...` and the headers of a connection
   are refused with 400, so this tests what the app answers without a login.
 - Without `redacted`, the body of an answer is shown as the app gives it, so treat it as private if the app's data is. The value of `set-cookie` is `[redacted]`.
-- A test can wait for changes under way, and ends if the client goes away.
+- A test can wait for changes under way.
+- **Going away does not undo a test.** If the client disconnects, the server stops waiting for the answer. A version in isolation is stopped. A live version that has already taken the request can finish it, and what it changes stays. So look before
+  you repeat a test that changes something.
 
 ## Clean up
 

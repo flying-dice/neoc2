@@ -119,15 +119,19 @@ impl Apps {
     }
 
     /// In one VM, for a version that is kept and that only the caller sends requests to. It is never activated, and has nothing of the live one but the
-    /// limits of [`Self::rooms_of`]: no database, and a store and logs of its own, which are empty and end with it.
+    /// limits of [`Self::rooms_of`]: no database, and a store and logs of its own, which are empty and end with it. What it publishes is only there.
     pub async fn start_to_test(
         &self,
         app: Arc<App>,
         version: Version,
     ) -> Result<RunningApp, NotStarted> {
-        let services = Services::with_logs(&app, Arc::new(KvStore::in_memory()), Arc::default());
+        let store = Arc::new(KvStore::for_one_test());
+        let services = Services::with_logs(&app, store, Arc::default());
         services.set_version(version);
-        self.start_in(1, app, None, services).await
+        let running = self.start_in(1, app, None, services).await?;
+        // Only for its own store, so that it finds its entry as it would once it is live.
+        running.services.go_live(version).await;
+        Ok(running)
     }
 
     async fn start_in(
@@ -351,7 +355,9 @@ mod tests {
             kv.put('a', 'tested')
             local ok, problem = pcall(require('@neocloud/sql').query, 'SELECT 1')
             assert(not ok and string.find(problem, 'has no database', 1, true), problem)
-            require('kv://apps/registry'):put('apps', { title = 'tested' })
+            local registry = require('kv://apps/registry')
+            assert(registry:list():len() == 0)
+            registry:put('apps', { title = 'tested' })
             require('@neocloud/http').on_request(function() end)";
         let files = BTreeMap::from([
             (MAIN.to_owned(), script.as_bytes().to_vec()),
@@ -364,7 +370,8 @@ mod tests {
             let tested = tested.unwrap_or_else(|problem| panic!("{problem}"));
             let services = &tested.services;
             assert_eq!(services.kv_get("a").await, Ok(Some(json!("tested"))));
-            assert_eq!(services.registry_list(10).await, Ok(Vec::new()));
+            let own = vec![("apps".to_owned(), json!({ "title": "tested" }))];
+            assert_eq!(services.registry_list(10).await, Ok(own));
             services.report_failure(Reason::Stopped.into());
         }
 
@@ -373,6 +380,42 @@ mod tests {
         let entries = apps.kv.registry_list(&name, 10).await;
         assert_eq!(entries, Ok(vec![("apps".to_owned(), live)]));
         assert!(apps.logs.read(&name, 10).unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_publisher_to_test_has_only_its_own_entry() {
+        let apps = Apps::new(1, 0, None, KvStore::in_memory());
+        let owner = Name::new("apps").unwrap();
+        let live = json!("live");
+        apps.kv.registry_put(&owner, "apps", &live).await.unwrap();
+
+        let manifest = r#"{
+            "apis": ["neocloud:http"],
+            "resource_allowlist": ["kv://apps/registry"]
+        }"#;
+        let script = "local registry = require('kv://apps/registry')
+            assert(registry:list():len() == 0)
+            registry:put('notes', 'started')
+            require('@neocloud/http').on_request(function() end)";
+        let files = BTreeMap::from([
+            (MAIN.to_owned(), script.as_bytes().to_vec()),
+            (manifest::FILE.to_owned(), manifest.into()),
+        ]);
+        let app = App::new(Name::new("notes").unwrap(), AppFiles::from(files)).unwrap();
+        let tested = apps.start_to_test(Arc::new(app), Version::FIRST).await;
+        let tested = tested.unwrap_or_else(|problem| panic!("{problem}"));
+        let services = &tested.services;
+        let own = |value: &str| Ok(vec![("notes".to_owned(), json!(value))]);
+        assert_eq!(services.registry_list(10).await, own("started"));
+        // As a request does.
+        services
+            .registry_put("notes", json!("asked"))
+            .await
+            .unwrap();
+        assert_eq!(services.registry_list(10).await, own("asked"));
+
+        let entries = apps.kv.registry_list(&owner, 10).await;
+        assert_eq!(entries, Ok(vec![("apps".to_owned(), live)]));
     }
 
     #[test]

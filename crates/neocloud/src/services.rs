@@ -255,7 +255,10 @@ mod tests {
 
     use serde_json::json;
 
-    use crate::app::{AppFiles, MAIN};
+    use crate::{
+        app::{AppFiles, MAIN},
+        logs::Reason,
+    };
 
     use super::*;
 
@@ -318,6 +321,42 @@ mod tests {
         services.end().await;
         services.go_live(Version::FIRST).await;
         assert_eq!(services.registry_list(10).await, Ok(Vec::new()));
+    }
+
+    #[tokio::test]
+    async fn an_app_that_was_removed_reports_nothing_to_the_next_one_of_its_name() {
+        let store = Arc::new(KvStore::in_memory());
+        let logs = Arc::new(Logs::default());
+        let name = Name::new("shop").unwrap();
+        let files = BTreeMap::from([(MAIN.to_owned(), Vec::new())]);
+        let app = App::new(name.clone(), AppFiles::from(files)).unwrap();
+        let start = |version| {
+            logs.open(&name);
+            let services = Services::with_logs(&app, store.clone(), logs.clone());
+            services.set_version(version);
+            services
+        };
+        let fail = |services: &Services| services.report_failure(Reason::Stopped.into());
+        let count = || logs.read(&name, 10).map(|entries| entries.len());
+
+        // A deployment does not end what the version before it reports.
+        let first = start(Version::FIRST);
+        let second = start(Version::new(2).unwrap());
+        fail(&first);
+        fail(&second);
+        assert_eq!(count(), Some(2));
+
+        logs.remove(&name);
+        fail(&first);
+        assert_eq!(count(), None);
+
+        // The same name and version, while requests of the earlier app still run.
+        let next = start(Version::FIRST);
+        fail(&first);
+        fail(&second);
+        assert_eq!(count(), Some(0));
+        fail(&next);
+        assert_eq!(count(), Some(1));
     }
 
     #[tokio::test]

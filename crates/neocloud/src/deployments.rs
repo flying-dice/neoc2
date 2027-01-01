@@ -109,6 +109,8 @@ pub enum NotTested {
     NotThere(NotThere),
     /// Others are tested now.
     Busy,
+    /// It is the live one, which has not had its turn since the server has started.
+    Starting,
     /// The operator has not granted all that this version requests, or the live one cannot get its settings.
     NotAllowed(PolicyError),
     DoesNotRun {
@@ -447,8 +449,8 @@ impl<S: Store> Deployments<S> {
     }
 
     /// The version that is asked for, or else the live one. If that does not run, it starts beside the live one and gets no requests but those of the
-    /// caller. Nothing becomes live, and it gets none of the app's data: see [`Apps::start_to_test`]. It needs the same grants as if it were live, but
-    /// never gets a value of an operator.
+    /// caller. Nothing becomes live, and it gets none of the app's data: see [`Apps::start_to_test`]. So this refuses a live one that is still to start,
+    /// which will have that data. What starts for a test needs the same grants as if it were live, but never gets a value of an operator.
     pub async fn to_test(
         &self,
         name: &Name,
@@ -511,20 +513,22 @@ impl<S: Store> Deployments<S> {
         Ok(())
     }
 
-    /// The live version, if it is the one that is asked for and runs.
-    fn running(&self, name: &Name, version: Option<Version>) -> Result<Option<Tested>, NotThere> {
+    /// The live version, if it is the one that is asked for and runs. Fails if it is that one and has not started yet.
+    fn running(&self, name: &Name, version: Option<Version>) -> Result<Option<Tested>, NotTested> {
         let live = self.apps.get(name).ok_or(NotThere::NoApp)?;
-        Ok(match live.state {
-            State::Running(app) if version.is_none_or(|version| version == live.version) => {
-                Some(Tested {
-                    version: live.version,
-                    is_live: true,
-                    app,
-                    _place: None,
-                })
-            }
-            _ => None,
-        })
+        if version.is_some_and(|version| version != live.version) {
+            return Ok(None);
+        }
+        match live.state {
+            State::Running(app) => Ok(Some(Tested {
+                version: live.version,
+                is_live: true,
+                app,
+                _place: None,
+            })),
+            State::Starting => Err(NotTested::Starting),
+            State::Failed => Ok(None),
+        }
     }
 
     /// What the live version requests and gets, and whether it could start with that.
@@ -627,14 +631,22 @@ mod tests {
         pin::pin,
         sync::{MutexGuard, PoisonError},
         task::{Context, Waker},
+        time::Duration,
     };
 
+    use axum::{
+        body::to_bytes,
+        http::{Request, StatusCode},
+    };
     use flate2::{Compression, write::GzEncoder};
+    use hyper::service::Service;
+    use hyper_util::service::TowerToHyperService;
     use serde_json::{Value, json};
-    use tokio::sync::Notify;
+    use tokio::{sync::Notify, time::timeout};
 
     use super::*;
     use crate::{
+        api,
         app::{AppFiles, MAIN},
         kv_store::KvStore,
         manifest,
@@ -1095,6 +1107,61 @@ mod tests {
         assert!(to_test(&deployments, 3).await.is_ok());
         assert_eq!(live_version(&deployments), Some(1));
         assert!(problem_of(&deployments).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_live_version_runs_in_isolation_only_once_it_has_failed() {
+        // As between the turns of two other apps: nothing holds `changing`.
+        let deployments = with_store(Kept::default());
+        let shop = Name::new("shop").unwrap();
+        let set = |state| deployments.apps.set(shop.clone(), Version::FIRST, state);
+        set(State::Starting);
+        let other = to_test(&deployments, 3).await.ok().unwrap();
+        assert!(!other.is_live);
+        // The one place for tests is taken, but that is not the reason.
+        for wanted in [None, Some(Version::FIRST)] {
+            let tested = deployments.to_test(&shop, wanted).await;
+            assert!(matches!(tested, Err(NotTested::Starting)), "{wanted:?}");
+        }
+        drop(other);
+        // Only for version 3: the live one for what it had before there were policies, and then that version.
+        assert_eq!(loaded(&deployments), ["shop", "shop"]);
+
+        set(State::Failed);
+        for wanted in [None, Some(Version::FIRST)] {
+            let tested = deployments.to_test(&shop, wanted).await.ok().unwrap();
+            assert!(tested.is_live, "{wanted:?}");
+            assert_eq!(answer_from(&tested.app).await, b"kept 1");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_test_request_to_a_live_version_that_has_not_started_gets_503_at_once() {
+        let deployments = restoring(&["first", "shop"], "first").await;
+        let router = api::router(deployments.clone(), "token".to_owned());
+        let service = TowerToHyperService::new(router);
+        for body in ["{}", r#"{"version":1}"#] {
+            let request = Request::post("/api/apps/shop/invoke")
+                .header("authorization", "Bearer token")
+                .body(axum::body::Body::from(body))
+                .unwrap();
+            // The load of `first` holds `changing` all the time.
+            let answer = timeout(Duration::from_secs(5), service.call(request)).await;
+            let answer = answer.expect("it waits for the lock").unwrap();
+            assert_eq!(answer.status(), StatusCode::SERVICE_UNAVAILABLE, "{body}");
+            let answer = to_bytes(answer.into_body(), 1 << 10).await.unwrap();
+            let answer: Value = serde_json::from_slice(&answer).unwrap();
+            let expected = json!({ "error": "the app has not started yet: send it again later" });
+            assert_eq!(answer, expected, "{body}");
+        }
+
+        deployments.store.release.notify_one();
+        let live = services(&deployments).await;
+        let shop = Name::new("shop").unwrap();
+        for wanted in [None, Some(Version::FIRST)] {
+            let tested = deployments.to_test(&shop, wanted).await.ok().unwrap();
+            assert!(tested.is_live && Arc::ptr_eq(&tested.app.services, &live));
+        }
     }
 
     fn problem_of(deployments: &Deployments<Kept>) -> Option<Value> {
