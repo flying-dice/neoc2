@@ -4,23 +4,23 @@ For maintainers. Users follow [Install NeoC2](docs/install.md).
 
 | | |
 | --- | --- |
-| Candidate | `v0.0.3-rc.1`, planned. Built from the branch `evidence/release-v0.0.3-rc.1` |
+| Candidate | `v0.0.3-rc.1`. Built from the branch `evidence/release-v0.0.3-rc.1` |
 | Supported previous release | `v0.0.2` |
 | SHA-256 of its `SHA256SUMS` | `dc374d06b957333ad0eabfe809beac6701e0dbce61442a716dda5c3845bfa5c4` |
 
 A push of the evidence branch builds and tests, but publishes nothing. Only a new tag on `main` does, and a person decides on that separately.
 
-## Status
+## Results
 
-Nothing here has passed until its evidence is linked. Replace “pending” with the run or recording, its full commit and the result.
+[Release workflow 53187885215](https://github.com/flying-dice/neoc2/actions/runs/53187885215) built and tested `eba087c70c2769065a2889aad4ab786d8f3078c9`. The evidence branch produced seven programs and their SHA256SUMS. The [recovery recording](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/wikis/Verify-an-upgrade-and-recover-a-NeoCloud-server) uses the Linux x64 files from that run.
 
 | Check | Linux x64 | Linux ARM64 | macOS ARM64 | Windows x64 |
 | --- | --- | --- | --- | --- |
-| Build and install the candidate | pending | pending | pending | pending |
-| Upgrade `neoc` from v0.0.2 | pending | pending | pending | pending |
-| Upgrade `neocloud` from v0.0.2 | pending | pending | pending | not released |
-| Upgrade a server on its v0.0.2 test cluster | pending | not planned | not planned | not released |
-| Recover v0.0.2 from the backup in a fresh cluster | pending | not planned | not planned | not released |
+| Clean install | Passed | Passed | Passed | Passed |
+| Upgrade neoc from v0.0.2 | Passed | Passed | Passed | Passed |
+| Upgrade neocloud from v0.0.2 | Passed | Passed | Passed | — |
+
+The database exercise used PostgreSQL 16 on Linux x64. The original server, the upgraded server and v0.0.2 restored on a fresh cluster all returned `breakfast order 42`. Both project files matched their original checksums. Windows native coverage is for neoc.
 
 ## 1. Get both releases
 
@@ -30,8 +30,8 @@ Use Bash at the top of a trusted checkout, with Python 3.11 or later and `gh` lo
 
 ```bash
 set -eu
-RUN_ID=NUMBER_OF_THE_RUN
-COMMIT=FULL_SHA_OF_THE_REVIEWED_COMMIT
+RUN_ID=53187885215
+COMMIT=eba087c70c2769065a2889aad4ab786d8f3078c9
 work=$(mktemp -d)
 gh release download v0.0.2 --repo github.com/flying-dice/neoc2 --dir "$work/old"
 gh run download "$RUN_ID" --repo github.com/flying-dice/neoc2 --name release --dir "$work/candidate"
