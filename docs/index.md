@@ -23,4 +23,7 @@ editorial:
 - [Editing Luau scripts](use-an-editor.md)
 - [Commands and exit status](command-line.md)
 - [NeoCloud app releases](neocloud-releases.md)
+- [Operate apps from the terminal](neocloud-cli.md)
+- [Manage apps in the embedded console](neocloud-console.md)
+- [Connect an MCP client](neocloud-mcp.md)
 - [The NeoCloud API](neocloud-api.md)

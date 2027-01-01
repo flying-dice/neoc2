@@ -57,3 +57,18 @@ echo "$work/out"
 Ticket #39 uses the Rust MCP client example to discover tools, read logs, deploy a selected archive and restore the original version. Each `operator` command starts `neocloud mcp` over stdio.
 
 Ticket #38 opens the embedded console in Chromium and uses [console.ts](console.ts) to deploy two menus, inspect the project, restore the first version and verify its HTTP response.
+
+## Rehearse an upgrade and recovery (#41)
+
+Follow the [release candidate guide](../release-candidate.md) to obtain and verify both sets of assets, build the recorder image and run the recovery check. Use the same `work` directory for this recording. Put the verified Spotlight v0.4.0 Linux x64 binary in `$work/tools` as above.
+
+```bash
+mkdir -p "$work/out"
+docker run --rm --network none --shm-size=1g --entrypoint bash \
+  -e CANDIDATE=v0.0.3-rc.1 \
+  -v "$work/old:/old:ro" -v "$work/candidate:/candidate:ro" \
+  -v "$work/tools:/tools:ro" -v "$PWD:/src:ro" -v "$work/out:/out" \
+  m33-recorder /src/spotlight/upgrade.sh
+```
+
+[upgrade.sh](upgrade.sh) installs both programs and checks the same order in KV and SQL before the upgrade, after the upgrade and after restoring the previous release on a fresh cluster. [upgrade.ts](upgrade.ts) records each step in `neoc2-41.webm`.
