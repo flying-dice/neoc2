@@ -292,13 +292,18 @@ pub fn on_github(repository: Repository, revision: Option<&str>) -> Result<Sourc
 
 fn on_this_computer(path: &str) -> Source {
     let path = join("", path);
-    let lower_case = path.to_ascii_lowercase();
-    let is_archive = |ending: &&str| lower_case.ends_with(ending);
-    if ARCHIVE_ENDINGS.iter().any(is_archive) {
+    if is_archive(&path) {
         Source::File(path)
     } else {
         Source::Folder(path)
     }
+}
+
+/// Whether a file with this name or path is a `.tar.gz`.
+pub fn is_archive(path: &str) -> bool {
+    let lower_case = path.to_ascii_lowercase();
+    let mut endings = ARCHIVE_ENDINGS.iter();
+    endings.any(|ending| lower_case.ends_with(ending))
 }
 
 fn is_path(text: &str) -> bool {

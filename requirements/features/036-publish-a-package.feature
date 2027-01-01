@@ -8,8 +8,8 @@ Feature: Publish a package
   which others can install from, without my folder. Neither runs or loads anything of the package.
 
   `neoc package build` has cargo build a [native module](021-use-a-native-module.feature). `crates/neoc-install/tests/published_package.rs` builds,
-  publishes, installs and runs one. With `--github`, `publish` also makes a release on GitHub with the program `gh`, which
-  `crates/neoc-install/tests/publish_on_github.rs` tests without GitHub. [The guide](../../docs/publish-a-package.md) has all of it.
+  publishes, installs and runs one. With `--github`, `publish` also makes a release on github.com with the program `gh`, which
+  `crates/neoc-install/src/package/on_github.rs` tests without GitHub. [The guide](../../docs/publish-a-package.md) has all of it.
 
   Which files of a folder belong to a package, and a registry, are still to come.
 
@@ -44,6 +44,12 @@ Feature: Publish a package
       Then stdout is "installed file:../releases/pears-1.2.0/pears.tar.gz"
       When I run `neoc main.luau` in `shop`
       Then stdout is "6"
+
+    @unix
+    Scenario: The command to install it can be copied, whatever the folder is called
+      When I run `neoc package publish --output it's-$HOME pears`
+      Then it exits with status 0
+      And it prints a line containing "install it with: neoc install './it'\''s-$HOME/pears-1.2.0/pears.tar.gz'"
 
     Scenario: A version never changes
       When I run `neoc package publish --output releases pears`
@@ -133,6 +139,23 @@ Feature: Publish a package
       Then it exits with status 1
       And stderr contains "has no native module for <my system>, only for z80-sharp-mz700"
       And my project is as it was
+
+    Scenario Outline: An archive of another version than its libraries
+      Given a folder `releases` with the files:
+        | SHA256SUMS | 0000000000000000000000000000000000000000000000000000000000000000  <archive> |
+      And an archive `releases/figs.tar.gz` with the files:
+        | init.luau        | return 1                                                                             |
+        | native.luau      | return nil                                                                           |
+        | loom.config.luau | return { package = { name = "figs" }, native = { systems = { "z80-sharp-mz700" } } } |
+      When I run `neoc install ./releases/figs.tar.gz`
+      Then it exits with status 1
+      And stderr contains "is not the archive that SHA256SUMS beside it is for"
+      And my project is as it was
+
+      Examples:
+        | archive      |
+        | figs.tar.gz  |
+        | pears.tar.gz |
 
     Scenario: An archive that came without its libraries
       Given a folder `releases` with the files:

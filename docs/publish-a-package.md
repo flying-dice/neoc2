@@ -45,7 +45,7 @@ neoc package publish --output ../releases
 ```
 
 `check` says what is wrong, and lists the files that others will get: all in the folder, but `.git`, `neoc_packages` and, with a `Cargo.toml`, `target`.
-**Look at that list before you publish,** because it also has files that Git ignores. Packaging refuses `.env` and `.env.*` except `.env.example`. Check the contents of every file before sharing it.
+**Look at that list before you publish,** because it also has files that Git ignores. Packaging refuses files and folders called `.env` or `.env.*`, except `.env.example`. Check the contents of every file before sharing it.
 
 `publish` writes `../releases/pears-1.2.0`, with `pears.tar.gz` and `SHA256SUMS`. Share that folder as it is, such as on a network drive. Others install from it, and need nothing else of you:
 
@@ -71,7 +71,8 @@ neoc package publish --assets ../built --output ../releases
 
 - **Build all of them from the same files.** `publish` refuses a library that was built of others. Only `loom.config.luau` can change after a build. It does not notice a change in a crate outside of the package.
 - **`publish` reads each library and does not load it.** It looks at the system, the processor, the C library, the checksum and the entry for `neoc`. What the library needs of `neoc` comes from its record.
-- **Keep the libraries beside the archive.** `neoc install` takes the one for its system from there, and refuses the package if there is none. An archive from a web address cannot have native modules.
+- **Keep the libraries beside the archive.** `neoc install` takes the one for its system from there, and refuses the package if there is none, or if `SHA256SUMS` is for another archive. So do not rename the archive, or mix files of two versions. An archive from a web address cannot have native modules.
+- **A library can have 256 MB at most,** because `neoc install` takes no larger file. Debug information can make it that large: `strip = true` in the release profile of cargo leaves it out.
 - Scripts need `--allow pears`, by the `name` of the package in lower case. In a release on GitHub, it is the name of the repository. So give both the same name.
 
 ### On GitHub
@@ -86,6 +87,8 @@ neoc package publish --output ../releases --github example/pears
 
 `neoc install example/pears` takes the files from the tag, and the libraries from the release. So `publish` first downloads the tag, and refuses if it does not have exactly the files that it has checked. The repository must be public.
 A version such as `1.2.0-rc.1` becomes a pre-release. **This publishes at once, for everybody.** Without `--github`, nothing leaves your computer.
+
+Both the tag and the release are always on github.com. `publish` ignores `NEOC_GITHUB_URL`, which is for downloads by `neoc install`, and `GH_HOST`.
 
 If `gh` fails, the folder in `../releases` is there all the same. Delete it before you try again.
 

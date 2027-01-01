@@ -57,7 +57,7 @@ pub fn run(
     let archive = for_install(&folder.join(archive_name(&checked.name)));
     say(&format!(
         "install it with: neoc install {}",
-        archive.display()
+        quoted(&archive.to_string_lossy(), cfg!(windows))
     ));
     if let Some(release) = &release {
         let paths: Vec<_> = files.iter().map(|(name, _)| folder.join(name)).collect();
@@ -116,9 +116,49 @@ fn for_install(path: &Path) -> PathBuf {
     }
 }
 
+/// The path as one argument, for PowerShell or else for a POSIX shell. In single quotes, neither looks for variables. A path that
+/// needs no quotes gets none.
+fn quoted(path: &str, for_powershell: bool) -> String {
+    let is_plain = |letter: char| {
+        letter.is_ascii_alphanumeric()
+            || "_./-+:".contains(letter)
+            || (for_powershell && letter == '\\')
+    };
+    if path.chars().all(is_plain) {
+        return path.to_owned();
+    }
+    let mut quoted = String::from("'");
+    for letter in path.chars() {
+        match letter {
+            // To PowerShell, the quotes of typography end a text too.
+            '\'' | '\u{2018}'..='\u{201b}' if for_powershell => quoted.extend([letter, letter]),
+            '\'' => quoted.push_str(r"'\''"),
+            _ => quoted.push(letter),
+        }
+    }
+    quoted.push('\'');
+    quoted
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_is_one_argument_in_each_shell() {
+        for (path, posix, powershell) in [
+            ("./a-1.2.0+b_c", "./a-1.2.0+b_c", "./a-1.2.0+b_c"),
+            (r"C:\out\a", r"'C:\out\a'", r"C:\out\a"),
+            ("./my out/a", "'./my out/a'", "'./my out/a'"),
+            ("./it's/a", r"'./it'\''s/a'", "'./it''s/a'"),
+            ("a\u{2019}b", "'a\u{2019}b'", "'a\u{2019}\u{2019}b'"),
+            ("./$HOME/$(a)", "'./$HOME/$(a)'", "'./$HOME/$(a)'"),
+            ("./a;b&c,d", "'./a;b&c,d'", "'./a;b&c,d'"),
+        ] {
+            assert_eq!(quoted(path, false), posix);
+            assert_eq!(quoted(path, true), powershell);
+        }
+    }
 
     #[test]
     fn what_to_install_is_a_path() {
