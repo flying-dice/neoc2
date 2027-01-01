@@ -1,6 +1,6 @@
 //! A whole MCP client for `neocloud mcp`, on the official SDK: it starts the server as an assistant would, does one operation, and ends.
 //!
-//! The answer is JSON on stdout. Anything else is on stderr, with status 1. docs/neocloud-mcp.md shows it at work.
+//! The answer is JSON on stdout. Anything else is on stderr, with status 1. http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-mcp.html shows it at work.
 
 use std::{
     env,

@@ -1,6 +1,6 @@
 # NeoCloud console
 
-The page that `neocloud serve` has at `/console/`. It is made with Svelte 5, shadcn-svelte (vega preset), Vite and Tailwind 4. [Use the NeoCloud console](../../../docs/neocloud-console.md) is the guide for operators.
+The page that `neocloud serve` has at `/console/`. It is made with Svelte 5, shadcn-svelte (vega preset), Vite and Tailwind 4. [Use the NeoCloud console](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/wikis/Manage-a-live-app-in-the-NeoCloud-console) is the guide for operators.
 
 It is built into `dist/` and packed into `../console.tar.gz`, which is checked in and goes into the `neocloud` binary. So Rust builds, also those of releases, need neither Bun nor Node, and the page needs no other server.
 
@@ -64,7 +64,7 @@ Build the server after you have packed the console: the first scenario fails if 
 
 Rules for a change:
 
-- **Only offer what the server has.** A page asks `can("GET /api/apps/{app}/logs")`, which comes from `GET /api/capabilities`. [The API](../../../docs/neocloud-api.md) is the contract.
+- **Only offer what the server has.** A page asks `can("GET /api/apps/{app}/logs")`, which comes from `GET /api/capabilities`. [The API](http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-api.html) is the contract.
 - **The token stays in memory**, in the closure of `connect` in `neoc2/api.ts`. It must not get into state, storage, a URL or a message. The same holds for the values of secrets once they are sent.
 - **Load nothing from other servers.** The policy of the page forbids it, and `pack.mjs` refuses it.
 - Mocked answers are only for stories. Nothing that is shown by the real page may come from them.
@@ -99,7 +99,7 @@ The original had pages for operations that this server does not have. They are g
 | Templates and webhooks | Archived |
 | The features for Karate, and their apps | Archived. `features/045-embedded-console.feature` and `scripts/lifecycle.mjs` take their place |
 
-[From the NeoCloud before this one](../../../docs/neocloud-parity.md#where-each-workflow-is) says what this server has for each of them. To look at an original file, or at all that has changed since:
+To look at an original file, or at all that has changed since:
 
 ```sh
 git show b8df1982:crates/neocloud/console/src/lib/pages/project/Kv.svelte

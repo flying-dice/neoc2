@@ -1,11 +1,11 @@
 # NeoCloud
 
 Runs apps on a server, on `luau-vm`, the crate that `neoc` uses too. The spec is in [features](features/) with the tag `@neocloud`.
-The [contract of the command line](../docs/command-line.md) says which streams and statuses `neocloud` has.
+The [contract of the command line](http://pages.beluga-sirius.net/neoc2-docs-9678d1/command-line.html) says which streams and statuses `neocloud` has.
 
 ## Now
 
-`neocloud init` [writes a first app](../docs/command-line.md#start-a-project), and never changes a file that is there. This one answers at `http://127.0.0.1:8080/apps/hello/`, and needs no database:
+`neocloud init` [writes a first app](http://pages.beluga-sirius.net/neoc2-docs-9678d1/command-line.html#start-a-project), and never changes a file that is there. This one answers at `http://127.0.0.1:8080/apps/hello/`, and needs no database:
 
 ```sh
 neocloud init hello
@@ -175,7 +175,7 @@ end)
 They get some of Lute's library as `@lute`, and `@sqlx`. These are part of NeoCloud, which selects them for all such apps, and no app can change it.
 Some of Lute's `@std` is there too, but only if NeoCloud was [built with it](../crates/neocloud/BUNDLE.md). The alias `@std` belongs to NeoCloud either way, so an app
 that brings its own copy needs [another alias](features/024-open-an-app-at-a-url.feature) for it.
-`neoc` has no `@lute` itself. To run the same folder with it, the project needs [the packages with Lute's library](../docs/command-line.md#coming-from-a-neoc-with-lute-built-in).
+`neoc` has no `@lute` itself. To run the same folder with it, the project needs [the packages with Lute's library](http://pages.beluga-sirius.net/neoc2-docs-9678d1/command-line.html#use-lute-modules).
 
 With the address of a PostgreSQL in `NEOCLOUD_DATABASE_URL`, they [query their database](features/025-query-postgresql.feature) as with `neoc`:
 
@@ -196,7 +196,7 @@ export NEOCLOUD_DATABASE_URL=postgres://USER:PASSWORD@localhost/neocloud NEOCLOU
 neocloud serve
 ```
 
-Once it says where it is, `neocloud --server http://127.0.0.1:8080 deploy hello ./hello` deploys the folder `hello`, with the same `NEOCLOUD_API_TOKEN` in the environment. [Operate NeoCloud from the command line](../docs/neocloud-cli.md) has this and the other commands for operators, also for CI.
+Once it says where it is, `neocloud --server http://127.0.0.1:8080 deploy hello ./hello` deploys the folder `hello`, with the same `NEOCLOUD_API_TOKEN` in the environment. [Operate NeoCloud from the command line](http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-cli.html) has this and the other commands for operators, also for CI.
 
 The same through the API, as in the examples below, needs only `tar` and `curl`. The archive is a file first, so that nothing is sent if `tar` cannot read all of the folder:
 
@@ -226,11 +226,10 @@ curl -H "Authorization: Bearer TOKEN" http://127.0.0.1:8080/api/apps/hello/logs
 curl --json '{"version": 3, "path": "/"}' -H "Authorization: Bearer TOKEN" http://127.0.0.1:8080/api/apps/hello/invoke
 ```
 
-[Write a client for NeoCloud](../docs/neocloud-api.md) is the contract of this API, with its refusals and what to do when a server lacks an operation. [From the NeoCloud before this one](../docs/neocloud-parity.md)
-says what has changed since, and what is still to come.
+[Write a client for NeoCloud](http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-api.html) is the contract of this API, with its refusals and what to do when a server lacks an operation. See [Manage apps on a NeoCloud server](http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-parity.html) for common tasks.
 
 `neocloud mcp` lets an assistant [look at a server, and deploy or roll back an app](features/046-delegate-neocloud-tasks.feature), with the permissions of the same API. The assistant starts it and talks to it on stdin and stdout.
-The server has no `/mcp`. [Connect an assistant](../docs/neocloud-mcp.md) has the setup.
+The server has no `/mcp`. [Connect an assistant](http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-mcp.html) has the setup.
 
 **Before you update a server from before there were versions, make a backup of its database.** The new one changes it when it starts, and the old one cannot use it any more then.
 
@@ -251,7 +250,7 @@ Operators [review and grant what each app requests](features/042-decide-what-an-
 - Withdrawing something that the app needs stops it. This also answers 200, with the `state` `failed`, because the withdrawal is kept.
 - Grants cover the `@neocloud` modules, the registry and running without a manifest. Native code stays outside what an app can get.
 
-[The API](../docs/neocloud-api.md#decide-what-an-app-may-use) has the requests, and says [where values are hidden](../docs/neocloud-api.md#where-values-are-hidden).
+[The API](http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-api.html#decide-what-an-app-may-use) has the requests, and says [where values are hidden](http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-api.html#where-values-are-hidden).
 
 ##### Keep secrets
 
@@ -293,7 +292,7 @@ one and send the secrets again, as for [a new key](#replace-the-key).
 4. Revoke the old credential once requests that were under way have ended.
 
 If no answer arrives, or a 500, 502 or 504, keep the old credential valid and do not simply send the value again: the name can belong to another app by now, and each secret starts the app again.
-[Check both first](../docs/neocloud-api.md#when-you-do-not-know-what-a-change-did).
+[Check both first](http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-api.html#when-you-do-not-know-what-a-change-did).
 
 If the answer says that the app stopped with the new value, send the old one again, which starts it. A rollback of the app keeps the new value. For a plain setting, steps 2 and 3 are enough.
 
@@ -318,7 +317,7 @@ An app can [follow the releases of a repository on GitHub](features/043-follow-t
 - The live version goes on until the next one has started. A release that is announced again is not deployed again, and does not replace a newer one.
 - A pin keeps the app on one release, and a rollback pauses automatic updates until an operator resumes them or promotes a release.
 
-[Follow the releases of an app](../docs/neocloud-releases.md) has the requests, from the first installation to a rollback.
+[Follow the releases of an app](http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-releases.html) has the requests, from the first installation to a rollback.
 
 #### Many cores and little address space
 

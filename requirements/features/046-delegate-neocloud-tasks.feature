@@ -21,7 +21,7 @@ Feature: Delegate NeoCloud tasks to an assistant
   | `deploy_app`     | `name`, `archive_base64` | Deploys a `.tar.gz`, and checks what is live then.                     |
   | `rollback_app`   | `name`, `version`        | Makes an earlier version live again, and checks what is live then.     |
 
-  The tools answer with the JSON of [the API](../../docs/neocloud-api.md). A refusal is an error of the tool, with the status of the API and an explanation. It leaves out the
+  The tools answer with the JSON of [the API](http://pages.beluga-sirius.net/neoc2-docs-9678d1/neocloud-api.html). A refusal is an error of the tool, with the status of the API and an explanation. It leaves out the
   app's own text, which can have a password in it: the logs have the reason and the line.
 
   The assistant in these scenarios is the example `operator` of `neocloud-mcp`, a client made with the official Rust SDK for MCP. For each call it starts the real `neocloud mcp`.

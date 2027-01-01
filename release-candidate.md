@@ -1,6 +1,6 @@
 # Check a release candidate
 
-For maintainers. Users follow [Install NeoC2](docs/install.md).
+For maintainers. Users follow [Install NeoC2](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2-docs/-/blob/main/docs/install.md).
 
 | | |
 | --- | --- |
@@ -58,7 +58,7 @@ This needs Linux x64, Docker and a checkout that has `spotlight/upgrade.sh`. The
 1. **Upgrade:** v0.0.2 fills a disposable cluster and is stopped for a backup. The candidate then starts on that same cluster.
 2. **Recovery:** the backup is restored into a fresh cluster, and v0.0.2 serves it again.
 
-Operators follow the same order to [upgrade](docs/install.md#upgrade-a-server) and [roll back](docs/install.md#roll-back-a-server). This test uses disposable data on Linux x64, so it does not replace their rehearsal with a copy of their own.
+Operators follow the same order to [upgrade](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/blob/daa599c4328a5e93cf395f8d8ca99aaae56171cc/docs/install.md#upgrade-a-server) and [roll back](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/blob/daa599c4328a5e93cf395f8d8ca99aaae56171cc/docs/install.md#roll-back-a-server). This test uses disposable data on Linux x64, so it does not replace their rehearsal with a copy of their own.
 
 Build the image `m33-recorder` from [server.Dockerfile](spotlight/server.Dockerfile), which has Playwright's Ubuntu 24.04 image with PostgreSQL 16, `jq` and `ffmpeg`. Only the build needs a network. The container has none and is removed afterwards. Never give it real data or credentials:
 
@@ -83,4 +83,4 @@ gh release download v0.0.3-rc.1 --repo github.com/flying-dice/neoc2 --dir "$work
 python3 scripts/release_origin.py release v0.0.3-rc.1 "$work/published"
 ```
 
-Known gaps are in [Install NeoC2](docs/install.md#known-gaps). If a check fails, keep the evidence, fix the cause and use the next `-rc.N`. Never move a tag or replace published files.
+Known gaps are in [Install NeoC2](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/blob/daa599c4328a5e93cf395f8d8ca99aaae56171cc/docs/install.md#known-gaps). If a check fails, keep the evidence, fix the cause and use the next `-rc.N`. Never move a tag or replace published files.
