@@ -259,7 +259,11 @@ fn run_neoc(world: &mut World, arguments: String) {
 #[when(regex = "^I run `neoc ([^`]+)` in the folder `([^`]+)`$")]
 fn run_neoc_in(world: &mut World, arguments: String, folder: String) {
     let folder = world.dir.path().join(folder);
-    // What is in quotes is one argument, so every second part stays whole.
+    world.run_in(&folder, "neoc", &separate(&arguments));
+}
+
+/// What is in quotes is one argument, so every second part stays whole.
+fn separate(arguments: &str) -> Vec<&str> {
     let mut all = Vec::new();
     for (place, part) in arguments.split('"').enumerate() {
         if place % 2 == 0 {
@@ -268,7 +272,36 @@ fn run_neoc_in(world: &mut World, arguments: String, folder: String) {
             all.push(part);
         }
     }
-    world.run_in(&folder, "neoc", &all);
+    all
+}
+
+/// As for somebody who gets this file and nothing else.
+#[when(regex = "^only `([^`]+)` is left, in another folder$")]
+fn only_one_file_is_left(world: &mut World, file: String) {
+    assert!(world.output().status.success(), "{world:?}");
+    let other = TempDir::new().unwrap();
+    fs::rename(world.dir.path().join(&file), other.path().join(&file)).unwrap();
+    // This deletes the folder from before.
+    world.dir = other;
+}
+
+/// A program in the folder of the scenario, which cannot find any `neoc`.
+#[when(regex = "^I run the program `([^`]+)`$")]
+fn run_program(world: &mut World, line: String) {
+    let words = separate(&line);
+    world.command = Command::new(world.dir.path().join(words[0]));
+    world.command.args(&words[1..]).current_dir(&world.dir);
+    world.isolate_command();
+    world.command.env_remove("PATH");
+    world.command.envs(world.variables.drain(..));
+    world.output = Some(world.command.output().unwrap());
+}
+
+#[when(regex = "^the last byte of `([^`]+)` is lost$")]
+fn lose_the_last_byte(world: &mut World, file: String) {
+    let file = world.dir.path().join(file);
+    let content = fs::read(&file).unwrap();
+    fs::write(&file, &content[..content.len() - 1]).unwrap();
 }
 
 #[cfg(unix)]

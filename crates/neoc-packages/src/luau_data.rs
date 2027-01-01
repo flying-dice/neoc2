@@ -1,7 +1,7 @@
 //! Reads and changes files such as `loom.config.luau`: Luau that only returns a table of plain data. Nothing in them is
 //! run, because they come with packages that nobody has looked at.
 //!
-//! [`required_names`] looks into ordinary scripts with the same reader.
+//! [`required_names`] and [`requires`] look into ordinary scripts with the same reader.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -11,7 +11,7 @@ use std::{
 pub use crate::check_parsable;
 
 pub use edit::{apply, insert, key, remove, replace};
-pub use requires::required_names;
+pub use requires::{Require, required_names, requires};
 
 mod edit;
 mod requires;

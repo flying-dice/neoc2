@@ -11,15 +11,47 @@ use super::{Mistake, Reader};
 /// file that is called `require` too counts as well. It is for a warning, which
 /// helps an author who has forgotten something, and promises nothing.
 pub fn required_names(file: &str) -> impl Iterator<Item = String> {
-    let mut search = Search {
-        reader: Reader::new(file, 0),
-        braces: Vec::new(),
-    };
-    let texts = iter::from_fn(move || search.next().ok().flatten());
-    texts.filter_map(|text| {
+    let mut search = Search::new(file);
+    let uses = iter::from_fn(move || search.next().ok().flatten());
+    uses.filter_map(|(_, text)| {
+        let text = text?;
         let name = text.strip_prefix('@')?.split('/').next()?;
         Some(name.to_owned())
     })
+}
+
+/// A place where a file uses `require`.
+#[derive(Debug, PartialEq)]
+pub struct Require {
+    /// The first line is 1.
+    pub line: usize,
+    /// What it gets there. `None` if that is no constant text, as in `require(name)` and `pcall(require, "./pears")`.
+    pub path: Option<String>,
+}
+
+/// Every place where the file has the word `require`, in their order. Unlike [`required_names`], this hides nothing: what it
+/// cannot read is there without a path, and a mistake is an error with its line.
+///
+/// Limit: a member with this name is taken for another function, as in `shop.require`. So `getfenv().require` is not found.
+pub fn requires(file: &str) -> Result<Vec<Require>, String> {
+    let lines_in = |part: &str| part.bytes().filter(|byte| *byte == b'\n').count();
+    let mut search = Search::new(file);
+    let mut found = Vec::new();
+    // Each place is counted from the one before, because a file can have very many.
+    let (mut counted, mut line) = (0, 1);
+    loop {
+        match search.next() {
+            Ok(Some((at, path))) => {
+                line += lines_in(&file[counted..at]);
+                counted = at;
+                found.push(Require { line, path });
+            }
+            Ok(None) => return Ok(found),
+            Err(Mistake { at, what }) => {
+                return Err(format!("line {}: {what}", lines_in(&file[..at]) + 1));
+            }
+        }
+    }
 }
 
 /// What a `{` belongs to.
@@ -35,21 +67,26 @@ struct Search<'a> {
     braces: Vec<Brace>,
 }
 
-impl Search<'_> {
-    /// The text of the next `require`. `None` at the end of the file.
-    fn next(&mut self) -> Result<Option<String>, Mistake> {
+impl<'a> Search<'a> {
+    fn new(file: &'a str) -> Self {
+        Self {
+            reader: Reader::new(file, 0),
+            braces: Vec::new(),
+        }
+    }
+
+    /// Where the next `require` is, and the text that it gets if that is constant. `None` at the end of the file.
+    fn next(&mut self) -> Result<Option<(usize, Option<String>)>, Mistake> {
         // `shop.require` and `shop:require` are other functions.
         let mut is_member = false;
         loop {
             self.reader.skip_space()?;
             let word = self.reader.word();
             if !word.is_empty() {
+                let start = self.reader.at;
                 self.reader.at += word.len();
-                if word == "require"
-                    && !is_member
-                    && let Some(text) = self.argument()?
-                {
-                    return Ok(Some(text));
+                if word == "require" && !is_member {
+                    return Ok(Some((start, self.argument()?)));
                 }
                 is_member = false;
                 continue;
@@ -132,6 +169,38 @@ impl Search<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_what_it_cannot_read() {
+        let found = |file| {
+            let found = requires(file).unwrap().into_iter();
+            Vec::from_iter(found.map(|Require { line, path }| (line, path)))
+        };
+        let file = "--[[\nrequire]] local a = require('./a')\nlocal b = pcall(require, './b')\nreturn require(name)";
+        assert_eq!(
+            found(file),
+            [(2, Some("./a".to_owned())), (3, None), (4, None)]
+        );
+        for file in [
+            "(require)('./a')",
+            "local load = require",
+            "require('./a' .. name)",
+            "require(`./{name}`)",
+            "require((('./a') .. name))",
+        ] {
+            assert_eq!(found(file), [(1, None)], "{file}");
+        }
+        for file in [
+            "shop.require('./a')",
+            "print('require')",
+            "required('./a')",
+            "",
+        ] {
+            assert!(found(file).is_empty(), "{file}");
+        }
+        let error = requires("require('./a')\nlocal b = 'b").unwrap_err();
+        assert_eq!(error, "line 2: a text has no end");
+    }
 
     #[test]
     fn finds_constant_texts_only() {

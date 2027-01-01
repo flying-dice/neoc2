@@ -39,6 +39,9 @@ A script needs a [permission](features/017-decide-what-a-script-may-reach.featur
 each is allowed by itself, as in `--allow std-process,std-fs`. To load `std` allows none of them. One that only calculates needs a permission too.
 At a terminal, neoc asks, and keeps the answer `always` for the project. `neoc --forget main.luau` takes such answers back, also before another project comes to the same place.
 
+A finished script can be [handed over as one file](features/040-hand-over-a-program.feature), with its modules and data: as a bundle for another `neoc`, or as a program that needs none.
+Native modules cannot be in either yet. [The guide](../docs/hand-over-a-program.md) says how.
+
 ## Next
 
 - [Stop in time](features/008-stop-in-time.feature), when nobody reads the output or memory runs out

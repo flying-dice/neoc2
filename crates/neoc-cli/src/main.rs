@@ -1,5 +1,6 @@
 mod answers;
 mod arguments;
+mod bundle;
 mod errors;
 mod files;
 mod permissions;
@@ -13,7 +14,7 @@ mod terminal;
 use std::{
     env,
     error::Error,
-    ffi::CString,
+    ffi::{CStr, CString},
     fmt::Display,
     fs,
     io::{self, Write},
@@ -30,6 +31,7 @@ use neoc_packages::installer;
 
 use crate::{
     arguments::{About, Arguments},
+    bundle::{Bundle, BundleFiles, Form},
     files::ScriptFiles,
     permissions::{Grants, SharedGrants},
 };
@@ -66,18 +68,23 @@ const USAGE: &str = "\
 usage: neoc [--no-native] [--allow MODULE,...] [-A] [--no-prompt] FILE [ARGUMENT...]
        neoc --forget FILE
        neoc install [ARGUMENT...]
+       neoc bundle [ARGUMENT...]
+       neoc build [ARGUMENT...]
        neoc -h | --help | -V | --version";
 
-/// The only command. It counts as the first argument.
+/// A command, as those of [`Form`] are. It counts as the first argument.
 const INSTALL: &str = "install";
 
 /// What `--help` shows behind [`USAGE`].
 const HELP: &str = "\
 commands:
-  FILE     runs the script. All that is behind FILE is for the script.
+  FILE     runs the script, or a bundle. All that is behind FILE is for the script.
   install  installs packages into a project. `neoc install --help` says more.
+  bundle   puts a script and all that it needs into one file for another neoc. `neoc bundle --help` says more.
+  build    makes a program of them that runs without neoc. `neoc build --help` says more.
 
 As the first argument, `install` is always the command. A script with that name runs as `./install`.
+The same goes for `bundle` and `build`.
 
 flags, which come before FILE:
   --allow MODULE,...  lets scripts load these modules
@@ -105,12 +112,22 @@ fn main() -> ExitCode {
 }
 
 fn run_command_line() -> Outcome<ExitCode> {
-    // A script with this name runs as `./install`.
+    // Before anything else, because no argument of such a program is for neoc.
+    if let Some(bundle) = bundle::of_this_program()? {
+        return run_built_program(&bundle);
+    }
+    // A script with the name of a command runs as `./install`.
     let mut arguments = env::args_os().skip(1);
-    if arguments.next().is_some_and(|first| first == INSTALL) {
+    let first = arguments.next();
+    if first.as_ref().is_some_and(|first| first == INSTALL) {
         let capabilities = NativeOffer::names(OFFERS);
         let status = neoc_install::run(arguments, installer::NEOC_ALIASES, &capabilities);
         return Ok(status);
+    }
+    if let Some(form) = first.as_deref().and_then(Form::of_command) {
+        // It compiles the scripts.
+        with_enough_stack(|| Ok(bundle::run(form, env::args_os().skip(2))?))?;
+        return Ok(ExitCode::SUCCESS);
     }
     let with_usage = |problem: &str| format!("{problem}\n{USAGE}");
     let arguments = Arguments::get().map_err(|problem| with_usage(&problem))?;
@@ -123,7 +140,9 @@ fn run_command_line() -> Outcome<ExitCode> {
     if arguments.forgets {
         return forget(Path::new(file));
     }
-    run_with_enough_stack(Path::new(file), &arguments)
+    #[cfg(unix)]
+    program::end_when_nobody_reads();
+    with_enough_stack(|| run(Path::new(file), &arguments))
 }
 
 /// Goes on if nobody can read it.
@@ -142,7 +161,7 @@ fn unreadable(file: &Path, error: &io::Error) -> String {
         file.extension().is_none() && !file.to_string_lossy().contains(std::path::is_separator);
     if !is_bare_word || error.kind() != io::ErrorKind::NotFound {
         format!("{name}: {error}")
-    } else if file == Path::new(INSTALL) {
+    } else if file == Path::new(INSTALL) || Form::of_command(file.as_os_str()).is_some() {
         format!("{name}: {error}. The command `{name}` has to be the first argument")
     } else {
         format!("{name}: {error}. There is also no command `{name}`, see neoc --help")
@@ -173,18 +192,13 @@ fn warn(problem: impl Display) {
 type Outcome<T = ()> = Result<T, Box<dyn Error + Send + Sync>>;
 
 /// On the first thread if it has enough, because another one takes a tenth of the time that `neoc` needs to start.
-fn run_with_enough_stack(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
-    #[cfg(unix)]
-    program::end_when_nobody_reads();
+fn with_enough_stack<T: Send>(run: impl FnOnce() -> Outcome<T> + Send) -> Outcome<T> {
     if has_enough_stack() {
-        return run(file, arguments);
+        return run();
     }
     thread::scope(|scope| {
         let thread = thread::Builder::new().stack_size(Vm::STACK_SIZE);
-        thread
-            .spawn_scoped(scope, || run(file, arguments))?
-            .join()
-            .unwrap()
+        thread.spawn_scoped(scope, run)?.join().unwrap()
     })
 }
 
@@ -212,6 +226,11 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
         script.as_deref(),
     )?;
     let source = fs::read(file).map_err(|error| unreadable(file, &error))?;
+    if Bundle::is_one(&source) {
+        let bundle = Bundle::parse(source);
+        let bundle = bundle.map_err(|problem| format!("{}: {problem}", file.display()))?;
+        return run_bundle(&bundle, permissions, arguments);
+    }
     let files = ScriptFiles::new(
         start_directory,
         permissions.sources_to_show(),
@@ -231,10 +250,40 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
         permissions: permissions.of_all_vms(),
         wants_native_code: arguments.wants_native_code,
     };
-    let mut vm = new_vm(files, permissions, other_vms)?;
+    let vm = new_vm(files, permissions, other_vms)?;
+    Ok(run_in(vm, &name, &source, arguments))
+}
+
+/// What `neoc build` has made. It is no file of a project, so no `neoc.json` and no earlier answer is for it.
+fn run_built_program(bundle: &Bundle) -> Outcome<ExitCode> {
+    #[cfg(unix)]
+    program::end_when_nobody_reads();
+    with_enough_stack(|| {
+        let arguments = Arguments::of_built_program();
+        let permissions = Grants::new(
+            &arguments,
+            permissions::allowed_in_environment(),
+            &StartDirectory::of_process(),
+            None,
+        )?;
+        run_bundle(bundle, permissions, &arguments)
+    })
+}
+
+/// A bundle has the same permissions as a script, and nothing to use them for: it can only load what is in it, which has no native module. So nothing
+/// in it can create another VM either.
+fn run_bundle(bundle: &Bundle, permissions: Grants, arguments: &Arguments) -> Outcome<ExitCode> {
+    let name = CString::new(format!("@{}", bundle.name_of_main()))?;
+    let files = BundleFiles::new(bundle.clone());
+    let vm = new_vm_without_others(files, permissions, arguments.wants_native_code)?;
+    Ok(run_in(vm, &name, bundle.source_of_main(), arguments))
+}
+
+/// Runs the script until nothing of it is left to do, and tells its error.
+fn run_in(mut vm: Vm, name: &CStr, source: &[u8], arguments: &Arguments) -> ExitCode {
     let of_script = &arguments.of_script;
     let of_script: Vec<_> = (of_script.iter().map(|text| text.as_encoded_bytes())).collect();
-    let result = vm.run_with_arguments(&name, &source, &of_script);
+    let result = vm.run_with_arguments(name, source, &of_script);
     // Only the last thing that ran decides, and not always. What fails before that, or in another VM, is told when it does.
     let has_failed = result.is_err() && !vm.is_last_error_ignored();
     let ending = vm.close();
@@ -245,11 +294,11 @@ fn run(file: &Path, arguments: &Arguments) -> Outcome<ExitCode> {
     // Waits for other VMs, of which one can be reading from a pipe that was open here.
     drop(ending);
     errors::finish();
-    Ok(if has_failed {
+    if has_failed {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
-    })
+    }
 }
 
 /// What each VM that a script creates gets, however deep they are in each other.
@@ -261,15 +310,7 @@ struct OtherVms {
 }
 
 fn new_vm(files: ScriptFiles, permissions: Grants, other_vms: OtherVms) -> Result<Vm, String> {
-    let mut vm = if other_vms.wants_native_code {
-        Vm::new()?
-    } else {
-        Vm::without_native_code()?
-    };
-    vm.show_stack();
-    vm.report_failed_tasks(errors::tell);
-    // Nothing is linked: all modules are files, and the native ones come with packages.
-    vm.add_require(files, &[], permissions)?;
+    let mut vm = new_vm_without_others(files, permissions, other_vms.wants_native_code)?;
     vm.offer_to_native_modules(OFFERS);
     vm.add_child_vms(move || {
         let files = ScriptFiles::without_sources(
@@ -279,6 +320,24 @@ fn new_vm(files: ScriptFiles, permissions: Grants, other_vms: OtherVms) -> Resul
         let permissions = other_vms.permissions.for_other_vm();
         new_vm(files, permissions, other_vms.clone())
     });
+    Ok(vm)
+}
+
+/// A VM that native modules get nothing of.
+fn new_vm_without_others(
+    files: impl Files + 'static,
+    permissions: Grants,
+    wants_native_code: bool,
+) -> Result<Vm, String> {
+    let mut vm = if wants_native_code {
+        Vm::new()?
+    } else {
+        Vm::without_native_code()?
+    };
+    vm.show_stack();
+    vm.report_failed_tasks(errors::tell);
+    // Nothing is linked: all modules are files, and the native ones come with packages.
+    vm.add_require(files, &[], permissions)?;
     Ok(vm)
 }
 
