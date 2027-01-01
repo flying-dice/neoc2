@@ -74,7 +74,7 @@ elif [[ $TICKET == 37 ]]; then
   api apps/shop/source --fail --json @source.json >/dev/null
   api 'apps/shop/sync?repository=example/shop&asset=shop.tar.gz&tag=v1' --fail --data-binary @v1.tgz >/dev/null
   jq -n --arg sha "$(sha256sum v1.tgz | cut -d' ' -f1)" \
-    '{tag:"v1",sha256:$sha,grant:["@neocloud/http"]}' > approval.json
+    '{repository:"example/shop",asset:"shop.tar.gz",tag:"v1",sha256:$sha,grant:["@neocloud/http"]}' > approval.json
 else
   neocloud init shop
   tar czf good.tgz -C shop .
