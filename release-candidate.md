@@ -12,7 +12,7 @@ A push of the evidence branch builds and tests, but publishes nothing. Only a ne
 
 ## Results
 
-[Release workflow 53187885215](https://github.com/flying-dice/neoc2/actions/runs/53187885215) built and tested `eba087c70c2769065a2889aad4ab786d8f3078c9`. The evidence branch produced seven programs and their SHA256SUMS. The [recovery recording](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/wikis/Verify-an-upgrade-and-recover-a-NeoCloud-server) uses the Linux x64 files from that run.
+[Release workflow 53191509466](https://github.com/flying-dice/neoc2/actions/runs/53191509466) built and tested `daa599c4328a5e93cf395f8d8ca99aaae56171cc`. The evidence branch produced seven programs and their SHA256SUMS. The [recovery recording](https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2/-/wikis/Verify-an-upgrade-and-recover-a-NeoCloud-server) uses the Linux x64 files from that run.
 
 | Check | Linux x64 | Linux ARM64 | macOS ARM64 | Windows x64 |
 | --- | --- | --- | --- | --- |
@@ -30,8 +30,8 @@ Use Bash at the top of a trusted checkout, with Python 3.11 or later and `gh` lo
 
 ```bash
 set -eu
-RUN_ID=53187885215
-COMMIT=eba087c70c2769065a2889aad4ab786d8f3078c9
+RUN_ID=53191509466
+COMMIT=daa599c4328a5e93cf395f8d8ca99aaae56171cc
 work=$(mktemp -d)
 gh release download v0.0.2 --repo github.com/flying-dice/neoc2 --dir "$work/old"
 gh run download "$RUN_ID" --repo github.com/flying-dice/neoc2 --name release --dir "$work/candidate"
