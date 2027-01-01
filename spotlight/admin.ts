@@ -12,6 +12,19 @@ const stories: Record<string, { title: string; steps: [string, string, RegExp][]
       ["Verify the response through the operator API", "api apps/shop/invoke --json '{}' | jq '{status,body}'", /Shop ready/],
     ],
   },
+  "36": {
+    title: "Rotate one app’s settings",
+    steps: [
+      ["Review the capabilities granted to shop", "api apps/shop/access | jq .granted", /@neocloud\/env/],
+      ["Apply a mode and a private key from a file", "api apps/shop/access --json @open.json | jq .settings", /"KEY":/],
+      ["Check the shop’s response", "curl -sS $NEOCLOUD_URL/apps/shop/; echo", /^express \/ key configured$/m],
+      ["The second app keeps its own defaults", "curl -sS $NEOCLOUD_URL/apps/kiosk/; echo", /^standard \/ key unset$/m],
+      ["Rotate the key and check whether a restart is pending", "api apps/shop/access --json @rotate.json | jq '{pending}'", /"pending": false/],
+      ["Withdraw access and inspect the unmet requirement", `api apps/shop/access --json '{"withdraw":["@neocloud/env"]}' | jq -c .unmet`, /^\["@neocloud\/env"\]$/m],
+      ["Restore access for this app", `api apps/shop/access --json '{"grant":["@neocloud/env"]}' | jq -c .unmet`, /^\[\]$/m],
+      ["Confirm the same shop is serving again", "echo Shop: $(curl -sS $NEOCLOUD_URL/apps/shop/)", /^Shop: express \/ key configured$/m],
+    ],
+  },
 }
 
 const story = stories[process.env.TICKET!]
