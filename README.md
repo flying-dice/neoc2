@@ -7,7 +7,7 @@ Runs Luau scripts that call Rust functions, with Luau built in and as little as 
 - [An image for Docker](docs/neoc-image.md) with only `neoc`
 - [What we decided, and why](decisions/), and [what we learned](.journal/)
 
-Needs [rustup](https://rustup.rs) and a C++17 compiler. Luau is a submodule:
+[Install a release](docs/install.md) of neoc or neocloud without Rust, or build from source. Building needs [rustup](https://rustup.rs) and a C++17 compiler. Luau is a submodule:
 
 ```sh
 git clone --recurse-submodules https://gitlab.beluga-sirius.ts.net/flying-dice/nc/neoc2.git
