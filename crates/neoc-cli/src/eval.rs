@@ -60,7 +60,8 @@ pub fn run(arguments: impl Iterator<Item = OsString>) -> Outcome<ExitCode> {
             arguments: &of_code,
         };
         let wants_native_code = arguments.wants_native_code;
-        run_script(&script, start_directory, permissions, wants_native_code)?;
+        // Count every reported error, including failures in earlier tasks.
+        let _ = run_script(&script, start_directory, permissions, wants_native_code)?;
         Ok(if errors::were_told() {
             ExitCode::FAILURE
         } else {

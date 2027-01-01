@@ -149,8 +149,8 @@ impl Run<'_> {
             source: &source,
             arguments: &arguments,
         };
-        // Its status leaves out what fails in a task or in another VM.
-        run_script(
+        // Count every reported error, including failures in earlier tasks.
+        let _ = run_script(
             &script,
             self.start_directory.clone(),
             permissions,
