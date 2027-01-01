@@ -470,7 +470,7 @@ mod tests {
         fs::write(folder.path().join("pears").join(library), "").unwrap();
         let problem = problem(&program(&folder));
         for expected in [
-            "main.luau:1: require(\"./gone\"): could not resolve child component \"gone\"",
+            "main.luau:1: require(\"./gone\"): error requiring module \"./gone\": could not resolve child component \"gone\"",
             "broken.luau:2: Expected identifier",
             "main.luau:3: only the running program knows",
             "main.luau:4: require(\"./pears/native\"): `pears` is a native module",
