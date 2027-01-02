@@ -1,0 +1,4 @@
+# A workspace of its own, so that nothing of it is in the builds and checks of neoc.
+[workspace]
+members = ["neoc-build", "neoc-rs", "neoc-rs-macros", "examples/*"]
+resolver = "3"

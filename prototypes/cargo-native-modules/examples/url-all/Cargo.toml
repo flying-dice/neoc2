@@ -1,0 +1,17 @@
+[package]
+name = "url-all"
+version = "0.1.0"
+edition = "2024"
+
+[package.metadata.neoc]
+export = "url"
+
+[lib]
+crate-type = ["cdylib"]
+
+[build-dependencies]
+neoc-build = { path = "../../neoc-build" }
+
+[dependencies]
+neoc-rs = { path = "../../neoc-rs" }
+url = "2"

@@ -1,0 +1,16 @@
+[package]
+name = "std-all"
+version = "0.1.0"
+edition = "2024"
+
+[package.metadata.neoc]
+export = "std"
+
+[lib]
+crate-type = ["cdylib"]
+
+[build-dependencies]
+neoc-build = { path = "../../neoc-build" }
+
+[dependencies]
+neoc-rs = { path = "../../neoc-rs" }

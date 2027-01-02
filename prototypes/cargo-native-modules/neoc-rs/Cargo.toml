@@ -1,0 +1,7 @@
+[package]
+name = "neoc-rs"
+version = "0.1.0"
+edition = "2024"
+[dependencies]
+neoc-module = { path = "../../../crates/neoc-module", features = ["async"] }
+neoc-rs-macros = { path = "../neoc-rs-macros" }
