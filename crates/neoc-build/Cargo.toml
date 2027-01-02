@@ -1,0 +1,14 @@
+[package]
+name = "neoc-build"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Every project that makes a native module compiles it, for its `build.rs`.
+[dependencies]
+serde_json = "1"
+
+[dev-dependencies]
+luau-vm = { path = "../luau-vm" }
+neoc-disk = { path = "../neoc-disk" }
+tempfile = "3"

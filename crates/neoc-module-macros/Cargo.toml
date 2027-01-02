@@ -1,0 +1,14 @@
+[package]
+name = "neoc-module-macros"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Only for `neoc-module`, which has the attribute in its own name.
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["extra-traits", "full"] }

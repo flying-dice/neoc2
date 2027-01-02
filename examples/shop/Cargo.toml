@@ -1,0 +1,14 @@
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[build-dependencies]
+neoc-build = { path = "../../crates/neoc-build" }
+
+[dependencies]
+neoc-module = { path = "../../crates/neoc-module" }

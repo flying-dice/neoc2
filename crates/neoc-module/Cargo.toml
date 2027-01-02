@@ -83,6 +83,7 @@ async = ["dep:tokio"]
 
 [dependencies]
 heck = "0.5"
+neoc-module-macros = { path = "../neoc-module-macros" }
 tokio = { version = "1.55", default-features = false, features = ["rt-multi-thread", "time"], optional = true }
 
 [dev-dependencies]
