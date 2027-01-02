@@ -50,8 +50,52 @@ code](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md).
 
 The plan, [the report](features/011-see-what-scripts-get-of-a-crate.feature), [the Luau
 types](features/014-check-scripts-against-a-crate.feature), [the bindings](features/015-offer-a-crate-to-scripts.feature) and
-[a native module](features/030-make-a-native-module-from-a-crate.feature). In a checkout of this
-repository, this installs it:
+[a native module](features/030-make-a-native-module-from-a-crate.feature).
+
+### In a project of its own
+
+With `neoc-build`, `cargo build` is all it takes: it generates the native module of a whole crate and compiles it. Nothing has to be installed before,
+and [no generated file is committed](../decisions/2027-01-02-generate-bindings-while-cargo-builds.md). `Cargo.toml`:
+
+```toml
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+neoc-module = { git = "https://github.com/flying-dice/neoc2.git", features = ["async"] }
+
+[build-dependencies]
+neoc-build = { git = "https://github.com/flying-dice/neoc2.git" }
+```
+
+Both have to be of the same commit. `build.rs` names the crate, `std` or one of the `dependencies`:
+
+```rust
+fn main() {
+    neoc_build::bind("std");
+}
+```
+
+`src/lib.rs` is the library:
+
+```rust
+include!(concat!(env!("OUT_DIR"), "/bindings.rs"));
+```
+
+`rust-toolchain.toml` has our Rust version, and rustup installs the rest with it:
+
+```toml
+[toolchain]
+channel = "1.100.0"
+components = ["rustc-dev", "llvm-tools"]
+```
+
+`native.luau` and `native.md` are in `OUT_DIR` too. They are for the system that cargo builds for. What the package
+[leaves out](#leave-out-functions) stands in its own `Cargo.toml`. A change to a crate that the project has by its `path` generates them again.
+
+### By hand
+
+In a checkout of this repository, this installs `module-bindgen`:
 
     cargo install --debug --locked --path crates/module-bindgen
 
