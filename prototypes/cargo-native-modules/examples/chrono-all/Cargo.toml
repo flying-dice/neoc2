@@ -1,0 +1,17 @@
+[package]
+name = "chrono-all"
+version = "0.1.0"
+edition = "2024"
+
+[package.metadata.neoc]
+export = "chrono"
+
+[lib]
+crate-type = ["cdylib"]
+
+[build-dependencies]
+neoc-build = { path = "../../neoc-build" }
+
+[dependencies]
+neoc-rs = { path = "../../neoc-rs" }
+chrono = "0.4"

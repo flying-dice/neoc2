@@ -1,0 +1,7 @@
+local std = require("../target/debug/neoc/std-all/native")
+local time = std.time.Duration.from_millis(1500)
+print("duration", time:to_text(), time:as_secs(), std.time.Duration.as_secs(time))
+std.fs.write("target/hello.txt", "hello")
+print("file", std.fs.File.open("target/hello.txt"):read_all())
+print("list", #std.list("."), select(2, pcall(std.list, "nowhere")).code)
+print("still there", std.fs.read_to_string("target/hello.txt"), std.time.Duration.from_secs(2):as_secs())

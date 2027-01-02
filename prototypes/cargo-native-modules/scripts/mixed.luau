@@ -1,0 +1,20 @@
+--!strict
+local regex = require("../target/debug/neoc/regex-all/native")
+local uuid = require("../target/debug/neoc/uuid-all/native")
+local chrono = require("../target/debug/neoc/chrono-all/native")
+local re = regex.Regex.new("(\\w+)@(\\w+)")
+print("find", re:find("to ada@home now"), re:find("none"))
+print("range", re:find_range("to ada@home now"))
+print("range none", re:find_range("none"))
+local groups = re:captures("to ada@home now")
+print("captures", if groups then table.concat(groups, ",") else nil)
+print("replace", re:replace_all("a@b c@d", "$2 at $1"))
+print("split", table.concat(regex.Regex.new(", *"):split("x, y,z"), "|"))
+print("own as_str", re:as_str(), regex.Regex.as_str(re))
+print("generated still there", re:is_match("a@b"), re:captures_len(), regex.escape("a.b"))
+print("constructor", regex.Regex.ignoring_case("ABC"):is_match("xabcx"))
+print("matches", regex.matches("^a", "abc"), pcall(regex.matches, "(", "abc"))
+print("uuid", uuid.Uuid.parse_str("67e55044-10b1-426f-9247-bb680e5fe0c8"):to_text())
+local day = chrono.NaiveDate.from_ymd_opt(2024, 2, 28)
+local next = if day then day:tomorrow() else nil
+if next then print("chrono", next:year(), next:format("%A %d %B %Y"), next:leap_year()) end
