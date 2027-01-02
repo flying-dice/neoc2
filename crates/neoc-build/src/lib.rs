@@ -7,6 +7,7 @@
 //! After that, `cargo build` is all that is needed. The attribute `neoc_module::module` writes the types into the folder that this prepares,
 //! `neoc/PACKAGE` beside the library in cargo's folder `target`, and a script can load the module from there.
 
+mod export;
 mod folder;
 mod project;
 
@@ -15,10 +16,12 @@ use std::{
     env,
     error::Error,
     hash::{Hash, Hasher},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use project::Project;
+
+type Outcome<T = ()> = Result<T, Box<dyn Error>>;
 
 /// Prepares the folder of the module, and tells the attribute where it is.
 ///
@@ -33,10 +36,11 @@ pub fn setup() {
     }
 }
 
-fn try_setup() -> Result<(), Box<dyn Error>> {
+fn try_setup() -> Outcome {
     let out = PathBuf::from(variable("OUT_DIR")?);
     let project = Project::read()?;
-    let folder = folder::of_module(&out, &variable("TARGET")?, &project)?;
+    let target = variable("TARGET")?;
+    let folder = folder::of_module(&out, &target, &project)?;
     // Each build has a folder `OUT_DIR` of its own, such as one with other features. This tells whose types are there.
     let mut hasher = DefaultHasher::new();
     out.hash(&mut hasher);
@@ -44,9 +48,15 @@ fn try_setup() -> Result<(), Box<dyn Error>> {
 
     // The attribute writes these. If one is gone, cargo builds the library again.
     for name in [&*marker, "native.luau", "native.library"] {
-        println!("cargo::rerun-if-changed={}", utf8(&folder.join(name))?);
+        cargo_reruns_for(&folder.join(name))?;
     }
     println!("cargo::rerun-if-changed=Cargo.toml");
+    if let Some(crate_name) = &project.export {
+        let export = export::write(crate_name, &out, folder::of_all_builds(&out, &target)?)?;
+        export::copy_report(&export, &folder)?;
+        println!("cargo::rustc-env=NEOC_MODULE_EXPORT={}", utf8(&export)?);
+        println!("cargo::rustc-env=NEOC_MODULE_EXPORTED={crate_name}");
+    }
     println!("cargo::rustc-env=NEOC_MODULE_FOLDER={}", utf8(&folder)?);
     println!("cargo::rustc-env=NEOC_MODULE_MARKER={marker}");
     println!("cargo::rustc-env=NEOC_MODULE_LIBRARY={}", library()?);
@@ -54,7 +64,7 @@ fn try_setup() -> Result<(), Box<dyn Error>> {
 }
 
 /// How the system that this is built for calls a library, with a `*` for its name.
-fn library() -> Result<&'static str, Box<dyn Error>> {
+fn library() -> Outcome<&'static str> {
     let system = variable("CARGO_CFG_TARGET_OS")?;
     Ok(match &*system {
         "windows" => "*.dll",
@@ -63,11 +73,16 @@ fn library() -> Result<&'static str, Box<dyn Error>> {
     })
 }
 
+fn cargo_reruns_for(path: &Path) -> Result<(), String> {
+    println!("cargo::rerun-if-changed={}", utf8(path)?);
+    Ok(())
+}
+
 fn variable(name: &str) -> Result<String, String> {
     env::var(name).map_err(|_| format!("there is no `{name}`, so this is no build script of cargo"))
 }
 
-fn utf8(path: &std::path::Path) -> Result<&str, String> {
+fn utf8(path: &Path) -> Result<&str, String> {
     path.to_str()
         .ok_or_else(|| format!("the path {} is not UTF-8", path.display()))
 }

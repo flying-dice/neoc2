@@ -49,7 +49,9 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         arguments.next_if(|argument| argument == "--types" || argument == "--bindings")
     {
         format.push(option);
-    } else if let Some(option) = arguments.next_if(|argument| argument == "--native") {
+    } else if let Some(option) =
+        arguments.next_if(|argument| argument == "--native" || argument == "--parts")
+    {
         let folder = arguments.next().ok_or(usage)?;
         // Found out before cargo builds all the crates.
         if !Path::new(&folder).is_dir() {
@@ -95,7 +97,7 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         files.push(file);
     }
     // Only a native module leaves something out.
-    if format.first().is_some_and(|option| option == "--native") {
+    if format.len() > 1 {
         let left_out = cargo::left_out(folder)?;
         if !left_out.is_null() {
             let mut file = NamedTempFile::new()?;

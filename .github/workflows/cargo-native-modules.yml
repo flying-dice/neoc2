@@ -16,7 +16,7 @@ jobs:
     name: ${{ matrix.system }}
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:

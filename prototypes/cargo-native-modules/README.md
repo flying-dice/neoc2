@@ -92,7 +92,7 @@ These come from the rules of `module-bindgen`, and matter most for whether an ex
 
 ### Bugs of the prototype
 
-`neoc-build` and the attribute of `neoc-module` have these closed, each with a test in `crates/neoc-build/tests/projects.rs`:
+`neoc-build` and the attribute of `neoc-module` have these closed, each with a test in `crates/neoc-build/tests/projects.rs` or `exports.rs`:
 
 - P1: `what_cannot_be_offered_is_an_error_at_its_place`
 - P2: `names_and_conditions_are_those_of_luau_and_of_rustc`
@@ -102,10 +102,13 @@ These come from the rules of `module-bindgen`, and matter most for whether an ex
 - P6: `the_types_fit_the_library`
 - P7: `the_library_counts_what_it_holds`
 - P8: `an_error_has_the_code_of_its_kind_or_its_type`
+- P9: `what_cannot_be_offered_is_an_error_at_its_place`, and for an exported crate `what_cannot_be_added_is_an_error_at_its_place`
 - P10: `a_module_is_found_wherever_cargo_builds`
+- P11: `an_author_adds_to_the_crate`
 - P12: `a_module_is_found_wherever_cargo_builds`
+- P13: `an_author_adds_to_the_crate`, and `a_name_is_what_the_module_says` in `neoc-module-macros`
 
-P9 is closed for what only the module uses, and is open for an exported crate. P11 and P13 are open. All of the table is still true for the prototype itself.
+All of the table is still true for the prototype itself.
 
 | # | Seen | Should be |
 |---|---|---|

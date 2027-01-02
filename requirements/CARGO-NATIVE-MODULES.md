@@ -3,7 +3,7 @@
 A Rust developer makes a library for `neoc` as they make any other: a cargo project, and `cargo build`. What comes out is a native module with its Luau types, which a script can load
 at once. It is the experience of [napi-rs](https://napi.rs/) for Node.js and [PyO3](https://pyo3.rs/) for Python.
 
-This is the target. Functions of one's own work, as in [an example](../examples/shop). What is marked **not yet** is missing. [A prototype](../prototypes/cargo-native-modules/README.md) exports whole crates, and has the list of bugs.
+This is the target. Functions of one's own work, as in [an example](../examples/shop), and so do whole crates. What is marked **not yet** is missing. [A prototype](../prototypes/cargo-native-modules/README.md) came first, and has the list of bugs.
 
 ## What an author can count on
 
@@ -137,8 +137,6 @@ error: scripts have no type for this. If it is another name for one that they ha
 
 ## Export a whole crate
 
-**Not yet.** This works in the prototype only.
-
 An author need not write a function for each that exists already. This is all of `std`:
 
 ```toml
@@ -169,10 +167,18 @@ crate needs the version of Rust that the bindgen was made for, and the project s
 ```toml
 [toolchain]
 channel = "1.100.0"
-components = ["rustc-dev"]
+components = ["rustc-dev", "llvm-tools"]
 ```
 
 A library without an exported crate needs neither.
+
+The first build of a project also builds the bindgen, in `target/neoc-build`, which takes about a minute. Later builds only plan again if the settings of the project change, or a crate that it has by
+its `path`.
+
+`neoc-module` needs `features = ["async"]` for the `async fn`s of a crate. Without it, `native.md` lists them as left out.
+
+Cargo tells no build script about a feature of a dependency that is only on the command line, as in `cargo build --features shop/sale`. Scripts do not get what that adds. Give the project a feature
+for it, as in `sale = ["shop/sale"]`, and build with `--features sale`.
 
 Next to the other two files is `native.md` then: every public item, and for each that scripts do not get, why not. `[package.metadata.module-bindgen]` can
 [leave out](MODULE-BINDGEN.md#leave-out-functions) functions, as now.
@@ -211,9 +217,11 @@ print(re:find("to ada@home now")) -- ada@home, by hand
 print(re:is_match("a@b"))         -- true, from the crate
 ```
 
-- **The author's function wins** over one of the crate with the same name, in the library and in the types.
-- `self.find(..)` in such a method is Rust's own `find`, not the method itself.
-- A type is named by its path from the crate, as in `regex::bytes::Regex`. A path that is not there is an error.
+- **The author's function wins** over one of the crate with the same name, in the library and in the types. Without a `self`, it also takes the place of a method.
+- `self.find(..)` in such a method is Rust's own `find`, not the method itself. Where the two do not both take `&self`, `regex::Regex::find(self, ..)` is always Rust's.
+- A type is named by its path from the crate, as in `regex::bytes::Regex`, or as the `use` items of the module say. Another name is an error.
+- A value of a type that Rust copies, such as `Duration`, stays with the script also if the function takes `self`. Any other is gone for the script then.
+- A `pub mod` with the name of one in the crate adds to it.
 - The module replaces the line `neoc_module::export_crate!();`.
 
 ## Build for other systems
@@ -248,13 +256,11 @@ This is a step after the build. Nobody needs it to make or try a module.
 - [ ] A new project with the three files above builds on Linux, macOS and Windows, and a script loads the result.
 - [ ] It builds for each of the six systems in `rust-toolchain.toml`, from one of them.
 - [ ] A change to `src/lib.rs` or `Cargo.toml` changes both files, and a build without a change does nothing.
-- [ ] `std` and a crate from crates.io can be exported, and added to.
-- [ ] Everything that the attribute cannot offer is an error that says where and why.
+- [x] `std` and a crate from crates.io can be exported, and added to.
+- [x] Everything that the attribute cannot offer is an error that says where and why.
 - [ ] The bugs P1 to P13 of [the prototype](../prototypes/cargo-native-modules/README.md#bugs-of-the-prototype) each have a test.
 - [ ] Of the gaps B1 to B9, each is closed, or a document says why it stays.
 
 ## Open questions
 
-- **Where the bindgen comes from.** A build script has to get it somehow: as a dependency that links rustc, or built by the script once for each version of Rust. The prototype does the second, in this checkout.
-- **Does planning need Luau?** It builds `luau-vm`, and with it Luau's C++, which is most of the first build of an exported crate. Only the traits are asked.
 - **How much of `std`** should scripts see by default?

@@ -33,6 +33,9 @@ A macro only sees the text that it is given. It cannot list what is in another c
   The file counts for nothing in `neoc_packages`: a package could name any library of the system with it.
 - **`neoc` compares the types with the library.** The library has the number of its types, as `neoc_module_types_v1`, and `neoc` calculates it from `native.luau`. A build that fails has written the types already, but `neoc` does not take them
   for an older library.
+- **The bindgen leaves places for the author's functions.** It writes the source as a module in which each type asks for more methods, and the types with a mark at each table and entry. The attribute adds to both. It resolves a name by
+  the `use` items of the module, and gives rustc the whole path, which refuses a wrong one.
+- **The build script builds the bindgen**, from the same commit as itself, for the Rust of the project. An author installs nothing.
 
 [The target](../requirements/CARGO-NATIVE-MODULES.md) says how that looks to an author. [A prototype](../prototypes/cargo-native-modules/README.md) shows that it works, and its bugs.
 
@@ -41,6 +44,6 @@ A macro only sees the text that it is given. It cannot list what is in another c
 - A `neoc` from before this decision does not load a module from `target`. It loads the installed package, which has the library itself.
 - This adds a macro crate, which [typed functions](2026-12-23-make-typed-functions-with-traits.md) avoided. The traits still decide what a function can be. The attribute is there for names, documentation and types.
 - The attribute knows a type only by its name, so it refuses an alias. Asking the traits for the types would need the library to run.
-- An exported crate still needs the pinned Rust with `rustc-dev`, and a first build of minutes. A library without one needs only stable Rust.
+- An exported crate still needs the pinned Rust with `rustc-dev`, and a first build of about a minute more. A library without one needs only stable Rust.
 - The generated source is not committed, so a new version of the exported crate can change what scripts get without a diff. [Committing it](2026-12-23-commit-the-generated-std-module.md) is still right for neoc-std.
 - `module-bindgen` stays as a program for who wants its report, the bindings for `luau-vm`, or one module for several systems.

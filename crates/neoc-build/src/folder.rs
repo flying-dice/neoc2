@@ -14,20 +14,8 @@ use crate::project::Project;
 /// `BASE` is the folder for builds. What is built goes to the same place in `target`, which can be another one. Where the library is does not
 /// come from this, so that stays right.
 pub fn of_module(out: &Path, target: &str, project: &Project) -> Result<PathBuf, String> {
-    let folders: Vec<_> = out.ancestors().collect();
-    // The later one first, because the package can be called `build` too.
-    let build = [3, 2].into_iter().filter_map(|depth| folders.get(depth));
-    let mut build = build.filter(|folder| folder.file_name().is_some_and(|name| name == "build"));
-    let profile = build.next().and_then(|build| build.parent());
-    let Some(profile) = profile else {
-        return Err(format!(
-            "this version of cargo has another layout of its folder `target`, which neoc-build does not know: {}",
-            out.display()
-        ));
-    };
-    let around = profile.parent().unwrap_or(profile);
-    let is_for_target = around.file_name().is_some_and(|name| name == target);
-    let base = around.parent().filter(|_| is_for_target).unwrap_or(around);
+    let profile = of_profile(out)?;
+    let base = of_all_builds(out, target)?;
     let built = match &project.build {
         Some(build) if build == base => &project.target,
         // `cargo build --target-dir` is for both, and cargo does not tell this script of it.
@@ -35,6 +23,28 @@ pub fn of_module(out: &Path, target: &str, project: &Project) -> Result<PathBuf,
     };
     let profile = profile.strip_prefix(base).unwrap_or(profile);
     Ok(built.join(profile).join("neoc").join(&project.package))
+}
+
+/// Where cargo builds for all profiles and targets: the `BASE` of [`of_module`].
+pub fn of_all_builds<'a>(out: &'a Path, target: &str) -> Result<&'a Path, String> {
+    let profile = of_profile(out)?;
+    let around = profile.parent().unwrap_or(profile);
+    let is_for_target = around.file_name().is_some_and(|name| name == target);
+    Ok(around.parent().filter(|_| is_for_target).unwrap_or(around))
+}
+
+fn of_profile(out: &Path) -> Result<&Path, String> {
+    let folders: Vec<_> = out.ancestors().collect();
+    // The later one first, because the package can be called `build` too.
+    let build = [3, 2].into_iter().filter_map(|depth| folders.get(depth));
+    let mut build = build.filter(|folder| folder.file_name().is_some_and(|name| name == "build"));
+    let profile = build.next().and_then(|build| build.parent());
+    profile.ok_or_else(|| {
+        format!(
+            "this version of cargo has another layout of its folder `target`, which neoc-build does not know: {}",
+            out.display()
+        )
+    })
 }
 
 #[cfg(test)]
@@ -48,6 +58,7 @@ mod tests {
             package: "shop".into(),
             target: "/shop/target".into(),
             build: build.map(PathBuf::from),
+            export: None,
         };
         of_module(Path::new(out), LINUX, &project)
     }

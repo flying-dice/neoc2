@@ -199,6 +199,13 @@ impl<T: ScriptObject> Methods<T> {
         self
     }
 
+    /// Takes a method out again, if there is one with this name.
+    #[doc(hidden)]
+    pub fn without(mut self, name: &str) -> Self {
+        self.methods.retain(|method| method.name != name);
+        self
+    }
+
     /// Lets scripts loop over an object, as in `for name, size in shelf do`, with Rust's iterator of `&T`. The function makes what
     /// they get from each entry of it.
     ///

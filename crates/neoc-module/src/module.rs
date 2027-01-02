@@ -272,6 +272,23 @@ impl Module {
         self
     }
 
+    /// Adds what is in another module, and inside its modules. That takes the place of what has the same name here.
+    #[doc(hidden)]
+    pub fn with_additions(mut self, added: Self) -> Self {
+        for function in added.functions {
+            self.functions.retain(|one| one.name != function.name);
+            self.modules.retain(|(name, _)| *name != function.name);
+            self.functions.push(function);
+        }
+        for (name, module) in added.modules {
+            self.functions.retain(|one| one.name != name);
+            let before = self.modules.iter().position(|(one, _)| *one == name);
+            let before = before.map(|place| self.modules.remove(place).1);
+            self = self.module(name, before.unwrap_or_default().with_additions(module));
+        }
+        self
+    }
+
     /// The types of objects that the functions of all modules use, and then those that the methods of these use.
     ///
     /// # Panics

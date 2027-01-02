@@ -6,6 +6,8 @@ use proc_macro2::{Group, Span, TokenStream, TokenTree};
 use quote::{format_ident, quote};
 use syn::{Error, GenericArgument, Lifetime, PathArguments, PathSegment, Type, spanned::Spanned};
 
+use crate::{export::HeldType, names::Scope};
+
 /// As many as one result can have.
 const MOST_RESULTS: usize = 8;
 
@@ -22,6 +24,21 @@ pub enum Kind {
     List(Text),
     Optional(Box<Kind>),
     Several(Vec<Kind>),
+    /// A value of the exported crate's type.
+    Object(Object),
+}
+
+#[derive(Clone)]
+pub struct Object {
+    pub of: HeldType,
+    pub passed: Passed,
+}
+
+#[derive(Clone)]
+pub enum Passed {
+    Owned,
+    /// With the lifetime, if it has a name, and whether it can be changed.
+    Borrowed(Option<Lifetime>, bool),
 }
 
 #[derive(Clone)]
@@ -50,14 +67,18 @@ pub struct Outcome {
     pub can_fail: bool,
 }
 
+/// The types of the exported crate's source, and what it calls the one around a value of them.
+#[derive(Clone, Copy)]
+pub struct Wrapper<'a>(pub &'a str);
+
 const NUMBERS: [&str; 9] = [
     "f64", "u8", "u16", "u32", "usize", "i8", "i16", "i32", "isize",
 ];
 const WHOLE: [&str; 2] = ["u64", "i64"];
 
 impl Argument {
-    pub fn read(at: &Type) -> syn::Result<Self> {
-        let kind = Kind::read(at)?;
+    pub fn read(at: &Type, scope: &Scope<'_>) -> syn::Result<Self> {
+        let kind = Kind::read(at, scope)?;
         let refused = |message: &str| Err(Error::new_spanned(at, message));
         match &kind {
             Kind::Nothing | Kind::Several(_) => {
@@ -65,6 +86,9 @@ impl Argument {
             }
             Kind::Optional(inside) if matches!(**inside, Kind::Several(_)) => {
                 refused("scripts cannot pass this: write an argument for each value")
+            }
+            Kind::Optional(inside) if matches!(**inside, Kind::Object(_)) => {
+                refused("scripts cannot leave out an object: write a function without it")
             }
             _ if kind.has_static() => refused(
                 "the text of a script is only there during the call: take a `&str` or a `String`",
@@ -86,12 +110,17 @@ impl Outcome {
         }
     }
 
-    pub fn read(at: &Type) -> syn::Result<Self> {
+    pub fn read(at: &Type, scope: &Scope<'_>) -> syn::Result<Self> {
         let ok = last_segment(at).filter(|last| last.ident == "Result");
         // An alias such as `std::io::Result` names only the type of the value.
         let ok = ok.and_then(first_type);
+        let kind = Kind::read(ok.unwrap_or(at), scope)?;
+        if kind.has_borrowed_object() {
+            let message = "a script keeps an object for as long as it wants, so return one that is its own, such as a clone";
+            return Err(Error::new_spanned(at, message));
+        }
         Ok(Self {
-            kind: Kind::read(ok.unwrap_or(at))?,
+            kind,
             at: Some(at.clone()),
             can_fail: ok.is_some(),
         })
@@ -99,11 +128,17 @@ impl Outcome {
 }
 
 impl Kind {
-    fn read(at: &Type) -> syn::Result<Self> {
-        let unknown = || Error::new_spanned(at, unknown_type(at));
+    fn read(at: &Type, scope: &Scope<'_>) -> syn::Result<Self> {
+        let unknown = || {
+            let refusal = scope.refusal(at);
+            Error::new_spanned(at, refusal.as_deref().unwrap_or(unknown_type(at)))
+        };
+        if let Some(of) = scope.held(at) {
+            return Ok(Self::object(of, Passed::Owned));
+        }
         match at {
-            Type::Paren(inside) => Self::read(&inside.elem),
-            Type::Group(inside) => Self::read(&inside.elem),
+            Type::Paren(inside) => Self::read(&inside.elem, scope),
+            Type::Group(inside) => Self::read(&inside.elem, scope),
             Type::Tuple(tuple) if tuple.elems.is_empty() => Ok(Self::Nothing),
             Type::Tuple(tuple) => {
                 let count = tuple.elems.len();
@@ -113,7 +148,7 @@ impl Kind {
                     );
                     return Err(Error::new_spanned(at, message));
                 }
-                let single = |one: &Type| match Self::read(one)? {
+                let single = |one: &Type| match Self::read(one, scope)? {
                     Self::Nothing | Self::Several(_) => Err(not_inside(one)),
                     Self::Optional(inside) if matches!(*inside, Self::Several(_)) => {
                         Err(not_inside(one))
@@ -122,6 +157,15 @@ impl Kind {
                 };
                 let all = tuple.elems.iter().map(single);
                 Ok(Self::Several(all.collect::<syn::Result<_>>()?))
+            }
+            Type::Reference(reference) if let Some(of) = scope.held(&reference.elem) => {
+                let named = reference.lifetime.clone().filter(|one| one.ident != "_");
+                if named.as_ref().is_some_and(|one| one.ident == "static") {
+                    let message = "an object is only there during the call: take a `&T`";
+                    return Err(Error::new_spanned(at, message));
+                }
+                let passed = Passed::Borrowed(named, reference.mutability.is_some());
+                Ok(Self::object(of, passed))
             }
             Type::Reference(reference) if reference.mutability.is_none() => {
                 let held = match &reference.lifetime {
@@ -132,19 +176,22 @@ impl Kind {
                 let is_bytes = match &*reference.elem {
                     Type::Slice(slice) if is_named(&slice.elem, "u8") => true,
                     other if is_named(other, "str") => false,
-                    _ => return Err(unknown()),
+                    other => {
+                        let refusal = scope.refusal(other);
+                        return Err(refusal.map_or_else(unknown, |why| Error::new_spanned(at, why)));
+                    }
                 };
                 Ok(Self::Text(Text { is_bytes, held }))
             }
             Type::Path(_) => {
                 let last = last_segment(at).ok_or_else(unknown)?;
-                Self::read_named(last, at)?.ok_or_else(unknown)
+                Self::read_named(last, at, scope)?.ok_or_else(unknown)
             }
             _ => Err(unknown()),
         }
     }
 
-    fn read_named(last: &PathSegment, at: &Type) -> syn::Result<Option<Self>> {
+    fn read_named(last: &PathSegment, at: &Type, scope: &Scope<'_>) -> syn::Result<Option<Self>> {
         let name = last.ident.to_string();
         let Some(inside) = first_type(last) else {
             if !matches!(last.arguments, PathArguments::None) {
@@ -167,7 +214,7 @@ impl Kind {
                 held: Held::Owned,
             })));
         }
-        match (&*name, Self::read(inside)) {
+        match (&*name, Self::read(inside, scope)) {
             ("Vec", Ok(Self::Text(text))) => Ok(Some(Self::List(text))),
             ("Option", Ok(Self::Nothing | Self::Optional(_))) => Err(not_inside(inside)),
             ("Option", Ok(kind)) => Ok(Some(Self::Optional(Box::new(kind)))),
@@ -177,6 +224,34 @@ impl Kind {
                 Err(Error::new_spanned(at, message))
             }
             _ => Ok(None),
+        }
+    }
+
+    fn object(of: &HeldType, passed: Passed) -> Self {
+        let of = of.clone();
+        Self::Object(Object { of, passed })
+    }
+
+    fn has_borrowed_object(&self) -> bool {
+        match self {
+            Self::Object(object) => matches!(object.passed, Passed::Borrowed(..)),
+            Self::Optional(inside) => inside.has_borrowed_object(),
+            Self::Several(all) => all.iter().any(Self::has_borrowed_object),
+            _ => false,
+        }
+    }
+
+    /// Whether scripts have the object no longer after the call.
+    pub fn is_taken_away(&self) -> bool {
+        matches!(self, Self::Object(object) if object.is_taken_away())
+    }
+
+    /// Whether `neoc-module` takes it as an argument beside such an object.
+    pub fn is_beside_taken(&self) -> bool {
+        match self {
+            Self::List(_) => false,
+            Self::Optional(inside) => matches!(**inside, Self::Whole(_)),
+            _ => true,
         }
     }
 
@@ -194,8 +269,14 @@ impl Kind {
         texts.any(|text| matches!(text.held, Held::Static))
     }
 
-    /// The lifetime of each text that is borrowed, if it has a name.
+    /// The lifetime of each text or object that is borrowed, if it has a name.
     pub fn lifetimes(&self) -> Vec<Option<&Lifetime>> {
+        if let Self::Object(object) = self {
+            return match &object.passed {
+                Passed::Borrowed(lifetime, _) => vec![lifetime.as_ref()],
+                Passed::Owned => Vec::new(),
+            };
+        }
         let borrowed = |text: &'_ Text| matches!(text.held, Held::Borrowed(_));
         let texts = self.texts().into_iter().filter(|text| borrowed(text));
         texts
@@ -207,8 +288,11 @@ impl Kind {
     }
 
     /// How `neoc-module` passes it: a text and each text of a list is borrowed for the call, with `lifetime` where it has no name.
-    pub fn as_argument(&self, lifetime: Option<&Lifetime>) -> TokenStream {
-        self.written(&|text| {
+    pub fn as_argument(&self, lifetime: Option<&Lifetime>, wrapper: Wrapper<'_>) -> TokenStream {
+        if let Self::Object(object) = self {
+            return object.as_argument(lifetime, wrapper);
+        }
+        self.written(wrapper, &|text| {
             let named = match &text.held {
                 Held::Borrowed(Some(named)) => Some(named),
                 Held::Borrowed(None) => lifetime,
@@ -220,21 +304,21 @@ impl Kind {
     }
 
     /// How `neoc-module` takes it back: only a text that is borrowed from an argument stays so, and that in no list.
-    pub fn as_result(&self, lifetime: Option<&Lifetime>) -> TokenStream {
+    pub fn as_result(&self, lifetime: Option<&Lifetime>, wrapper: Wrapper<'_>) -> TokenStream {
         if let Self::List(text) = self {
             let owned = owned(text);
             return quote!(::std::vec::Vec<#owned>);
         }
         match self {
             Self::Optional(inside) => {
-                let inside = inside.as_result(lifetime);
+                let inside = inside.as_result(lifetime, wrapper);
                 quote!(::std::option::Option<#inside>)
             }
             Self::Several(all) => {
-                let all = all.iter().map(|one| one.as_result(lifetime));
+                let all = all.iter().map(|one| one.as_result(lifetime, wrapper));
                 quote!((#(#all),*))
             }
-            _ => self.written(&|text| match &text.held {
+            _ => self.written(wrapper, &|text| match &text.held {
                 Held::Borrowed(named) => {
                     let named = named.as_ref().or(lifetime);
                     let borrowed = borrowed(text);
@@ -245,8 +329,12 @@ impl Kind {
         }
     }
 
-    fn written(&self, of_text: &dyn Fn(&Text) -> TokenStream) -> TokenStream {
+    fn written(&self, wrapper: Wrapper<'_>, of_text: &dyn Fn(&Text) -> TokenStream) -> TokenStream {
         match self {
+            Self::Object(object) => {
+                let of = wrapper.around(&object.of);
+                quote!(::neoc_module::Object<#of>)
+            }
             Self::Nothing => quote!(()),
             Self::Bool => quote!(::std::primitive::bool),
             Self::Number(name) | Self::Whole(name) => {
@@ -259,11 +347,11 @@ impl Kind {
                 quote!(::std::vec::Vec<#text>)
             }
             Self::Optional(inside) => {
-                let inside = inside.written(of_text);
+                let inside = inside.written(wrapper, of_text);
                 quote!(::std::option::Option<#inside>)
             }
             Self::Several(all) => {
-                let all = all.iter().map(|one| one.written(of_text));
+                let all = all.iter().map(|one| one.written(wrapper, of_text));
                 quote!((#(#all),*))
             }
         }
@@ -271,25 +359,41 @@ impl Kind {
 
     /// Makes what the author's function takes of what [`Self::as_argument`] says.
     pub fn given_from(&self, value: TokenStream) -> TokenStream {
-        self.converted(value, &|text, _| matches!(text.held, Held::Owned))
+        if let Self::Object(object) = self {
+            return match &object.passed {
+                Passed::Owned if object.of.is_copied => quote!(#value.0),
+                Passed::Owned => quote!(::neoc_module::Object::into_inner(#value).0),
+                Passed::Borrowed(_, true) => quote!(&mut #value.0),
+                Passed::Borrowed(_, false) => quote!(&#value.0),
+            };
+        }
+        // Arguments have no other objects.
+        self.converted(value, Wrapper(""), &|text, _| {
+            matches!(text.held, Held::Owned)
+        })
     }
 
     /// Makes what [`Self::as_result`] says of what the author's function returns.
-    pub fn returned_from(&self, value: TokenStream) -> TokenStream {
-        self.converted(value, &|text, is_in_list| match text.held {
+    pub fn returned_from(&self, value: TokenStream, wrapper: Wrapper<'_>) -> TokenStream {
+        self.converted(value, wrapper, &|text, is_in_list| match text.held {
             Held::Owned => false,
             Held::Static => true,
             Held::Borrowed(_) => is_in_list,
         })
     }
 
-    /// Copies each text for which `is_copied` holds, which also gets whether it is in a list.
+    /// Copies each text for which `is_copied` holds, which also gets whether it is in a list. Makes objects of what is none yet.
     fn converted(
         &self,
         value: TokenStream,
+        wrapper: Wrapper<'_>,
         is_copied: &dyn Fn(&Text, bool) -> bool,
     ) -> TokenStream {
         match self {
+            Self::Object(_) => {
+                let wrapper = wrapper.path();
+                quote!(::neoc_module::Object::new(#wrapper(#value)))
+            }
             Self::Text(text) if is_copied(text, false) => {
                 let owned = owned(text);
                 quote!(<#owned as ::std::convert::From<_>>::from(#value))
@@ -304,14 +408,14 @@ impl Kind {
                 }
             }
             Self::Optional(inside) if inside.is_converted(is_copied) => {
-                let inside = inside.converted(quote!(value), is_copied);
+                let inside = inside.converted(quote!(value), wrapper, is_copied);
                 quote!(::std::option::Option::map(#value, |value| #inside))
             }
             Self::Several(all) if self.is_converted(is_copied) => {
                 let names = (0..all.len()).map(|index| format_ident!("value{index}"));
                 let names: Vec<_> = names.collect();
                 let all = all.iter().zip(&names);
-                let all = all.map(|(one, name)| one.converted(quote!(#name), is_copied));
+                let all = all.map(|(one, name)| one.converted(quote!(#name), wrapper, is_copied));
                 quote!({ let (#(#names),*) = #value; (#(#all),*) })
             }
             _ => value,
@@ -320,12 +424,47 @@ impl Kind {
 
     fn is_converted(&self, is_copied: &dyn Fn(&Text, bool) -> bool) -> bool {
         match self {
+            Self::Object(_) => true,
             Self::Text(text) => is_copied(text, false),
             Self::List(text) => is_copied(text, true),
             Self::Optional(inside) => inside.is_converted(is_copied),
             Self::Several(all) => all.iter().any(|one| one.is_converted(is_copied)),
             _ => false,
         }
+    }
+}
+
+impl Object {
+    fn is_taken_away(&self) -> bool {
+        matches!(self.passed, Passed::Owned) && !self.of.is_copied
+    }
+
+    fn as_argument(&self, lifetime: Option<&Lifetime>, wrapper: Wrapper<'_>) -> TokenStream {
+        let of = wrapper.around(&self.of);
+        match &self.passed {
+            // The script keeps its own.
+            Passed::Owned if self.of.is_copied => quote!(&#of),
+            Passed::Owned => quote!(::neoc_module::Object<#of>),
+            Passed::Borrowed(named, is_mutable) => {
+                let named = named.as_ref().or(lifetime);
+                let mutability = is_mutable.then(|| quote!(mut));
+                quote!(& #named #mutability #of)
+            }
+        }
+    }
+}
+
+impl Wrapper<'_> {
+    /// From the module with our functions.
+    pub fn path(self) -> TokenStream {
+        let name = format_ident!("{}", self.0);
+        quote!(super::__neoc_exported::#name)
+    }
+
+    /// The type of the library around a value of this one.
+    pub fn around(self, of: &HeldType) -> TokenStream {
+        let (wrapper, of) = (self.path(), of.in_rust(Span::call_site()));
+        quote!(#wrapper<#of>)
     }
 }
 

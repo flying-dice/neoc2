@@ -28,6 +28,7 @@ pub mod cargo;
 mod left_out;
 mod names;
 mod native;
+mod places;
 pub mod plan;
 mod report;
 mod rustc;

@@ -69,6 +69,17 @@ impl NativePlan {
         ]
     }
 
+    /// The files for an author's library, to which [`neoc_module::module`](../neoc_module/attr.module.html) adds the author's functions: a module of its
+    /// source, the types with places for more, and the report.
+    pub fn parts(&self) -> [(&'static str, String); 3] {
+        let [_, _, report] = self.files();
+        [
+            ("bindings.rs", self.plan.part_of_library()),
+            ("native.parts", self.plan.types_for_additions()),
+            report,
+        ]
+    }
+
     /// The part of the report that lists each signature that the bindings have and the native module has not.
     pub fn gaps(&self) -> String {
         self.plan.gaps()

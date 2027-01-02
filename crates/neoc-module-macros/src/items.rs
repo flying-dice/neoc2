@@ -1,19 +1,25 @@
 //! The first step: what is public in the module, as variants of an enum.
 
+use std::mem;
+
 use proc_macro2::{Span, TokenStream, TokenTree};
 use quote::{ToTokens, format_ident, quote, quote_spanned};
 use syn::{
-    Attribute, Error, ForeignItem, Ident, Item, ItemMod, Meta, Token, Visibility,
+    Attribute, Error, FnArg, ForeignItem, Ident, ImplItem, Item, ItemImpl, ItemMod, Meta, Pat,
+    PatWild, Token, Type, UseTree, Visibility,
     parse::{Parse, Parser},
     punctuated::Punctuated,
     spanned::Spanned,
 };
 
+use crate::{export, names::is_of_library};
+
 /// That the library has a global allocator of its own.
 pub const OWN_ALLOCATOR: &str = "own_allocator";
 
-/// The enum for [`Offer`](crate::offer) with what is public in the module.
-pub fn offer(options: TokenStream, module: &ItemMod) -> syn::Result<TokenStream> {
+/// The enum for [`Offer`](crate::offer) with what is public in the module. If the project exports a crate, each `impl` of one of its types in the
+/// module becomes one of a trait, since Rust takes no other for a type of another crate.
+pub fn offer(options: TokenStream, module: &mut ItemMod) -> syn::Result<TokenStream> {
     let option = own_allocator(options)?;
     let option = option.map(|option| quote!(#[neoc(#option)]));
     let conditions = conditions(&module.attrs);
@@ -46,6 +52,7 @@ fn own_allocator(options: TokenStream) -> syn::Result<Option<Ident>> {
 
 #[derive(Default)]
 struct Found {
+    traits: usize,
     /// The attributes of each variant.
     variants: Vec<TokenStream>,
 }
@@ -59,8 +66,8 @@ struct Place {
 }
 
 impl Found {
-    fn add_module(&mut self, module: &ItemMod, around: &Place) -> syn::Result<()> {
-        let Some((_, items)) = &module.content else {
+    fn add_module(&mut self, module: &mut ItemMod, around: &Place) -> syn::Result<()> {
+        let Some((_, items)) = &mut module.content else {
             return Err(Error::new_spanned(
                 module,
                 "scripts can only get a module whose body is here, and not in another file",
@@ -75,9 +82,92 @@ impl Found {
             conditions: around.conditions.clone(),
         };
         inside.conditions.extend(conditions(&module.attrs));
-        items
+        if !export::is_there() {
+            return items
+                .iter_mut()
+                .try_for_each(|item| self.add_item(item, &inside));
+        }
+        for item in &*items {
+            if let Item::Use(item) = item {
+                let (path, tree) = (&inside.path, &item.tree);
+                self.add(
+                    &conditions(&item.attrs),
+                    &inside,
+                    &quote!(names #path, #tree),
+                );
+            }
+        }
+        let is_for_export: Vec<_> = items
             .iter()
-            .try_for_each(|item| self.add_item(item, &inside))
+            .map(|item| matches!(item, Item::Impl(added) if is_for_export(added, items)))
+            .collect();
+        for (mut item, is_for_export) in mem::take(items).into_iter().zip(is_for_export) {
+            if let Item::Impl(added) = &mut item
+                && is_for_export
+            {
+                items.push(self.add_impl(added, &inside));
+            }
+            self.add_item(&mut item, &inside)?;
+            items.push(item);
+        }
+        Ok(())
+    }
+
+    /// Makes the `impl` one of a trait, which this returns. Other code of the module still finds its functions, but behind those of the type
+    /// itself.
+    fn add_impl(&mut self, item: &mut ItemImpl, place: &Place) -> Item {
+        let name = format_ident!("__Neoc{}", self.traits);
+        self.traits += 1;
+        let inside = Place {
+            path: place.path.clone(),
+            conditions: [&place.conditions[..], &conditions(&item.attrs)].concat(),
+        };
+        if !item.generics.params.is_empty() {
+            let message = "scripts only hold types without parameters";
+            self.refuse(&[], &inside, item.generics.span(), message);
+        }
+        let mut declared = Vec::new();
+        for inner in &mut item.items {
+            match inner {
+                ImplItem::Fn(function) => {
+                    if is_public(&function.vis) {
+                        let (path, of, signature) = (&place.path, &item.self_ty, &function.sig);
+                        let what = quote!(method #path, #name, #of, #signature);
+                        self.add(&function.attrs, &inside, &what);
+                    }
+                    function.vis = Visibility::Inherited;
+                    // Those of a trait cannot be.
+                    function.sig.constness = None;
+                    let conditions = conditions(&function.attrs);
+                    let signature = without_patterns(function.sig.clone());
+                    declared.push(quote!(#(#conditions)* #signature;));
+                }
+                ImplItem::Const(constant) => {
+                    if is_public(&constant.vis) {
+                        let message =
+                            "scripts cannot get a constant yet: write a function that returns it";
+                        self.refuse(&constant.attrs, &inside, constant.ident.span(), message);
+                    }
+                    constant.vis = Visibility::Inherited;
+                    let conditions = conditions(&constant.attrs);
+                    let (name, of) = (&constant.ident, &constant.ty);
+                    declared.push(quote!(#(#conditions)* const #name: #of;));
+                }
+                other => {
+                    let message =
+                        "this does not see what a macro makes, so scripts would not get it";
+                    self.refuse(&[], &inside, other.span(), message);
+                }
+            }
+        }
+        item.trait_ = Some((None, name.clone().into(), <Token![for]>::default()));
+        let conditions = conditions(&item.attrs);
+        Item::Verbatim(quote! {
+            #(#conditions)*
+            #[doc(hidden)]
+            #[allow(warnings, clippy::all, clippy::pedantic)]
+            pub(crate) trait #name: ::std::marker::Sized { #(#declared)* }
+        })
     }
 
     fn add(&mut self, attributes: &[Attribute], place: &Place, what: &TokenStream) {
@@ -92,7 +182,7 @@ impl Found {
         self.add(attributes, place, &refused);
     }
 
-    fn add_item(&mut self, item: &Item, place: &Place) -> syn::Result<()> {
+    fn add_item(&mut self, item: &mut Item, place: &Place) -> syn::Result<()> {
         let refused = match item {
             Item::Fn(function) if is_public(&function.vis) => {
                 let (path, signature) = (&place.path, &function.sig);
@@ -187,6 +277,54 @@ impl Found {
     }
 }
 
+/// Whether it can only be for a type of another crate. rustc says what is wrong with one for a type that no library can add to.
+fn is_for_export(item: &ItemImpl, all: &[Item]) -> bool {
+    let Type::Path(of) = &*item.self_ty else {
+        return false;
+    };
+    if item.trait_.is_some() || of.qself.is_some() {
+        return false;
+    }
+    !of.path.get_ident().is_some_and(|name| defines(all, name)) && {
+        let uses = all.iter().filter_map(|item| match item {
+            Item::Use(item) => Some(&item.tree),
+            _ => None,
+        });
+        !is_of_library(&of.path, &uses.collect::<Vec<&UseTree>>())
+    }
+}
+
+/// Whether the name is that of a type that is among these.
+fn defines(items: &[Item], name: &Ident) -> bool {
+    items.iter().any(|item| {
+        let other = match item {
+            Item::Struct(item) => &item.ident,
+            Item::Enum(item) => &item.ident,
+            Item::Union(item) => &item.ident,
+            Item::Type(item) => &item.ident,
+            _ => return false,
+        };
+        other == name
+    })
+}
+
+/// A function of a trait without a body only has names for its arguments.
+fn without_patterns(mut signature: syn::Signature) -> syn::Signature {
+    for input in &mut signature.inputs {
+        match input {
+            FnArg::Receiver(receiver) if receiver.reference.is_none() => receiver.mutability = None,
+            FnArg::Receiver(_) => {}
+            FnArg::Typed(input) => {
+                *input.pat = Pat::Wild(PatWild {
+                    attrs: Vec::new(),
+                    underscore_token: <Token![_]>::default(),
+                })
+            }
+        }
+    }
+    signature
+}
+
 const FOREIGN: &str =
     "scripts cannot get a foreign item: write a function that calls it, or make it `pub(crate)`";
 const TYPE: &str = "a type of one's own yet: write functions with the types that they have";
@@ -250,6 +388,10 @@ fn kept_meta(meta: &Meta) -> Option<TokenStream> {
 pub enum What {
     Module(syn::Path),
     Function(syn::Path, Box<syn::Signature>),
+    /// In an `impl` of a type, which has become one of the trait with this name.
+    Method(syn::Path, Ident, Box<Type>, Box<syn::Signature>),
+    /// What a `use` in the module brings.
+    Names(syn::Path, UseTree),
     Refused(Error),
 }
 
@@ -263,6 +405,20 @@ impl Parse for What {
             let module = input.call(syn::Path::parse_mod_style)?;
             input.parse::<Token![,]>()?;
             return Ok(Self::Function(module, input.parse()?));
+        }
+        if word == "names" {
+            let module = input.call(syn::Path::parse_mod_style)?;
+            input.parse::<Token![,]>()?;
+            return Ok(Self::Names(module, input.parse()?));
+        }
+        if word == "method" {
+            let module = input.call(syn::Path::parse_mod_style)?;
+            input.parse::<Token![,]>()?;
+            let name = input.parse()?;
+            input.parse::<Token![,]>()?;
+            let of = input.parse()?;
+            input.parse::<Token![,]>()?;
+            return Ok(Self::Method(module, name, of, input.parse()?));
         }
         let message: syn::LitStr = input.parse()?;
         Ok(Self::Refused(Error::new(word.span(), message.value())))

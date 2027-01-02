@@ -4,12 +4,16 @@ use std::{env, error::Error, path::PathBuf, process::Command};
 
 use serde_json::Value;
 
+use crate::export;
+
 pub struct Project {
     pub package: String,
     /// Where cargo puts what it has built.
     pub target: PathBuf,
     /// Where it builds, if that is a folder of its own.
     pub build: Option<PathBuf>,
+    /// The crate whose functions scripts get too.
+    pub export: Option<String>,
 }
 
 impl Project {
@@ -25,7 +29,13 @@ impl Project {
         }
         let metadata: Value = serde_json::from_slice(&output.stdout)?;
         let package = super::variable("CARGO_PKG_NAME")?;
-        if !makes_a_library(&metadata, &package) {
+        let none = Vec::new();
+        let mut packages = metadata["packages"].as_array().unwrap_or(&none).iter();
+        // Names of packages are different in a workspace.
+        let own = packages
+            .find(|one| one["name"] == *package)
+            .unwrap_or(&Value::Null);
+        if !makes_a_library(own) {
             let message = "neoc loads a library: write `crate-type = [\"cdylib\"]` under `[lib]` in `Cargo.toml`";
             return Err(message.into());
         }
@@ -34,16 +44,16 @@ impl Project {
             package,
             target: folder("target_directory").ok_or("cargo names no target folder")?,
             build: folder("build_directory"),
+            export: export::wanted(&own["metadata"])?,
         })
     }
 }
 
-/// Names of packages are different in a workspace.
-fn makes_a_library(metadata: &Value, package: &str) -> bool {
+fn makes_a_library(package: &Value) -> bool {
     let list = |of: &Value| of.as_array().cloned().unwrap_or_default();
-    let packages = list(&metadata["packages"]);
-    let own = packages.iter().filter(|one| one["name"] == package);
-    let targets = own.flat_map(|one| list(&one["targets"]));
-    let mut kinds = targets.flat_map(|target| list(&target["crate_types"]));
+    let targets = list(&package["targets"]);
+    let mut kinds = targets
+        .iter()
+        .flat_map(|target| list(&target["crate_types"]));
     kinds.any(|kind| kind == "cdylib")
 }

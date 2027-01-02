@@ -55,6 +55,14 @@ pub use module::{Libraries, flush_with, make_once, release_with};
 pub use neoc_function::NeocFunction;
 #[doc(hidden)]
 pub use neoc_module_macros::Offer;
+/// The library of a whole crate, without anything of one's own. To add to it, there is [`module`](macro@module).
+///
+/// `Cargo.toml` names the crate under `[package.metadata.neoc]`, as in `export = "uuid"`, and the `build.rs` calls `neoc_build::setup()`:
+///
+/// ```ignore
+/// neoc_module::export_crate!();
+/// ```
+pub use neoc_module_macros::export_crate;
 /// Offers each `pub fn` of a module to scripts, and each `pub mod` in it as a table with its functions.
 ///
 /// ```ignore

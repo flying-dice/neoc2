@@ -270,6 +270,7 @@ fn plan_with_types(os: &str, functions: &[(&str, &str, &str)]) -> Plan {
                 HeldType {
                     path: (*path).to_owned(),
                     hidden_on: Systems::new(),
+                    copied_on: Systems::new(),
                     parameters: Vec::new(),
                     definitions: BTreeMap::from([(
                         Definition {

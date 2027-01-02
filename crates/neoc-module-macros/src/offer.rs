@@ -1,25 +1,42 @@
 //! What scripts get, as the second step reads it from the variants.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, rc::Rc};
 
+use quote::format_ident;
 use syn::{
     Attribute, Data, DeriveInput, Error, Expr, ExprLit, FnArg, GenericParam, Generics, Ident, Lit,
-    Meta, Pat, Path, ReturnType, Signature, ext::IdentExt,
+    Meta, Pat, Path, ReturnType, Signature, Type, ext::IdentExt,
 };
 
 use crate::{
+    export::{Export, HeldType},
     items::{OWN_ALLOCATOR, What},
+    names::{Names, Scope},
     types::{Argument, Outcome},
 };
 
 /// As many as [`Module::function`](../neoc_module/struct.Module.html#method.function) takes.
 const MOST_PARAMETERS: usize = 8;
+const BESIDE_TAKEN: &str = "a function that takes an object away from scripts cannot have such an argument too: take the object as `&T`";
 
+#[derive(Default)]
 pub struct Offered {
+    /// Also has the functions of each type that has a table.
     pub root: Table,
+    /// Those that the author adds to types of the exported crate.
+    pub types: Vec<Additions>,
+    /// Each of them once.
+    pub functions: Vec<Rc<Function>>,
     pub has_own_allocator: bool,
 }
 
+/// What an author writes for one type.
+pub struct Additions {
+    pub of: HeldType,
+    pub functions: Vec<Rc<Function>>,
+}
+
+#[derive(Default)]
 pub struct Table {
     pub name: String,
     pub documentation: String,
@@ -28,11 +45,15 @@ pub struct Table {
 
 pub enum Entry {
     Table(Table),
-    Function(Box<Function>),
+    Function(Rc<Function>),
 }
 
 pub struct Function {
     pub name: String,
+    /// That of ours for `neoc`, which calls it.
+    pub glue: Ident,
+    /// The type whose function it is, and the trait that has it.
+    pub of: Option<(HeldType, Ident, Type)>,
     pub documentation: String,
     /// The module that it is in.
     pub module: Path,
@@ -44,11 +65,96 @@ pub struct Function {
 
 pub struct Parameter {
     pub name: String,
+    pub is_self: bool,
     pub of: Argument,
 }
 
+impl Function {
+    /// Whether scripts call it on an object.
+    pub fn is_method(&self) -> bool {
+        self.parameters.first().is_some_and(|first| first.is_self)
+    }
+}
+
+impl Offered {
+    /// What scripts can call on an object of the type with this name in Luau.
+    pub fn methods_of(&self, in_luau: &str) -> impl Iterator<Item = Rc<Function>> {
+        let of_type = self
+            .types
+            .iter()
+            .filter(move |one| one.of.in_luau == in_luau);
+        let functions = of_type.flat_map(|one| &one.functions);
+        functions.filter(|function| function.is_method()).cloned()
+    }
+
+    fn add_to_type(&mut self, function: Rc<Function>) -> syn::Result<()> {
+        let Some((of, ..)) = &function.of else {
+            return Ok(());
+        };
+        let place = self.types.iter().position(|one| one.of == *of);
+        let place = place.unwrap_or_else(|| {
+            self.types.push(Additions {
+                of: of.clone(),
+                functions: Vec::new(),
+            });
+            self.types.len() - 1
+        });
+        let functions = &mut self.types[place].functions;
+        if functions.iter().any(|other| other.name == function.name) {
+            let message = format!("scripts have one `{}` of this type", function.name);
+            return Err(Error::new(function.ident.span(), message));
+        }
+        functions.push(Rc::clone(&function));
+        let Some(names) = &of.table else {
+            if function.is_method() {
+                return Ok(());
+            }
+            let message = "the exported crate has no table for a type of another crate: write this outside of the `impl`, or with a `self`";
+            return Err(Error::new(function.ident.span(), message));
+        };
+        let table = names
+            .iter()
+            .try_fold(&mut self.root, |table, name| table.inside(name));
+        let Some(table) = table else {
+            let message = "a function has the name of a table that this is for";
+            return Err(Error::new(function.ident.span(), message));
+        };
+        if table
+            .entries
+            .iter()
+            .any(|entry| entry.name() == function.name)
+        {
+            let message = format!(
+                "the type already has a `{}` from a module with its name",
+                function.name
+            );
+            return Err(Error::new(function.ident.span(), message));
+        }
+        table.entries.push(Entry::Function(function));
+        Ok(())
+    }
+}
+
+impl Table {
+    /// The table with this name inside, which is a new one if there is none. `None` if that is a function.
+    fn inside(&mut self, name: &str) -> Option<&mut Self> {
+        let place = self.entries.iter().position(|entry| entry.name() == name);
+        let place = place.unwrap_or_else(|| {
+            self.entries.push(Entry::Table(Self {
+                name: name.to_owned(),
+                ..Self::default()
+            }));
+            self.entries.len() - 1
+        });
+        match &mut self.entries[place] {
+            Entry::Table(inside) => Some(inside),
+            Entry::Function(_) => None,
+        }
+    }
+}
+
 impl Entry {
-    fn name(&self) -> &str {
+    pub fn name(&self) -> &str {
         match self {
             Self::Table(table) => &table.name,
             Self::Function(function) => &function.name,
@@ -56,7 +162,11 @@ impl Entry {
     }
 }
 
-pub fn read(offers: &DeriveInput) -> syn::Result<Offered> {
+/// Gives the exported crate back.
+pub fn read(
+    offers: &DeriveInput,
+    export: Option<Export>,
+) -> syn::Result<(Offered, Option<Export>)> {
     let Data::Enum(variants) = &offers.data else {
         return Err(Error::new_spanned(
             offers,
@@ -73,14 +183,25 @@ pub fn read(offers: &DeriveInput) -> syn::Result<Offered> {
     }
 
     let mut problems = Problems::default();
-    // Each is behind the module that it is in.
-    let mut tables: Vec<(Path, Table)> = Vec::new();
+    let mut names = Names::new(export);
+    let mut offers = Vec::new();
     for variant in &variants.variants {
         let neoc = variant.attrs.iter().find(|one| one.path().is_ident("neoc"));
         let what = neoc.map(Attribute::parse_args::<What>);
-        let what = what.unwrap_or_else(|| Err(Error::new_spanned(variant, "it says nothing")));
+        match what.unwrap_or_else(|| Err(Error::new_spanned(variant, "it says nothing")))? {
+            What::Names(module, tree) => names.add(&module, &tree),
+            what => offers.push((variant, what)),
+        }
+    }
+
+    // Each is behind the module that it is in.
+    let mut tables: Vec<(Path, Table)> = Vec::new();
+    let mut functions: Vec<Rc<Function>> = Vec::new();
+    for (variant, what) in offers {
         let documentation = problems.or_default(documentation(&variant.attrs));
-        match what? {
+        let glue = format_ident!("function{}", functions.len());
+        match what {
+            What::Names(..) => {}
             What::Module(path) => {
                 let name = path.segments.last().map(|last| luau_name(&last.ident));
                 let table = Table {
@@ -91,25 +212,54 @@ pub fn read(offers: &DeriveInput) -> syn::Result<Offered> {
                 tables.push((path, table));
             }
             What::Function(module, signature) => {
-                let Some(function) = problems.or_none(function(module, documentation, *signature))
-                else {
+                let scope = Scope {
+                    names: &names,
+                    module: &module,
+                    itself: None,
+                };
+                let read = function(&scope, glue, documentation, *signature);
+                let Some(function) = problems.or_none(read) else {
                     continue;
                 };
+                let function = Rc::new(function);
+                functions.push(Rc::clone(&function));
                 let around = tables.iter_mut().find(|(path, _)| *path == function.module);
                 if let Some((_, table)) = around {
-                    table.entries.push(Entry::Function(Box::new(function)));
+                    table.entries.push(Entry::Function(function));
+                }
+            }
+            What::Method(module, of_trait, of, signature) => {
+                let mut scope = Scope {
+                    names: &names,
+                    module: &module,
+                    itself: None,
+                };
+                let held = scope.held_by_impl(&of);
+                let Some(held) = problems.or_none(held) else {
+                    continue;
+                };
+                scope.itself = Some(held);
+                let read = function(&scope, glue, documentation, *signature);
+                if let Some(mut function) = problems.or_none(read) {
+                    function.of = Some((held.clone(), of_trait, *of));
+                    functions.push(Rc::new(function));
                 }
             }
             What::Refused(problem) => problems.add(problem),
         }
     }
     let root = nest(tables, &mut problems);
-    problems.into_result()?;
-    let root = root.ok_or_else(|| Error::new_spanned(offers, "there is no module"))?;
-    Ok(Offered {
-        root,
+    let mut offered = Offered {
+        root: root.unwrap_or_default(),
+        types: Vec::new(),
+        functions,
         has_own_allocator,
-    })
+    };
+    for function in offered.functions.clone() {
+        problems.or_none(offered.add_to_type(function));
+    }
+    problems.into_result()?;
+    Ok((offered, names.into_export()))
 }
 
 /// Puts each module into the one around it. The first has all of them.
@@ -157,7 +307,12 @@ fn twice(path: &Path, table: &Table) -> Vec<Error> {
         .collect()
 }
 
-fn function(module: Path, documentation: String, signature: Signature) -> syn::Result<Function> {
+fn function(
+    scope: &Scope<'_>,
+    glue: Ident,
+    documentation: String,
+    signature: Signature,
+) -> syn::Result<Function> {
     let refused = |at: &dyn quote::ToTokens, message: &str| Err(Error::new_spanned(at, message));
     if let Some(word) = &signature.asyncness {
         return refused(word, "scripts cannot get an `async` function yet");
@@ -189,19 +344,32 @@ fn function(module: Path, documentation: String, signature: Signature) -> syn::R
         let message = format!("a function for scripts takes up to {MOST_PARAMETERS} arguments");
         return refused(ninth, &message);
     }
-    let parameters = signature.inputs.iter().map(parameter);
+    let parameters = signature.inputs.iter().map(|input| parameter(input, scope));
     let outcome = match &signature.output {
         ReturnType::Default => Ok(Outcome::nothing()),
-        ReturnType::Type(_, of) => Outcome::read(of),
+        ReturnType::Type(_, of) => Outcome::read(of, scope),
     };
     let mut problems = Problems::default();
-    let parameters = parameters.filter_map(|one| problems.or_none(one)).collect();
+    let parameters: Vec<_> = parameters.filter_map(|one| problems.or_none(one)).collect();
+    if parameters.iter().any(|one| one.of.kind.is_taken_away()) {
+        // So that no object is gone after a call that fails for another argument.
+        let others = parameters
+            .iter()
+            .filter(|one| !one.of.kind.is_beside_taken());
+        problems.add_all(
+            others
+                .map(|one| Error::new_spanned(&one.of.at, BESIDE_TAKEN))
+                .collect(),
+        );
+    }
     let outcome = problems.or_none(outcome);
     problems.into_result()?;
     Ok(Function {
         name: luau_name(&signature.ident),
+        glue,
+        of: None,
         documentation,
-        module,
+        module: scope.module.clone(),
         ident: signature.ident,
         generics: signature.generics,
         parameters,
@@ -209,10 +377,23 @@ fn function(module: Path, documentation: String, signature: Signature) -> syn::R
     })
 }
 
-fn parameter(input: &FnArg) -> syn::Result<Parameter> {
-    let FnArg::Typed(input) = input else {
-        let message = "only a method has a `self`, and this is a function";
-        return Err(Error::new_spanned(input, message));
+fn parameter(input: &FnArg, scope: &Scope<'_>) -> syn::Result<Parameter> {
+    let input = match input {
+        FnArg::Typed(input) => input,
+        FnArg::Receiver(receiver) => {
+            let refused = |message: &str| Err(Error::new_spanned(receiver, message));
+            if scope.itself.is_none() {
+                return refused("only a method has a `self`, and this is a function");
+            }
+            if receiver.colon_token.is_some() {
+                return refused("scripts have objects for `&self`, `&mut self` and `self`");
+            }
+            return Ok(Parameter {
+                name: "self".to_owned(),
+                is_self: true,
+                of: Argument::read(&receiver.ty, scope)?,
+            });
+        }
     };
     let is_conditional =
         |one: &&Attribute| one.path().is_ident("cfg") || one.path().is_ident("cfg_attr");
@@ -229,8 +410,9 @@ fn parameter(input: &FnArg) -> syn::Result<Parameter> {
             return Err(Error::new_spanned(other, message));
         }
     };
-    let of = Argument::read(&input.ty)?;
-    Ok(Parameter { name, of })
+    let of = Argument::read(&input.ty, scope)?;
+    let is_self = false;
+    Ok(Parameter { name, is_self, of })
 }
 
 /// Without the `r#` that only Rust needs.

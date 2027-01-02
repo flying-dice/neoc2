@@ -339,6 +339,8 @@ pub struct HeldType {
     /// Where a function has it, but the crate has no public path to it. If the crate has something at the path there, that is something
     /// else, such as the type of a newer version of itself.
     pub hidden_on: Systems,
+    /// Where Rust copies its values, as it does numbers.
+    pub copied_on: Systems,
     /// The names of its type parameters without a default, as Luau has them. The bindings have `luau-vm`'s `Item` for each of them,
     /// and a native module that of `neoc-module`.
     pub parameters: Vec<String>,
@@ -599,6 +601,7 @@ fn unify_held_types(plans: &mut [Plan]) -> Result<(), String> {
         }
         let add = |all: &mut HeldType| {
             all.hidden_on.extend(of.hidden_on.iter().cloned());
+            all.copied_on.extend(of.copied_on.iter().cloned());
             for (definition, systems) in &of.definitions {
                 let already = all.definitions.entry(definition.clone()).or_default();
                 already.extend(systems.iter().cloned());

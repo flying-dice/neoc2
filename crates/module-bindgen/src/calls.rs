@@ -1611,6 +1611,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         let on = Systems::from([self.calls.system.clone()]);
         Some(HeldType {
             parameters: names,
+            copied_on: if self.is_copied(of) {
+                on.clone()
+            } else {
+                Systems::new()
+            },
             hidden_on: if path.is_none() {
                 on.clone()
             } else {

@@ -7,6 +7,7 @@ use std::{
 };
 
 use crate::{
+    places,
     plan::{
         Binding, CodeSource, Definition, HeldType, LuauType, Parameter, Plan, is_luau_name,
         names_in,
@@ -32,6 +33,11 @@ impl Plan {
     /// The types of the module that a script gets from this host. The plan of a native module must be a
     /// [`NativePlan`](crate::NativePlan)'s.
     pub(crate) fn types_for(&self, host: Host) -> String {
+        places::without(&self.types_with_places(host))
+    }
+
+    /// The same types, with [`places`] for the functions that an author adds.
+    pub(crate) fn types_with_places(&self, host: Host) -> String {
         let (root, held_types) = self.root_and_held_types();
         let mut text = START.to_owned();
         let needs = self.needs(&root, &held_types);
@@ -45,7 +51,7 @@ impl Plan {
         }
         write_documentation(&mut text, "", root.documentation());
         text += "return (nil :: any) :: ";
-        root.write_table(&mut text, "", &self.systems, &printer);
+        root.write_table(&mut text, "", &self.systems, &printer, Some(places::TABLE));
         text + "\n"
     }
 
@@ -117,7 +123,8 @@ impl Plan {
         }
         if let Some(functions) = &functions {
             *text += &format!("type {} = ", printer.table_name(of));
-            functions.write_table(text, "", held_on, printer);
+            let place = places::table_of(&self.crate_name, of);
+            functions.write_table(text, "", held_on, printer, place.as_deref());
             text.push('\n');
         }
         if let Host::Native { .. } = host {
@@ -168,14 +175,20 @@ impl Plan {
         {
             *text += &format!("{INDENTATION}{field},\n");
         }
+        let mut has_methods = false;
         if let Some(functions) = functions {
             let methods = methods_in(functions, of);
             if !methods.is_empty() {
                 *text += &format!("{INDENTATION}__index: ");
                 let entry = functions.with_functions(&methods);
-                entry.write_table(text, INDENTATION, held_on, printer);
+                let place = format!("{} {name}", places::METHODS);
+                entry.write_table(text, INDENTATION, held_on, printer, Some(&place));
                 *text += ",\n";
+                has_methods = true;
             }
+        }
+        if !has_methods {
+            places::write(text, &format!("{} {name}", places::NO_METHODS));
         }
         *text += "}))\n\n";
     }
@@ -217,7 +230,7 @@ impl Plan {
             let methods = functions_with(functions, |binding| as_method(of, binding));
             *text += &format!("{INDENTATION}__index: ");
             let entry = functions.with_functions(&methods);
-            entry.write_table(text, INDENTATION, held_on, printer);
+            entry.write_table(text, INDENTATION, held_on, printer, None);
             *text += ",\n";
         }
         *text += "}))\n\n";
@@ -277,6 +290,13 @@ impl Plan {
         // both, so its module has the methods on both.
         of.definitions.keys().any(is_defined_here)
     }
+}
+
+/// Every type that the file has or uses, with its name there.
+pub(crate) fn names_of_types(plan: &Plan) -> BTreeMap<&HeldType, String> {
+    let (root, held_types) = plan.root_and_held_types();
+    let printer = SignaturePrinter::new(&plan.crate_name, plan.needs(&root, &held_types));
+    (*printer.names).clone()
 }
 
 /// The field for the loops of the table of a type, whose values are `itself`.
@@ -760,18 +780,31 @@ impl<'a> Entry<'a> {
 
 impl Entry<'_> {
     /// `all` are the systems where a script has this table, or a value with its functions as methods. What is not there on each
-    /// of them says so.
+    /// of them says so. `place` is what an author can add to it by, if they can.
     fn write_table(
         &self,
         text: &mut String,
         indentation: &str,
         all: &Systems,
         printer: &SignaturePrinter<'_>,
+        place: Option<&str>,
     ) {
         *text += "{\n";
+        if let Some(place) = place {
+            places::write(text, place);
+        }
         let deeper = format!("{indentation}{INDENTATION}");
         for (name, entry) in self.offered() {
-            entry.write(text, &deeper, name, all, printer);
+            if place.is_some() {
+                places::write(text, &format!("{} {name}", places::ENTRY));
+            }
+            // A value has methods only, and they have nothing inside.
+            let inside = place.filter(|place| place.starts_with(places::TABLE));
+            let inside = inside.map(|place| format!("{place} {name}"));
+            entry.write(text, &deeper, name, all, printer, inside.as_deref());
+        }
+        if place.is_some() {
+            places::write(text, places::END);
         }
         *text += &format!("{indentation}}}");
     }
@@ -783,6 +816,7 @@ impl Entry<'_> {
         name: &str,
         all: &Systems,
         printer: &SignaturePrinter<'_>,
+        place: Option<&str>,
     ) {
         let signatures = self.signatures();
         let paragraphs = [
@@ -823,9 +857,9 @@ impl Entry<'_> {
                     let functions =
                         functions_with(self, |binding| Some(without_choices(of, binding)));
                     let table = self.with_functions(&functions);
-                    table.write_table(text, indentation, &self.table_on, printer);
+                    table.write_table(text, indentation, &self.table_on, printer, place);
                 }
-                _ => self.write_table(text, indentation, &self.table_on, printer),
+                _ => self.write_table(text, indentation, &self.table_on, printer, place),
             }
         }
         *text += ",\n";
