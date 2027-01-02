@@ -152,18 +152,12 @@ fn find_built(types: &Path, directory: &StartDirectory) -> Result<Option<(PathBu
     if types.components().any(is_packages) || !directory.is_file(&location) {
         return Ok(None);
     }
-    let text = directory
-        .read(&location)
-        .map_err(|error| error.to_string())?;
-    let text = String::from_utf8(text).unwrap_or_default();
-    let mut lines = text.lines();
-    let path = lines.next().filter(|path| !path.is_empty());
-    let number = lines
-        .next()
-        .and_then(|line| u64::from_str_radix(line, 16).ok());
-    let (Some(path), Some(number)) = (path, number) else {
+    let read = |file: &Path| directory.read(file).map_err(|error| error.to_string());
+    let path = String::from_utf8(read(&location)?).unwrap_or_default();
+    if path.is_empty() {
         return Err(format!("its file {} is broken. {BUILD}", files::LOCATION));
-    };
+    }
+    let number = files::number_of_types(&read(types)?);
     let path = without_parents(&types.with_file_name(path));
     if !directory.is_file(&path) {
         return Err(format!(

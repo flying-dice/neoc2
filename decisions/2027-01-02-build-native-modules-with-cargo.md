@@ -31,7 +31,7 @@ A macro only sees the text that it is given. It cannot list what is in another c
 - **A text file says where the library is.** Cargo calls it `libshop.so`, in a folder that depends on the version of cargo. The attribute runs inside rustc, which was told
   the path. It writes that into `native.library` next to `native.luau`, and `neoc` reads it. A link would need rights on Windows, and a copy would need a step after linking.
   The file counts for nothing in `neoc_packages`: a package could name any library of the system with it.
-- **`neoc` compares the types with the library.** Both have one number, `neoc_module_types_v1` in the library. A build that fails has written the types already, but `neoc` does not take them
+- **`neoc` compares the types with the library.** The library has the number of its types, as `neoc_module_types_v1`, and `neoc` calculates it from `native.luau`. A build that fails has written the types already, but `neoc` does not take them
   for an older library.
 
 [The target](../requirements/CARGO-NATIVE-MODULES.md) says how that looks to an author. [A prototype](../prototypes/cargo-native-modules/README.md) shows that it works, and its bugs.

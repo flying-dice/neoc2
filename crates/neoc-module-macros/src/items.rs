@@ -134,12 +134,20 @@ impl Found {
                 }
                 return Ok(());
             }
-            // What they become is only known after this.
+            // It makes nothing where it is defined.
+            Item::Macro(item) if item.ident.is_some() => return Ok(()),
+            // What they become is only known after this. All know this one, which has a `pub` for what is public.
             Item::Macro(item) => {
-                if let Some(public) = find_public(item.mac.tokens.clone()) {
+                let path = &item.mac.path;
+                let is_thread_local = path
+                    .segments
+                    .last()
+                    .is_some_and(|last| last.ident == "thread_local");
+                let is_private = find_public(item.mac.tokens.clone()).is_none();
+                if !(is_thread_local && is_private) {
                     let message = "this does not see what a macro makes, so scripts would not get it. \
-                                   Write the function out, or make it private";
-                    self.refuse(&item.attrs, place, public, message);
+                                   Put it outside of this module, and write functions here that use it";
+                    self.refuse(&item.attrs, place, path.span(), message);
                 }
                 return Ok(());
             }

@@ -144,7 +144,7 @@ fn succeed(mut command: Command) -> String {
 
 fn library_of(module: &Path) -> PathBuf {
     let location = fs::read_to_string(module.join("native.library")).unwrap();
-    module.join(location.lines().next().unwrap())
+    module.join(location)
 }
 
 /// Runs a script for which `own` is the module in this folder. Returns what it prints.
@@ -413,7 +413,15 @@ const REFUSED: &[(&str, &str)] = &[
         "scripts cannot get a foreign item",
     ),
     (
-        "macro_rules! make { () => { pub fn made() {} } }",
+        "include!(\"more.rs\");",
+        "this does not see what a macro makes",
+    ),
+    (
+        "macro_rules! make { () => { pub fn made() {} } } make!();",
+        "this does not see what a macro makes",
+    ),
+    (
+        "thread_local! { pub static COUNT: u32 = 1; }",
         "this does not see what a macro makes",
     ),
     (
@@ -492,6 +500,7 @@ fn what_cannot_be_offered_is_an_error_at_its_place() {
     let lines = REFUSED.iter().enumerate();
     let lines = lines.map(|(index, (line, _))| format!("    pub mod m{index} {{ {line} }}"));
     let project = Project::new("refused", &lines.collect::<Vec<_>>().join("\n"));
+    project.write("src/more.rs", "pub fn more() {}");
     refuses(&project, REFUSED);
     for refused in REFUSED_BY_RUSTC {
         project.write_module(refused.0);
@@ -622,17 +631,17 @@ fn a_build_without_a_change_does_nothing() {
         assert!(!text.contains("Compiling"), "{text}");
     }
     // P5: what is gone comes back.
-    for name in ["native.luau", "native.library"] {
-        let before = fs::read_to_string(project.module().join(name)).unwrap();
-        fs::remove_dir_all(project.module()).unwrap();
+    let names = ["native.luau", "native.library"];
+    let read = || names.map(|name| fs::read_to_string(project.module().join(name)).unwrap());
+    let before = read();
+    for name in names {
+        fs::remove_file(project.module().join(name)).unwrap();
         project.build_well(&[]);
-        assert_eq!(
-            fs::read_to_string(project.module().join(name)).unwrap(),
-            before
-        );
+        assert_eq!(read(), before);
     }
-    fs::remove_file(project.module().join("native.luau")).unwrap();
+    fs::remove_dir_all(project.module()).unwrap();
     project.build_well(&[]);
+    assert_eq!(read(), before);
     project.run("assert(own.one() == 1)");
     let text = project.build_well(&[]);
     assert!(!text.contains("Compiling"), "{text}");
@@ -673,10 +682,12 @@ fn the_types_fit_the_library() {
             "{problem}"
         );
     }
-    // As on Windows, which deletes none that a program has loaded.
+    // As on Windows, which deletes none that a program has loaded. What counts is what the file with the types says.
     fs::write(&library, good).unwrap();
     let problem = run(&project.module(), "").unwrap_err();
     assert!(problem.contains("built with other types"), "{problem}");
+    fs::write(project.module().join("native.luau"), &before).unwrap();
+    project.run("assert(own.one() == 1)");
 
     // Another build of the same library, and back. Cargo has both.
     project.write_module("pub fn one() -> u32 { 1 }\n#[cfg(feature = \"more\")] pub fn more() {}");

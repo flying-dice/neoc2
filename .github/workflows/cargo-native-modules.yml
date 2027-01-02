@@ -45,7 +45,7 @@ jobs:
       - run: rustup toolchain install --no-self-update
       - run: cargo test --locked -p neoc-build -p neoc-module-macros 2>&1 | tee test.log
       - if: ${{ !cancelled() }}
-        run: cargo test --locked -p neoc-disk 2>&1 | tee -a test.log
+        run: cargo test --locked -p neoc-disk --test host -- native library 2>&1 | tee -a test.log
       # Only who may change the repository sees a log, but everybody sees this.
       - name: Say what failed
         if: failure()

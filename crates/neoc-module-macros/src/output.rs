@@ -1,10 +1,7 @@
 //! Writes the types, and where the library is, into the folder that `neoc_build::setup()` names.
 
 use std::{
-    collections::hash_map::DefaultHasher,
-    env, fs,
-    hash::{Hash, Hasher},
-    io,
+    env, fs, io,
     path::{Component, Path, PathBuf},
     time::{Duration, SystemTime},
 };
@@ -24,11 +21,15 @@ const LOCATION: &str = "native.library";
 /// What each marker begins with.
 const MARKERS: &str = ".build-";
 
+/// As `neoc_module::files::number_of_types`, which needs this crate. What neoc loads in the tests of `neoc-build` shows that both agree.
+fn number(types: &str) -> u64 {
+    let add = |number: u64, byte: u8| (number ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    types.bytes().fold(0xcbf2_9ce4_8422_2325, add)
+}
+
 /// Writes the types if this build makes a library. The number tells them from others, and the library has it too.
 pub fn write(types: &str) -> syn::Result<u64> {
-    let mut hasher = DefaultHasher::new();
-    types.hash(&mut hasher);
-    let id = hasher.finish();
+    let id = number(types);
     let failed = |message: String| Error::new(Span::call_site(), message);
     let settings = [FOLDER, MARKER, LIBRARY].map(|name| env::var(name).ok());
     let [Some(folder), Some(marker), Some(library)] = settings else {
@@ -38,7 +39,7 @@ pub fn write(types: &str) -> syn::Result<u64> {
     let arguments = Arguments::of_rustc().map_err(|error| failed(error.to_string()))?;
     if let Some(library) = arguments.library(&library) {
         let folder = Path::new(&folder);
-        write_files(folder, &marker, types, &library, id).map_err(|error| {
+        write_files(folder, &marker, types, &library).map_err(|error| {
             let message = format!(
                 "cannot write the Luau types into {}: {error}",
                 folder.display()
@@ -49,13 +50,7 @@ pub fn write(types: &str) -> syn::Result<u64> {
     Ok(id)
 }
 
-fn write_files(
-    folder: &Path,
-    marker: &str,
-    types: &str,
-    library: &Path,
-    id: u64,
-) -> io::Result<()> {
+fn write_files(folder: &Path, marker: &str, types: &str, library: &Path) -> io::Result<()> {
     fs::create_dir_all(folder)?;
     // Another build, such as with other features, sees from this that the types are no longer its own.
     for entry in fs::read_dir(folder)? {
@@ -70,7 +65,7 @@ fn write_files(
         .to_str()
         .ok_or_else(|| io::Error::other(format!("the path {} is not UTF-8", library.display())))?;
     put(&folder.join(TYPES), types)?;
-    put(&folder.join(LOCATION), &format!("{location}\n{id:016x}\n"))?;
+    put(&folder.join(LOCATION), location)?;
     put(&folder.join(marker), "")
 }
 

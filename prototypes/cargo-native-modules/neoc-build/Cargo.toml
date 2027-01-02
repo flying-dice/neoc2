@@ -1,5 +1,6 @@
 [package]
-name = "neoc-build"
+# Not `neoc-build`: who depends on this repository by git would get this one.
+name = "neoc-build-prototype"
 version = "0.1.0"
 edition = "2024"
 [dependencies]

@@ -120,11 +120,14 @@ fn generate(out: &Path, module: &Path) -> Result<(), Box<dyn Error>> {
         fs::copy(checkout.join("Cargo.lock"), plan.join("Cargo.lock"))?;
     }
 
+    let generator = checkout.join("target/prototype");
     run(Command::new(env::var("CARGO")?)
         .args(["build", "-q", "-p", "module-bindgen"])
         .current_dir(&checkout)
+        // Cargo holds the folder of the build around this one.
+        .env("CARGO_TARGET_DIR", &generator)
         .env("CARGO_PROFILE_DEV_DEBUG", "false"))?;
-    run(Command::new(checkout.join("target/debug/module-bindgen"))
+    run(Command::new(generator.join("debug/module-bindgen"))
         .current_dir(&plan)
         .env("CARGO_TARGET_DIR", checkout.join("target/plan"))
         .args([

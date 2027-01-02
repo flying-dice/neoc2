@@ -43,11 +43,9 @@ fn try_setup() -> Result<(), Box<dyn Error>> {
     let marker = format!(".build-{:016x}", hasher.finish());
 
     // The attribute writes these. If one is gone, cargo builds the library again.
-    println!("cargo::rerun-if-changed={}", utf8(&folder.join(&marker))?);
-    println!(
-        "cargo::rerun-if-changed={}",
-        utf8(&folder.join("native.luau"))?
-    );
+    for name in [&*marker, "native.luau", "native.library"] {
+        println!("cargo::rerun-if-changed={}", utf8(&folder.join(name))?);
+    }
     println!("cargo::rerun-if-changed=Cargo.toml");
     println!("cargo::rustc-env=NEOC_MODULE_FOLDER={}", utf8(&folder)?);
     println!("cargo::rustc-env=NEOC_MODULE_MARKER={marker}");

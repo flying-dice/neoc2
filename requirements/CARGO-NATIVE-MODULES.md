@@ -121,7 +121,8 @@ A panic is an error for the script, and does not end the program.
 The `code` of an error is the one that it has as a `neoc_module::ErrorCode`. Without that it is the name of its `kind()`, or else [of its type](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md).
 An error needs a message, so it implements `Display`.
 
-Anything else that is `pub` is an error of the compiler at its place. What only the library uses is private or `pub(crate)`:
+Anything else that is `pub` is an error of the compiler at its place. What only the library uses is private or `pub(crate)`.
+So is a macro that is called in the module, as the attribute does not see what it makes. Call it outside of the module:
 
 ```text
 error: scripts have no type for this. If it is another name for one that they have, write that one

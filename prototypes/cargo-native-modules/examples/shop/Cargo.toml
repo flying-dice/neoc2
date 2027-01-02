@@ -7,7 +7,7 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [build-dependencies]
-neoc-build = { path = "../../neoc-build" }
+neoc-build = { package = "neoc-build-prototype", path = "../../neoc-build" }
 
 [dependencies]
 neoc-rs = { path = "../../neoc-rs" }

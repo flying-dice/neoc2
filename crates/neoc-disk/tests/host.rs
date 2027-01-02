@@ -299,14 +299,13 @@ fn a_library_can_be_elsewhere_but_not_for_a_package() {
             found.map(|library| library.map(|library| library.path))
         };
         let built = Path::new("built/libpears.so").canonicalize().unwrap();
-        let number = "00000000000000ff";
-        let right = format!("../../../built/libpears.so\n{number}\n");
-        assert_eq!(find("target/neoc/pears", &right), Ok(Some(built.clone())));
-        let full = format!("{}\n{number}\n", built.display());
+        let right = "../../../built/libpears.so";
+        assert_eq!(find("target/neoc/pears", right), Ok(Some(built.clone())));
+        let full = built.to_str().unwrap().to_owned();
         assert_eq!(find("target/neoc/pears", &full), Ok(Some(built)));
         // A package could name any library of the system.
         assert_eq!(find(installed, &full), Ok(None));
-        for broken in ["", "../../../built/libpears.so\n", "libgone.so\nff\n"] {
+        for broken in ["", "libgone.so"] {
             let error = find("target/neoc/pears", broken).unwrap_err();
             assert!(error.contains("Run `cargo build`"), "{error}");
         }
