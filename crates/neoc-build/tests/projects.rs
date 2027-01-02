@@ -742,22 +742,31 @@ fn host() -> String {
 #[test]
 fn the_example_does_what_it_says() {
     let example = Path::new(WORKSPACE).join("examples/shop");
-    let mut cargo = Command::new(env!("CARGO"));
-    cargo.args(["build", "--locked", "--target-dir", TARGET]);
-    succeed({
-        cargo.current_dir(&example);
-        cargo
-    });
-    let script = fs::read_to_string(example.join("main.luau")).unwrap();
+    let read = |name: &str| fs::read_to_string(example.join(name)).unwrap();
+    let project = Project::new("shop", "");
+    let crates = Path::new(WORKSPACE).join("crates").canonicalize().unwrap();
+    // TOML takes `/` in a path on every system, but Windows not behind the start of a full path that it gives.
+    let crates = crates
+        .to_str()
+        .unwrap()
+        .replace("\\\\?\\", "")
+        .replace('\\', "/");
+    project.write(
+        "Cargo.toml",
+        &read("Cargo.toml").replace("../../crates", &crates),
+    );
+    project.write("build.rs", &read("build.rs"));
+    project.write("src/lib.rs", &read("src/lib.rs"));
+    project.build_well(&[]);
+    let script = read("main.luau");
     let expected = script.lines().filter_map(|line| line.split_once("--> "));
     let expected: Vec<_> = expected.map(|(_, printed)| printed).collect();
-    let module = Path::new(TARGET).join("debug/neoc/shop");
-    let script = script.replace("../../target/debug/neoc/shop/native", "../shop/native");
+    let script = script.replace("./target/debug/neoc/shop/native", "../shop/native");
     let print = "local function print(...)
     local all = table.pack(...)
     for index = 1, all.n do all[index] = tostring(all[index]) end
     note(table.concat(all, ' '))
 end\n";
-    let printed = run_beside(&module, &format!("{print}{script}"));
+    let printed = run_beside(&project.module(), &format!("{print}{script}"));
     assert_eq!(printed.unwrap(), expected);
 }

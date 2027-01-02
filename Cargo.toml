@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/app-databases", "crates/luau-analyze", "crates/luau-sys", "crates/luau-vm", "crates/minimal-host", "crates/module-bindgen", "crates/native-release", "crates/neoc-build", "crates/neoc-cli", "crates/neoc-disk", "crates/neoc-install", "crates/neoc-module", "crates/neoc-module-macros", "crates/neoc-packages", "crates/neocloud", "crates/neocloud-client", "crates/neocloud-mcp", "crates/orchard", "crates/orchard-native", "crates/orchard-picked-native", "crates/sqlx-module", "bench", "examples/shop"]
+members = ["crates/app-databases", "crates/luau-analyze", "crates/luau-sys", "crates/luau-vm", "crates/minimal-host", "crates/module-bindgen", "crates/native-release", "crates/neoc-build", "crates/neoc-cli", "crates/neoc-disk", "crates/neoc-install", "crates/neoc-module", "crates/neoc-module-macros", "crates/neoc-packages", "crates/neocloud", "crates/neocloud-client", "crates/neocloud-mcp", "crates/orchard", "crates/orchard-native", "crates/orchard-picked-native", "crates/sqlx-module", "bench"]
 # Without `module-bindgen`: on Windows, rustc's own libraries do not link with `lto`. Nobody needs the bindgen as a
 # release build, since rustc does the work. And without `luau-analyze`, which only its tests run, `orchard`,
 # `orchard-native`, `orchard-picked-native` and `minimal-host`, which are only for tests, and the program `native-release`,

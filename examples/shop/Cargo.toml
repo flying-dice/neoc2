@@ -12,3 +12,7 @@ neoc-build = { path = "../../crates/neoc-build" }
 
 [dependencies]
 neoc-module = { path = "../../crates/neoc-module" }
+
+# A project of its own, as yours is, and no part of the workspace around it. The folder of its module, `target/debug/neoc`, would be in the way of the
+# program `neoc` there.
+[workspace]

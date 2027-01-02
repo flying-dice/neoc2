@@ -1,6 +1,6 @@
 --!strict
--- From the folder of this repository: cargo build -p shop && neoc --allow shop examples/shop/main.luau
-local shop = require("../../target/debug/neoc/shop/native")
+-- cargo build && neoc --allow shop main.luau
+local shop = require("./target/debug/neoc/shop/native")
 
 print(shop.first_word("red pears")) --> red
 

@@ -1,4 +1,4 @@
-//! A native module for neoc. `cargo build -p shop` makes it, and `main.luau` uses it.
+//! A native module for neoc. `cargo build` makes it, and `main.luau` uses it.
 
 #[neoc_module::module]
 mod shop {
