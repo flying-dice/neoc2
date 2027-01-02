@@ -48,9 +48,14 @@ def verify_index(repo, digest, revision, version):
         assert_equal(config["config"]["User"], "65532:65532")
 
 
+def commit_tag(revision, version):
+    # The same source can be stamped and released under several versions.
+    return f"neoc2-{revision}-{version}"
+
+
 def prepare(repo, name, revision, version):
     # Never replace an existing release or commit index on retries.
-    existing = {index["digest"] for tag in (version, "v" + version, "neoc2-" + revision)
+    existing = {index["digest"] for tag in (version, "v" + version, commit_tag(revision, version))
                 if (index := inspect(f"{repo}:{tag}", optional=True))}
     if len(existing) > 1:
         raise SystemExit(f"Conflicting tags on {repo}")
@@ -89,7 +94,7 @@ def publish(namespace, tag, revision):
         images[repo] = prepare(repo, name, revision, tag[1:])
     assert_equal(revision_for(tag), revision)
     for repo, digest in images.items():
-        for alias in ("neoc2-" + revision, tag[1:], tag):
+        for alias in (commit_tag(revision, tag[1:]), tag[1:], tag):
             promote(repo, digest, alias)
     if api("releases/latest")["tag_name"] == tag:
         for repo, digest in images.items():

@@ -93,7 +93,7 @@ jobs:
         registry: ${{ fromJSON(needs.resolve.outputs.registries) }}
     concurrency:
       group: publish-images-${{ matrix.registry }}
-      cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with: { persist-credentials: false }

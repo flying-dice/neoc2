@@ -7,6 +7,9 @@ import image_publish as images
 
 
 class ReleaseImages(unittest.TestCase):
+    def test_two_releases_from_one_revision(self):
+        self.assertNotEqual(images.commit_tag("abc", "0.0.3"), images.commit_tag("abc", "0.0.4"))
+
     def test_only_stable_versions(self):
         for tag in ("v1.0.0-rc.1", "main", "1.0.0", "v1.0"):
             with self.subTest(tag=tag), self.assertRaises(SystemExit):
@@ -21,7 +24,7 @@ class ReleaseImages(unittest.TestCase):
         self.assertEqual(promote.call_args_list, [
             call("hub/" + name, digest, tag)
             for name, digest in (("neoc", "one"), ("neocloud", "two"))
-            for tag in ("neoc2-abc", "0.0.3", "v0.0.3")
+            for tag in ("neoc2-abc-0.0.3", "0.0.3", "v0.0.3")
         ])
 
     @patch.object(images, "promote")
