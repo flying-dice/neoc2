@@ -35,3 +35,4 @@ The driver [links rustc](2026-12-24-ask-rustc-what-a-crate-offers.md), so it has
 - The first build of `std` took 2 minutes on a clean machine with 5 processors, and another one without changes 1 second. The `target` folder had 740 MB.
 - From crates.io, a dependency has no checkout around it. Publishing there needs the generator and `luau-vm` as crates of their own.
 - The bindings are for the system that is built for. One types file for a package with several systems is still to come.
+- The first build of a project needs the network, also if the project has its crates in a folder (`cargo vendor`): the generator has crates of its own.
