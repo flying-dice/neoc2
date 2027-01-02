@@ -1,0 +1,249 @@
+# Native modules with cargo
+
+A Rust developer makes a library for `neoc` as they make any other: a cargo project, and `cargo build`. What comes out is a native module with its Luau types, which a script can load
+at once. It is the experience of [napi-rs](https://napi.rs/) for Node.js and [PyO3](https://pyo3.rs/) for Python.
+
+This is the target. [A prototype](../prototypes/cargo-native-modules/README.md) does most of it, and has the list of bugs. What is marked **not yet** is missing there.
+
+## What an author can count on
+
+1. **Cargo is enough.** `cargo build`, `cargo build --release` and `cargo build --target ..` do all of it. No other program is installed, and none is started by hand.
+2. **The library and its types come together**, from one build, and always agree.
+3. **Functions of one's own and a whole crate go the same way**, and can be in one library.
+4. **Nobody writes Luau types, or a list of functions, by hand.**
+5. **Nothing is missing in silence.** What cannot be offered is an error at that place, or in the report of an exported crate.
+6. **It works for another system**, without running anything that was built for it.
+
+## Start a project
+
+`Cargo.toml`:
+
+```toml
+[package]
+name = "shop"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[build-dependencies]
+neoc-build = "0.1"
+
+[dependencies]
+neoc-rs = "0.1"
+```
+
+`build.rs`:
+
+```rust
+fn main() {
+    neoc_build::setup();
+}
+```
+
+`src/lib.rs`:
+
+```rust
+#[neoc_rs::module]
+mod shop {
+    /// The first word of a text.
+    pub fn first_word(text: &str) -> Option<&str> {
+        text.split_whitespace().next()
+    }
+
+    /// Reads a whole file.
+    pub fn read(path: &str) -> std::io::Result<String> {
+        std::fs::read_to_string(path)
+    }
+}
+```
+
+Then:
+
+```bash
+cargo build
+```
+
+That writes:
+
+```text
+target/debug/neoc/shop/native.luau
+target/debug/neoc/shop/native.so      (native.dylib on macOS, native.dll on Windows)
+```
+
+`native.luau` has the types, with the author's documentation:
+
+```luau
+--- The first word of a text.
+first_word: (text: string) -> string?,
+--- Reads a whole file.
+read: (path: string) -> string,
+```
+
+A script can load the folder from there, while the author works on it:
+
+```luau
+local shop = require("./target/debug/neoc/shop/native")
+
+print(shop.first_word("red pears")) -- red
+
+local ok, problem = pcall(shop.read, "missing")
+print(problem.code) -- not_found
+```
+
+```bash
+neoc --allow shop main.luau
+```
+
+## What a function can take and give
+
+| Rust | Luau |
+|---|---|
+| `bool` | `boolean` |
+| `f64`, and whole numbers of up to 32 bits, `usize` and `isize` | `number` |
+| `u64`, `i64` | `u64`, `i64`: **not yet** |
+| `&str`, `String`, `&[u8]`, `Vec<u8>` | `string` |
+| `Cow<str>`, as a result | `string`, so far only with an exported crate |
+| `Vec<String>`, `Vec<&str>` | `{string}` |
+| `Option<T>` | `T?`, and a last argument can be left out |
+| `(A, B)`, as a result | two results |
+| `Result<T, E>` | `T`, or an error with a `code` and a `message` |
+| a type of the exported crate | an object with its methods |
+| a type of one's own | an object with its methods: **not yet** |
+| `async fn` | the script waits, and its other tasks go on: **not yet** |
+
+A panic is an error for the script, and does not end the program.
+
+Anything else is an error of the compiler at the type:
+
+```text
+error: scripts have no type for this, or it has a name of its own: write the type out
+ --> src/lib.rs:4:34
+  |
+4 |         pub fn to_text(&self) -> std::time::Duration {
+  |                                  ^^^^^^^^^^^^^^^^^^^
+```
+
+## Export a whole crate
+
+An author need not write a function for each that exists already. This is all of `std`:
+
+```toml
+[package.metadata.neoc]
+export = "std"
+```
+
+Another crate also is a dependency, with the features that the author wants:
+
+```toml
+[package.metadata.neoc]
+export = "uuid"
+
+[dependencies]
+neoc-rs = "0.1"
+uuid = { version = "1", features = ["v4"] }
+```
+
+With nothing to add, `src/lib.rs` is one line:
+
+```rust
+neoc_rs::export_crate!();
+```
+
+The build script has [`module-bindgen`](MODULE-BINDGEN.md) plan the crate, which asks rustc what is in it. No macro could: it only sees the text that it is given. So an exported
+crate needs the version of Rust that the bindgen was made for, and the project says so in `rust-toolchain.toml`:
+
+```toml
+[toolchain]
+channel = "1.100.0"
+components = ["rustc-dev"]
+```
+
+A library without an exported crate needs neither.
+
+Next to the other two files is `native.md` then: every public item, and for each that scripts do not get, why not. `[package.metadata.module-bindgen]` can
+[leave out](MODULE-BINDGEN.md#leave-out-functions) functions, as now.
+
+## Add to an exported crate
+
+What a crate cannot give to scripts as it is, the author writes in the same library. An `impl` of one of its types adds methods, and a function goes to the top:
+
+```rust
+#[neoc_rs::module]
+mod extra {
+    impl regex::Regex {
+        /// The first match.
+        pub fn find<'t>(&self, text: &'t str) -> Option<&'t str> {
+            self.find(text).map(|found| found.as_str())
+        }
+
+        /// Ignores the case of letters.
+        pub fn ignoring_case(pattern: &str) -> Result<regex::Regex, regex::Error> {
+            regex::RegexBuilder::new(pattern).case_insensitive(true).build()
+        }
+    }
+
+    /// Whether the pattern matches, without a `Regex` to keep.
+    pub fn matches(pattern: &str, text: &str) -> Result<bool, regex::Error> {
+        Ok(regex::Regex::new(pattern)?.is_match(text))
+    }
+}
+```
+
+A script cannot tell who wrote which:
+
+```luau
+local re = regex.Regex.new("(\\w+)@(\\w+)")
+print(re:find("to ada@home now")) -- ada@home, by hand
+print(re:is_match("a@b"))         -- true, from the crate
+```
+
+- **The author's function wins** over one of the crate with the same name, in the library and in the types.
+- `self.find(..)` in such a method is Rust's own `find`, not the method itself.
+- A type is named by its path from the crate, as in `regex::bytes::Regex`. A path that is not there is an error.
+- The module replaces the line `neoc_rs::export_crate!();`.
+
+## Build for other systems
+
+As with any Rust project: the target, and a linker for it.
+
+```toml
+# .cargo/config.toml
+[target.aarch64-unknown-linux-gnu]
+linker = "aarch64-linux-gnu-gcc"
+```
+
+```bash
+rustup target add aarch64-unknown-linux-gnu
+```
+
+```bash
+cargo build --release --target aarch64-unknown-linux-gnu
+```
+
+The module is in `target/aarch64-unknown-linux-gnu/release/neoc/shop/`. The types say what that system has, and not what the one has on which it is built.
+
+**Not yet:** one `native.luau` for several systems, as `module-bindgen --target A --target B` writes now. With one build for each system, something has to join them.
+
+## Publish it
+
+**Not yet.** [`neoc package build` and `publish`](features/036-publish-a-package.feature) take the output of cargo as it is. The author writes `loom.config.luau` and no `native.luau`.
+This is a step after the build. Nobody needs it to make or try a module.
+
+## Done when
+
+- [ ] A new project with the three files above builds on Linux, macOS and Windows, and a script loads the result.
+- [ ] It builds for each of the six systems in `rust-toolchain.toml`, from one of them.
+- [ ] A change to `src/lib.rs` or `Cargo.toml` changes both files, and a build without a change does nothing.
+- [ ] `std` and a crate from crates.io can be exported, and added to.
+- [ ] Everything that the attribute cannot offer is an error that says where and why.
+- [ ] The bugs P1 to P13 of [the prototype](../prototypes/cargo-native-modules/README.md#bugs-of-the-prototype) each have a test.
+- [ ] Of the gaps B1 to B9, each is closed, or a document says why it stays.
+
+## Open questions
+
+- **Names.** `neoc-rs` could be part of `neoc-module`, so that an author has one crate less to know.
+- **Where the bindgen comes from.** A build script has to get it somehow: as a dependency that links rustc, or built by the script once for each version of Rust. The prototype does the second, in this checkout.
+- **Does planning need Luau?** It builds `luau-vm`, and with it Luau's C++, which is most of the first build of an exported crate. Only the traits are asked.
+- **How much of `std`** should scripts see by default?

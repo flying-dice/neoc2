@@ -1,0 +1,17 @@
+[package]
+name = "uuid-all"
+version = "0.1.0"
+edition = "2024"
+
+[package.metadata.neoc]
+export = "uuid"
+
+[lib]
+crate-type = ["cdylib"]
+
+[build-dependencies]
+neoc-build = { path = "../../neoc-build" }
+
+[dependencies]
+neoc-rs = { path = "../../neoc-rs" }
+uuid = { version = "1", features = ["v4", "v7"] }
