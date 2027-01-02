@@ -62,17 +62,21 @@ fn try_to_bind(crate_name: &str) -> Outcome {
     generator.write_native_module(&package, &out, crate_name)?;
     let source = fs::read_to_string(out.join("native.rs"))?;
     fs::write(out.join(BINDINGS), as_module(&source))?;
-    project.watch();
+    project.watch(&out);
     Ok(())
 }
 
-/// An `include!` takes no attributes for the whole file, which the source starts with.
+/// What `include!` takes in the place of the whole file: no attributes for all of it. The crates stay outside of the module, because
+/// `::alloc` only leads to one that is declared there.
 fn as_module(source: &str) -> String {
     let (attributes, rest): (Vec<_>, Vec<_>) =
         source.lines().partition(|line| line.starts_with("#!["));
+    let (crates, rest): (Vec<_>, Vec<_>) = rest
+        .into_iter()
+        .partition(|line| line.starts_with("extern crate "));
     let attributes = attributes.join("\n").replace("#![", "#[");
-    let rest = rest.join("\n");
-    format!("{attributes}\nmod neoc_bindings {{\n{rest}\n}}\n")
+    let [crates, rest] = [crates, rest].map(|lines| lines.join("\n"));
+    format!("{crates}\n{attributes}\nmod neoc_bindings {{\n{rest}\n}}\n")
 }
 
 /// Cargo sets it for every build script.
@@ -88,9 +92,8 @@ mod tests {
 
     #[test]
     fn what_is_for_the_whole_file_is_for_the_module() {
-        let source = "// Generated.\n#![allow(warnings)]\n\nstruct Held;\n";
-        let expected =
-            "#[allow(warnings)]\nmod neoc_bindings {\n// Generated.\n\nstruct Held;\n}\n";
+        let source = "// Generated.\n#![allow(warnings)]\n\nextern crate alloc;\n\nstruct Held;\n";
+        let expected = "extern crate alloc;\n#[allow(warnings)]\nmod neoc_bindings {\n// Generated.\n\n\nstruct Held;\n}\n";
         assert_eq!(as_module(source), expected);
     }
 }

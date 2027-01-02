@@ -21,12 +21,15 @@ pub fn check() -> Outcome {
         )
         .into());
     }
-    let libraries = Path::new(&ask_rustc("--print=sysroot")?)
+    let installed = Path::new(&ask_rustc("--print=sysroot")?)
         .join("lib/rustlib")
-        .join(variable("HOST")?)
-        .join("lib");
-    for (component, library) in [("rustc-dev", "rustc_middle-"), ("llvm-tools", "LLVM")] {
-        if !has_library(&libraries, library) {
+        .join(variable("HOST")?);
+    // Each has these on every system.
+    for (component, folder, file) in [
+        ("rustc-dev", "lib", "librustc_middle-"),
+        ("llvm-tools", "bin", "llvm-ar"),
+    ] {
+        if !has_file(&installed.join(folder), file) {
             return Err(format!(
                 "Rust {wanted} lacks the component {component}, which neoc-build needs\n\
                  run `rustup component add --toolchain {wanted} rustc-dev llvm-tools`, or write a rust-toolchain.toml into \
@@ -55,10 +58,10 @@ fn ask_rustc(question: &str) -> Outcome<String> {
     Ok(String::from_utf8(output.stdout)?.trim().to_owned())
 }
 
-fn has_library(folder: &Path, name: &str) -> bool {
+fn has_file(folder: &Path, start: &str) -> bool {
     fs::read_dir(folder).is_ok_and(|files| {
         files
             .flatten()
-            .any(|file| file.file_name().to_string_lossy().contains(name))
+            .any(|file| file.file_name().to_string_lossy().starts_with(start))
     })
 }

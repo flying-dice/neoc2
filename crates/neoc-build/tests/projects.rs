@@ -56,15 +56,18 @@ impl Project {
         fs::write(file, text).unwrap();
     }
 
-    fn build(&self) -> Output {
+    fn build(&self, arguments: &[&str]) -> Output {
         let mut cargo = Command::new(env!("CARGO"));
-        cargo.arg("build").current_dir(self.0.path());
+        cargo
+            .arg("build")
+            .args(arguments)
+            .current_dir(self.0.path());
         cargo.env("CARGO_TARGET_DIR", self.path("target"));
         cargo.output().unwrap()
     }
 
-    fn build_well(&self) {
-        let output = self.build();
+    fn build_well(&self, arguments: &[&str]) {
+        let output = self.build(arguments);
         assert!(output.status.success(), "{}", stderr(&output));
     }
 
@@ -163,7 +166,7 @@ fn neoc_module() -> String {
 #[test]
 fn scripts_get_all_of_std() {
     let project = Project::new("std", &neoc_module());
-    project.build_well();
+    project.build_well(&[]);
     project.run("assert(bound.cmp.max('pear', 'plum') == 'plum')");
     project.has_what_module_bindgen_writes("std", &neoc_module());
 }
@@ -181,48 +184,69 @@ fn a_package_leaves_out_what_it_does_not_want_of_a_crate() {
         &left_out[start..end]
     );
     let project = Project::new("orchard", &dependencies);
-    project.build_well();
+    project.build_well(&[]);
     project.run("assert(bound.double(4) == 8) assert(bound.greeting == nil)");
     project.has_what_module_bindgen_writes("orchard", &dependencies);
 }
 
 #[test]
-fn a_change_to_a_crate_of_my_own_reaches_scripts() {
+fn scripts_get_alloc() {
+    let project = Project::new("alloc", &neoc_module());
+    // Older projects find all crates from the top of their own only.
+    let manifest = fs::read_to_string(project.path("Cargo.toml")).unwrap();
+    project.write("Cargo.toml", &manifest.replace("'2024'", "'2015'"));
+    project.build_well(&[]);
+    project.run("assert(bound.vec.Vec.new():len() == 0)");
+}
+
+/// The crate is optional, is called another name, has its library beside `Cargo.toml`, and more features on another system. The project also
+/// uses a crate that links a library of C, beside another one that uses that too: cargo takes it only once.
+#[test]
+fn scripts_get_what_this_build_of_the_project_has() {
+    let other_system = if cfg!(windows) { "unix" } else { "windows" };
     let dependencies = format!(
-        "{}\nmarket = {{ path = 'shop', package = 'my-shop', default-features = false, features = ['sale'] }}",
+        "{}\nmarket = {{ path = 'shop', package = 'my-shop', default-features = false, optional = true }}\n\
+         rayon = '1'\nrayon-core = '1'\n\n\
+         [target.'cfg({other_system})'.dependencies]\nmarket = {{ path = 'shop', package = 'my-shop', features = ['elsewhere'] }}\n\n\
+         [features]\nstall = ['dep:market', 'market/sale']\n",
         neoc_module()
     );
     let project = Project::new("market", &dependencies);
     project.write(
         "shop/Cargo.toml",
-        "[package]\nname = 'my-shop'\nversion = '0.1.0'\nedition = '2024'\n\n[features]\ndefault = ['full']\nfull = []\nsale = []\n",
+        "[package]\nname = 'my-shop'\nversion = '0.1.0'\nedition = '2024'\n\n[lib]\npath = 'lib.rs'\n\n\
+         [features]\ndefault = ['full']\nfull = []\nsale = []\nelsewhere = []\n",
     );
-    let source = "#[cfg(feature = \"sale\")]\npub fn price() -> u32 { 3 }\n#[cfg(feature = \"full\")]\npub fn full_price() -> u32 { 4 }\n";
-    project.write("shop/src/lib.rs", source);
-    project.build_well();
-    project.run("assert(bound.price() == 3) assert(bound.full_price == nil)");
-
     project.write(
-        "shop/src/lib.rs",
-        "pub fn weight(of: u32) -> u32 { of * 2 }\n",
+        "shop/lib.rs",
+        "#[cfg(feature = \"sale\")]\npub fn price() -> u32 { 3 }\n\
+         #[cfg(feature = \"full\")]\npub fn full_price() -> u32 { 4 }\n\
+         #[cfg(feature = \"elsewhere\")]\npub fn far() -> u32 { 5 }\n",
     );
-    project.build_well();
-    project.run("assert(bound.weight(4) == 8) assert(bound.price == nil)");
-
-    // These fail before anything is generated, so they use the project that is there.
-    project.write(
-        "build.rs",
-        "fn main() {\n    neoc_build::bind(\"stall\");\n}\n",
-    );
-    let output = project.build();
+    let output = project.build(&[]);
     assert!(!output.status.success());
-    let expected = "the project does not use a crate `stall`: run `cargo add stall`, or correct its name in build.rs";
+    let expected = "the project does not use a crate `market`: run `cargo add market`, or correct its name in build.rs. If it is optional, its feature is not on";
     assert!(stderr(&output).contains(expected), "{}", stderr(&output));
+
+    let stall = ["--features", "stall"];
+    project.build_well(&stall);
+    project
+        .run("assert(bound.price() == 3) assert(bound.full_price == nil) assert(bound.far == nil)");
+
+    project.write("shop/lib.rs", "pub fn weight(of: u32) -> u32 { of * 2 }\n");
+    project.build_well(&stall);
+    project.run("assert(bound.weight(4) == 8) assert(bound.price == nil)");
+    let output = project.build(&stall);
+    assert!(
+        !stderr(&output).contains("Compiling"),
+        "nothing changed: {}",
+        stderr(&output)
+    );
 }
 
 #[test]
 fn a_project_without_neoc_module_is_told_to_add_it() {
-    let output = Project::new("std", "").build();
+    let output = Project::new("std", "").build(&[]);
     assert!(!output.status.success());
     let expected = "the project needs `neoc-module` in its `dependencies`";
     assert!(stderr(&output).contains(expected), "{}", stderr(&output));

@@ -2,7 +2,7 @@
 
 use std::{
     collections::BTreeSet,
-    env,
+    env, fs,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -12,102 +12,77 @@ use serde_json::Value;
 use crate::{Outcome, variable};
 
 pub struct Project {
-    pub folder: PathBuf,
+    folder: PathBuf,
     metadata: Value,
-}
-
-/// A crate that the project uses, in the version that cargo has chosen, and declared as the project does.
-pub struct Dependency<'a> {
-    /// Its name in the code of the project.
-    pub name: &'a str,
-    /// What the project calls it in `Cargo.toml`.
-    pub key: &'a str,
-    /// Its name in `Cargo.toml` of its own.
-    pub package: &'a str,
-    pub folder: &'a Path,
-    pub features: Vec<&'a str>,
-    pub has_default_features: bool,
 }
 
 impl Project {
     pub fn of_build_script() -> Outcome<Self> {
         let folder = PathBuf::from(variable("CARGO_MANIFEST_DIR")?);
-        let mut cargo = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-        cargo.args(["metadata", "--format-version=1", "--filter-platform"]);
-        cargo.arg(variable("TARGET")?).current_dir(&folder);
-        let output = cargo.stderr(Stdio::inherit()).output()?;
-        if !output.status.success() {
-            return Err(format!("`cargo metadata` ended with {}", output.status).into());
-        }
-        let metadata = serde_json::from_slice(&output.stdout)?;
-        Ok(Self { folder, metadata })
+        // Which features are on, the metadata cannot know. It is asked twice, since only it knows how they are written.
+        let without_features = metadata(&folder, &["--no-deps"])?;
+        let project = Self {
+            metadata: without_features,
+            folder,
+        };
+        let features = project.active_features().join(",");
+        let target = variable("TARGET")?;
+        let arguments = [
+            "--no-default-features",
+            "--features",
+            &features,
+            "--filter-platform",
+            &target,
+        ];
+        let metadata = metadata(&project.folder, &arguments)?;
+        Ok(Self {
+            metadata,
+            ..project
+        })
     }
 
-    /// Where cargo keeps which version of each crate the project has.
-    pub fn lock_file(&self) -> PathBuf {
+    /// As its `Cargo.toml` says, with what it has of its workspace.
+    pub fn manifest(&self) -> &Value {
+        self.package(self.id()).unwrap_or(&Value::Null)
+    }
+
+    /// The folder with the `Cargo.toml` of the workspace, which is the project itself if it is in none.
+    pub fn workspace(&self) -> &Path {
         let root = self.metadata["workspace_root"].as_str();
-        root.map_or(self.folder.clone(), PathBuf::from)
-            .join("Cargo.lock")
+        root.map_or(&self.folder, Path::new)
     }
 
-    /// What the project leaves out, as `module-bindgen` reads it, or `null`.
-    pub fn left_out(&self) -> &Value {
-        self.package(self.id()).map_or(
-            &Value::Null,
-            |package| &package["metadata"]["module-bindgen"],
-        )
-    }
-
-    /// Those of its code. Crates of build scripts and tests do not count.
-    ///
-    /// The features are only what the project asks for. Cargo's metadata also says which are on, but for all members of a
-    /// workspace together, with the default ones of each, and a build has others.
-    pub fn dependencies(&self) -> Vec<Dependency<'_>> {
-        let is_of_code =
-            |dependency: &&Value| list(&dependency["dep_kinds"]).any(|kind| kind["kind"].is_null());
-        let node = self.node(self.id());
-        let used = node.into_iter().flat_map(|node| list(&node["deps"]));
-        used.filter(is_of_code)
-            .filter_map(|used| self.as_declared(used))
+    /// Those that this build has, without `default`.
+    pub fn active_features(&self) -> Vec<&str> {
+        let features = self.manifest()["features"].as_object();
+        let names = features.into_iter().flat_map(|features| features.keys());
+        names
+            .map(String::as_str)
+            .filter(|name| *name != "default")
+            .filter(|name| {
+                let name = name.to_uppercase().replace('-', "_");
+                env::var_os(format!("CARGO_FEATURE_{name}")).is_some()
+            })
             .collect()
     }
 
-    /// There can be several declarations of one crate, such as for a system.
-    fn as_declared<'a>(&'a self, used: &'a Value) -> Option<Dependency<'a>> {
-        let name = used["name"].as_str()?;
-        let package = self.package(used["pkg"].as_str()?)?;
-        let declared: Vec<_> = list(&self.package(self.id())?["dependencies"])
-            .filter(|declared| declared["kind"].is_null() && declared["name"] == package["name"])
-            .filter(|declared| {
-                let other_name = declared["rename"].as_str();
-                other_name.is_none_or(|other| other.replace('-', "_") == name)
-            })
-            .collect();
-        let package_name = package["name"].as_str()?;
-        Some(Dependency {
-            name,
-            key: declared.first()?["rename"].as_str().unwrap_or(package_name),
-            package: package_name,
-            folder: folder_of(package)?,
-            features: declared
-                .iter()
-                .flat_map(|declared| list(&declared["features"]))
-                .filter_map(Value::as_str)
-                .collect(),
-            has_default_features: declared
-                .iter()
-                .any(|declared| declared["uses_default_features"] == true),
-        })
+    /// Where the crate is that the code of the project has by this name. Crates of build scripts and tests do not count.
+    pub fn folder_of(&self, crate_name: &str) -> Option<&Path> {
+        let used = list(&self.node(self.id())?["deps"])
+            .filter(|used| list(&used["dep_kinds"]).any(|kind| kind["kind"].is_null()))
+            .find(|used| used["name"] == crate_name)?;
+        folder_of(self.package(used["pkg"].as_str()?)?)
     }
 
     /// Has cargo run the build script again after a change to what the bindings come from: the project's settings, and crates
     /// whose files can change, which are those that are on this computer only.
-    pub fn watch(&self) {
-        let mut files = BTreeSet::from([
-            self.folder.join("build.rs"),
-            self.folder.join("Cargo.toml"),
-            self.lock_file(),
-        ]);
+    pub fn watch(&self, out: &Path) {
+        for file in ["build.rs", "Cargo.toml"] {
+            watch(&self.folder.join(file));
+        }
+        for file in ["Cargo.toml", "Cargo.lock"] {
+            watch(&self.workspace().join(file));
+        }
         let mut open = vec![self.id()];
         let mut seen = BTreeSet::new();
         while let Some(id) = open.pop() {
@@ -126,12 +101,8 @@ impl Project {
                 && id != self.id()
                 && let Some(folder) = folder_of(package)
             {
-                files.insert(folder.join("Cargo.toml"));
-                files.insert(folder.join("src"));
+                watch_sources(folder, out);
             }
-        }
-        for file in files.iter().filter(|file| file.exists()) {
-            println!("cargo::rerun-if-changed={}", file.display());
         }
     }
 
@@ -152,10 +123,45 @@ impl Project {
     }
 }
 
+fn metadata(folder: &Path, arguments: &[&str]) -> Outcome<Value> {
+    let mut cargo = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    cargo.args(["metadata", "--format-version=1"]);
+    cargo.args(arguments).current_dir(folder);
+    let output = cargo.stderr(Stdio::inherit()).output()?;
+    if !output.status.success() {
+        return Err(format!("`cargo metadata` ended with {}", output.status).into());
+    }
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+/// Everything in a package, since its library and what its build script reads can be anywhere. Not what cargo builds, which changes with
+/// each build: cargo marks such a folder with a file. `out` can be in one that is inside of the package.
+fn watch_sources(folder: &Path, out: &Path) {
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let is_hidden = entry.file_name().to_string_lossy().starts_with('.');
+        if is_hidden || path.join("CACHEDIR.TAG").exists() {
+            continue;
+        }
+        if out.starts_with(&path) {
+            watch_sources(&path, out);
+        } else {
+            watch(&path);
+        }
+    }
+}
+
+/// Cargo would run the build script each time for a file that is not there.
+fn watch(file: &Path) {
+    if file.exists() {
+        println!("cargo::rerun-if-changed={}", file.display());
+    }
+}
+
 fn folder_of(package: &Value) -> Option<&Path> {
     Path::new(package["manifest_path"].as_str()?).parent()
 }
 
-fn list(value: &Value) -> impl Iterator<Item = &Value> {
+pub fn list(value: &Value) -> impl Iterator<Item = &Value> {
     value.as_array().into_iter().flatten()
 }
