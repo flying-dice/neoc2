@@ -86,10 +86,13 @@ macro_rules! __coded {
         // Which of them it needs depends on the error.
         #[allow(unused_imports)]
         use $crate::of_error::{
-            HasKind as _, HasNoKind as _, IsCoded as _, IsError as _, IsText as _, NoKind as _,
+            HasKind as _, HasNoKind as _, IsBox as _, IsCoded as _, IsError as _, IsNoBox as _,
+            IsText as _, NoKind as _,
         };
+        let error = $error;
+        let content = (&$crate::of_error::Error(&error)).content();
         #[allow(unused_mut)]
-        let mut error = $error;
+        let mut error = content.of(error);
         let message = $crate::of_error::message(&error);
         // The one that fits best comes first: Rust adds a `&` only if nothing fits without.
         match (&&$crate::of_error::Error(&error)).code() {
@@ -144,6 +147,43 @@ pub mod of_error {
     }
 
     pub struct Error<'a, E>(pub &'a E);
+
+    /// An error in a `Box` is the one that is in there. A `Box<dyn Error>` stays, as nobody knows what is in it.
+    pub trait IsBox {
+        fn content(&self) -> InBox {
+            InBox
+        }
+    }
+
+    impl<E> IsBox for Error<'_, Box<E>> {}
+
+    pub trait IsNoBox {
+        fn content(&self) -> Itself {
+            Itself
+        }
+    }
+
+    impl<E> IsNoBox for &Error<'_, E> {}
+
+    pub struct InBox;
+
+    impl InBox {
+        #[expect(
+            clippy::boxed_local,
+            reason = "taking it out of the box is all that this does"
+        )]
+        pub fn of<E>(self, error: Box<E>) -> E {
+            *error
+        }
+    }
+
+    pub struct Itself;
+
+    impl Itself {
+        pub fn of<E>(self, error: E) -> E {
+            error
+        }
+    }
 
     pub trait IsCoded {
         fn code(&self) -> Code;
@@ -316,6 +356,15 @@ pub mod of_error {
                 ("spoiled", "it is spoiled")
             );
             assert_eq!(code(&crate::__coded!("sold out")), ("error", "sold out"));
+            let boxed = |kind| Box::new(io::Error::new(kind, "no pears"));
+            let coded = crate::__coded!(boxed(io::ErrorKind::NotFound));
+            assert_eq!(code(&coded), ("not_found", "no pears"));
+            let coded = crate::__coded!(Box::new(Spoiled));
+            assert_eq!(code(&coded), ("spoiled", "it is spoiled"));
+            let coded = crate::__coded!(Box::new(Ripe));
+            assert_eq!(code(&coded), ("own-Code", "it is ripe"));
+            let any: Box<dyn ErrorCode> = Box::new(Ripe);
+            assert_eq!(code(&crate::__coded!(any)), ("own-Code", "it is ripe"));
             let boxed: Box<dyn error::Error + Send + Sync> = Box::new(Spoiled);
             assert_eq!(code(&crate::__coded!(boxed)), ("error", "it is spoiled"));
             let secret = Secret::<Silent>::of();

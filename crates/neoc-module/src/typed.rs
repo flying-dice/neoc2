@@ -24,6 +24,12 @@ pub trait ErrorCode: Display {
     fn code(&self) -> &str;
 }
 
+impl<E: ErrorCode + ?Sized> ErrorCode for Box<E> {
+    fn code(&self) -> &str {
+        (**self).code()
+    }
+}
+
 /// A function that takes these `Arguments`, a tuple, and returns an `R`, in a call as long as `'call`.
 #[diagnostic::on_unimplemented(
     message = "scripts cannot call `{Self}` as it is",

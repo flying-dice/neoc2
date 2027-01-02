@@ -466,6 +466,8 @@ const REFUSED: &[(&str, &str)] = &[
     ("pub fn f<T>(one: T) {}", "a generic function"),
     ("pub async fn f() {}", "an `async` function yet"),
     ("pub unsafe fn f() {}", "an `unsafe` function"),
+    ("pub extern \"C\" fn f() {}", "an `extern` function"),
+    ("pub extern fn f() {}", "an `extern` function"),
     (
         "pub fn f(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8, i: u8) {}",
         "up to 8 arguments",
@@ -580,7 +582,10 @@ fn an_error_has_the_code_of_its_kind_or_its_type() {
     impl neoc_module::ErrorCode for SoldOut {
         fn code(&self) -> &str { "sold_out" }
     }
-    pub fn buy() -> Result<(), SoldOut> { Err(SoldOut) }"#,
+    pub fn buy() -> Result<(), SoldOut> { Err(SoldOut) }
+    pub fn buy_boxed() -> Result<(), Box<SoldOut>> { Err(Box::new(SoldOut)) }
+    pub fn whole_boxed(text: &str) -> Result<u32, Box<ParseIntError>> { Ok(text.parse()?) }
+    pub fn number_boxed(text: &str) -> Result<f64, Box<ParseFloatError>> { Ok(text.parse()?) }"#,
     );
     project.build_well(&[]);
     project.run(
@@ -595,6 +600,10 @@ fn an_error_has_the_code_of_its_kind_or_its_type() {
         assert(code(own.number, "x") == "parse_float_error")
         assert(code(own.any, "x") == "error")
         assert(code(own.buy) == "sold_out")
+        -- A box changes nothing.
+        assert(code(own.buy_boxed) == "sold_out")
+        assert(code(own.whole_boxed, "x") == "invalid_digit")
+        assert(code(own.number_boxed, "x") == "parse_float_error")
     "#,
     );
 }
@@ -768,16 +777,16 @@ fn the_example_does_what_it_says() {
     );
     project.write("build.rs", &read("build.rs"));
     project.write("src/lib.rs", &read("src/lib.rs"));
-    project.build_well(&[]);
+    // As the example says for where `CARGO_TARGET_DIR` is set, which it is here.
+    project.build_well(&["--target-dir", "target"]);
     let script = read("main.luau");
     let expected = script.lines().filter_map(|line| line.split_once("--> "));
     let expected: Vec<_> = expected.map(|(_, printed)| printed).collect();
-    let script = script.replace("./target/debug/neoc/shop/native", "../shop/native");
     let print = "local function print(...)
     local all = table.pack(...)
     for index = 1, all.n do all[index] = tostring(all[index]) end
     note(table.concat(all, ' '))
 end\n";
-    let printed = run_beside(&project.module(), &format!("{print}{script}"));
+    let printed = run_file(&project.path("main.luau"), &format!("{print}{script}"));
     assert_eq!(printed.unwrap(), expected);
 }

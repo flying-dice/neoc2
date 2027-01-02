@@ -26,7 +26,9 @@ cargo build -p shop
 cargo build
 ```
 
-The first one takes seconds. The second builds `module-bindgen` and Luau too, and took about 5 minutes on 4 cores. Then, with a `neoc` of this repository:
+The first one takes seconds. The second builds `module-bindgen` and Luau too, and took about 5 minutes on 4 cores. The scripts look in `target` here, so add `--target-dir target` to both where `CARGO_TARGET_DIR` is set, as in the dev container.
+
+Then, with a `neoc` of this repository:
 
 ```bash
 neoc --allow-all scripts/mixed.luau

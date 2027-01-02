@@ -98,6 +98,8 @@ print(problem.code) -- not_found
 neoc --allow shop main.luau
 ```
 
+Where `CARGO_TARGET_DIR` is set, as in the [dev container](../.devcontainer/README.md) of this repository, cargo builds into that folder. `cargo build --target-dir target` builds into the project's own all the same.
+
 ## What a function can take and give
 
 | Rust | Luau |
@@ -122,6 +124,7 @@ The `code` of an error is the one that it has as a `neoc_module::ErrorCode`. Wit
 An error needs a message, so it implements `Display`.
 
 Anything else that is `pub` is an error of the compiler at its place. What only the library uses is private or `pub(crate)`.
+So is an `extern "C"` function, because a panic in one would end the program.
 So is a macro that is called in the module, as the attribute does not see what it makes. Call it outside of the module:
 
 ```text

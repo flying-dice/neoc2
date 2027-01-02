@@ -166,6 +166,13 @@ fn function(module: Path, documentation: String, signature: Signature) -> syn::R
         let message = "scripts cannot get an `unsafe` function: write one that is safe to call with any arguments";
         return refused(word, message);
     }
+    // A panic cannot leave an `extern "C"` function, and would end the program.
+    let is_of_rust = |abi: &syn::Abi| abi.name.as_ref().is_some_and(|name| name.value() == "Rust");
+    if let Some(abi) = signature.abi.as_ref().filter(|abi| !is_of_rust(abi)) {
+        let message =
+            "scripts cannot get an `extern` function: write one without that, which can call it";
+        return refused(abi, message);
+    }
     if let Some(dots) = &signature.variadic {
         return refused(
             dots,
