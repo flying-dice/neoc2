@@ -43,5 +43,14 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with: { submodules: recursive, persist-credentials: false }
       - run: rustup toolchain install --no-self-update
-      - run: cargo test --locked -p neoc-build -p neoc-module-macros
-      - run: cargo test --locked -p neoc-disk
+      - run: cargo test --locked -p neoc-build -p neoc-module-macros 2>&1 | tee test.log
+      - if: ${{ !cancelled() }}
+        run: cargo test --locked -p neoc-disk 2>&1 | tee -a test.log
+      # Only who may change the repository sees a log, but everybody sees this.
+      - name: Say what failed
+        if: failure()
+        run: |
+          failed=$(sed -n '/^failures:/,$p' test.log | head -c 3000)
+          failed=${failed//'%'/'%25'}
+          failed=${failed//$'\r'/}
+          echo "::error::${failed//$'\n'/'%0A'}"
