@@ -46,6 +46,14 @@ pub const HELD_ENTRY: &str = "neoc_module_held_v1";
 /// garbage, and no limit, so it may be briefly behind.
 pub type HeldEntry = extern "C" fn() -> *const AtomicIsize;
 
+/// The symbol of a library that says which types it was built with, a [`TypesEntry`]. It is optional, and only for a library that
+/// [`files::LOCATION`](crate::files::LOCATION) names.
+pub const TYPES_ENTRY: &str = "neoc_module_types_v1";
+
+/// Returns the number that `files::LOCATION` has too, if the types beside it are those of this library. After a build that failed,
+/// they can be newer.
+pub type TypesEntry = extern "C" fn() -> u64;
+
 /// The symbol of a library that writes out what it has queued, a [`FlushEntry`]. It is optional: a library without it works as
 /// before, and an older `neoc` does not look for it.
 pub const FLUSH_ENTRY: &str = "neoc_module_flush_v1";

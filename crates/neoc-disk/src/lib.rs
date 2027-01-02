@@ -152,7 +152,7 @@ impl Files for Disk {
     }
 
     fn load_native(&self, library: &Path) -> Result<NativeModule, String> {
-        native::load(library)
+        native::load(library, &self.native_origins)
     }
 
     fn alias(&self, _: &str, _: &Path) -> Option<PathBuf> {

@@ -4,7 +4,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     error::Error as _,
     mem::ManuallyDrop,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
@@ -17,17 +17,24 @@ use neoc_module::{
     files,
     interface::{
         ENTRY, Entry, FLUSH_ENTRY, FlushEntry, HELD_ENTRY, HeldEntry, RELEASE_ENTRY, ReleaseEntry,
-        v2,
+        TYPES_ENTRY, TypesEntry, v2,
     },
 };
 use neoc_packages::luau_data::{self, Table, Value};
 
-use crate::start_directory::StartDirectory;
+use crate::{start_directory::StartDirectory, without_parents};
 
 /// Where the native module with each name comes from, for all VMs of this run. `--allow` and `NEOC_ALLOW` allow a module by its name alone, so no
 /// module from another place may have that too.
 #[derive(Clone, Default)]
-pub struct NativeOrigins(Arc<Mutex<BTreeMap<String, Origin>>>);
+pub struct NativeOrigins(Arc<Mutex<Known>>);
+
+#[derive(Default)]
+struct Known {
+    modules: BTreeMap<String, Origin>,
+    /// The types that each library must have been built with, by its path, if [`files::LOCATION`] has led to it.
+    types: BTreeMap<PathBuf, u64>,
+}
 
 struct Origin {
     place: Place,
@@ -50,7 +57,7 @@ enum Place {
 impl NativeOrigins {
     /// Fails if the name means a module from somewhere else already, whether or not scripts were allowed that one.
     fn add(&self, name: &str, origin: Origin) -> Result<(), String> {
-        let mut origins = self.origins();
+        let origins = &mut self.known().modules;
         let Some(known) = origins.get_mut(name) else {
             origins.insert(name.to_owned(), origin);
             return Ok(());
@@ -67,14 +74,14 @@ impl NativeOrigins {
 
     /// The source of the module with this name whose file with types is shown like this. `None` if two are.
     pub fn source_of(&self, name: &str, shown: &str) -> Option<Vec<u8>> {
-        let origins = self.origins();
-        let sources = origins.get(name)?.sources.iter();
+        let known = self.known();
+        let sources = known.modules.get(name)?.sources.iter();
         let mut found = sources.filter(|(other, _)| other == shown);
         let (_, source) = found.next()?;
         found.next().is_none().then(|| source.clone())
     }
 
-    fn origins(&self) -> MutexGuard<'_, BTreeMap<String, Origin>> {
+    fn known(&self) -> MutexGuard<'_, Known> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -95,20 +102,21 @@ pub fn find_and_reserve(
     if types.file_name().is_none_or(|name| name != files::TYPES) {
         return Ok(None);
     }
-    let path = types.with_file_name(files::library());
-    match directory.try_is_file(&path) {
-        Ok(true) => {}
-        Ok(false) => {
-            let mut libraries = files::LIBRARIES.iter();
-            if libraries.any(|library| directory.is_file(&types.with_file_name(library))) {
-                return Err(
-                    "it is for another system. `neoc install` gets the one for this system".into(),
-                );
-            }
-            return Ok(None);
+    let installed = types.with_file_name(files::library());
+    let is_installed = directory.try_is_file(&installed);
+    let (path, built_with) = if is_installed.map_err(|error| error.to_string())? {
+        (installed, None)
+    } else if let Some((path, built_with)) = find_built(types, directory)? {
+        (path, Some(built_with))
+    } else {
+        let mut libraries = files::LIBRARIES.iter();
+        if libraries.any(|library| directory.is_file(&types.with_file_name(library))) {
+            return Err(
+                "it is for another system. `neoc install` gets the one for this system".into(),
+            );
         }
-        Err(error) => return Err(error.to_string()),
-    }
+        return Ok(None);
+    };
     let folder = types.parent().unwrap_or(types);
     let name = folder.file_name().unwrap_or_default().to_string_lossy();
     if name.starts_with('@') {
@@ -125,12 +133,48 @@ pub fn find_and_reserve(
         sources,
     };
     origins.add(&name, origin)?;
+    if let Some(built_with) = built_with {
+        origins.known().types.insert(path.clone(), built_with);
+    }
     Ok(Some(NativeLibrary {
         path,
         module_to_allow: name.into_owned(),
         origin: shown,
     }))
 }
+
+/// The library that cargo has built for these types, and their number. [`files::LOCATION`] says more.
+///
+/// It can name any file of the system, so it counts for nothing in a package: what `neoc install` gets has its libraries with it.
+fn find_built(types: &Path, directory: &StartDirectory) -> Result<Option<(PathBuf, u64)>, String> {
+    let is_packages = |part: Component<'_>| part.as_os_str() == neoc_packages::PACKAGES;
+    let location = types.with_file_name(files::LOCATION);
+    if types.components().any(is_packages) || !directory.is_file(&location) {
+        return Ok(None);
+    }
+    let text = directory
+        .read(&location)
+        .map_err(|error| error.to_string())?;
+    let text = String::from_utf8(text).unwrap_or_default();
+    let mut lines = text.lines();
+    let path = lines.next().filter(|path| !path.is_empty());
+    let number = lines
+        .next()
+        .and_then(|line| u64::from_str_radix(line, 16).ok());
+    let (Some(path), Some(number)) = (path, number) else {
+        return Err(format!("its file {} is broken. {BUILD}", files::LOCATION));
+    };
+    let path = without_parents(&types.with_file_name(path));
+    if !directory.is_file(&path) {
+        return Err(format!(
+            "its library {} is not there. {BUILD}",
+            path.display()
+        ));
+    }
+    Ok(Some((path, number)))
+}
+
+const BUILD: &str = "Run `cargo build` in its project, and see what that says";
 
 fn place_of(folder: &Path) -> Place {
     // The files of a package are in a folder inside the one with its version, which has the name of the package too. Any other folder in there
@@ -207,10 +251,22 @@ fn is_installed(library: &Path, directory: &StartDirectory) -> bool {
 ///
 /// Limit: unlike other files, a library is not found by a path that is too long for the system, or through a folder that the user may
 /// not search. The error says so.
-pub fn load(file: &Path) -> Result<NativeModule, String> {
+///
+/// Fails if the types were written for another build of the library, as far as `origins` knows.
+pub fn load(file: &Path, origins: &NativeOrigins) -> Result<NativeModule, String> {
+    let types = origins.known().types.get(file).copied();
     // SAFETY: running the code of a library is what its user has allowed, and it can do anything a program can. The library is never unloaded.
     unsafe {
         let library = ManuallyDrop::new(open(file).map_err(|error| reason(&error))?);
+        if let Some(types) = types {
+            let entry = library.get::<TypesEntry>(TYPES_ENTRY);
+            if !entry.is_ok_and(|entry| entry() == types) {
+                return Err(format!(
+                    "it was built with other types than those in {}, as after a build that failed. {BUILD}",
+                    files::TYPES
+                ));
+            }
+        }
         // A library with this has `ENTRY` too, for an older neoc.
         let module = if let Ok(entry) = library.get::<v2::Entry>(v2::ENTRY) {
             NativeModule::new_v2(entry())?

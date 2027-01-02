@@ -280,6 +280,39 @@ fn a_native_module_is_not_loaded_without_a_grant() {
     });
 }
 
+/// Where cargo has built the library, as the attribute `neoc_module::module` says it.
+#[test]
+fn a_library_can_be_elsewhere_but_not_for_a_package() {
+    const TEST: &str = "a_library_can_be_elsewhere_but_not_for_a_package";
+    in_a_process(TEST, |_| {
+        let installed = "neoc_packages/github.com/example/pears@v1.2.0/pears";
+        write("built/libpears.so", "");
+        for folder in ["target/neoc/pears", installed] {
+            write(Path::new(folder).join("native.luau"), "return {}");
+        }
+        let find = |folder: &str, location: &str| {
+            let folder = Path::new(folder);
+            write(folder.join(neoc_module::files::LOCATION), location);
+            let types = folder.join("native.luau").canonicalize().unwrap();
+            let disk = Disk::new(StartDirectory::of_process(), NativeOrigins::default());
+            let found = disk.native_library(&types);
+            found.map(|library| library.map(|library| library.path))
+        };
+        let built = Path::new("built/libpears.so").canonicalize().unwrap();
+        let number = "00000000000000ff";
+        let right = format!("../../../built/libpears.so\n{number}\n");
+        assert_eq!(find("target/neoc/pears", &right), Ok(Some(built.clone())));
+        let full = format!("{}\n{number}\n", built.display());
+        assert_eq!(find("target/neoc/pears", &full), Ok(Some(built)));
+        // A package could name any library of the system.
+        assert_eq!(find(installed, &full), Ok(None));
+        for broken in ["", "../../../built/libpears.so\n", "libgone.so\nff\n"] {
+            let error = find("target/neoc/pears", broken).unwrap_err();
+            assert!(error.contains("Run `cargo build`"), "{error}");
+        }
+    });
+}
+
 /// The sources of the modules `pears` in these two packages, as a host sees them that has found both.
 fn sources_of(packages: [&str; 2]) -> [Vec<u8>; 2] {
     let origins = NativeOrigins::default();
