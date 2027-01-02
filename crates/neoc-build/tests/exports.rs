@@ -155,6 +155,14 @@ fn an_author_adds_to_the_crate() {
     assert_eq!(count(&project, " escape: "), 1);
     let report = fs::read_to_string(project.module().join("native.md")).unwrap();
     assert!(report.contains("regex::Regex::find"), "{report}");
+    // The checker knows it too: only the table of the type has it.
+    let types = project.types();
+    let (_, bytes) = types.split_once("export type bytes_Regex = ").unwrap();
+    let (bytes, _) = bytes.split_once("}))").unwrap();
+    assert!(
+        bytes.contains(" count: ") && !bytes.contains(" is_match: "),
+        "{bytes}"
+    );
     project
         .check("own.inside():count('a')\nlocal wrong: number = own.Regex.new('a'):captures_len()");
 }
@@ -195,6 +203,30 @@ fn a_build_plans_again_only_after_a_change() {
     project.build_well(&[]);
     assert!(project.module().join("native.md").exists());
     project.run("assert(own.weight(4) == 8)");
+}
+
+/// The report is that of the library, which `cargo check` does not make.
+#[test]
+fn the_report_fits_the_library() {
+    let project = exporting("reported", "pears", "", "pears = { path = 'pears' }");
+    project.write("src/lib.rs", "neoc_module::export_crate!();\n");
+    project.write(
+        "pears/Cargo.toml",
+        "[package]\nname = 'pears'\nversion = '1.0.0'\nedition = '2024'\n",
+    );
+    project.write("pears/src/lib.rs", "pub fn price() -> u32 { 3 }\n");
+    project.build_well(&[]);
+    let report = project.module().join("native.md");
+    let read = || fs::read_to_string(&report).unwrap();
+    let good = read();
+    fs::remove_file(&report).unwrap();
+    project.build_well(&[]);
+    assert_eq!(read(), good);
+    project.write("pears/src/lib.rs", "pub fn weight() -> u32 { 4 }\n");
+    succeed(project.cargo(&["check"]));
+    assert_eq!(read(), good);
+    project.build_well(&[]);
+    assert!(read().contains("weight"));
 }
 
 /// The crate is optional and on by default, its library has another name than its package and lies beside `Cargo.toml`, and it has more
@@ -426,6 +458,12 @@ fn scripts_get_alloc_and_tokio() {
     );
     project.write("src/lib.rs", "neoc_module::export_crate!();\n");
     let manifest = fs::read_to_string(project.path("Cargo.toml")).unwrap();
+    // Without them, the plan would have more than the project.
+    let text = project.build_badly();
+    assert!(
+        text.contains("give `tokio` the features") && text.contains("`time`"),
+        "{text}"
+    );
     let with_async = manifest.replace("neoc-module' }", "neoc-module', features = ['async'] }");
     let with_async = with_async.replace("neoc-module\" }", "neoc-module\", features = ['async'] }");
     assert_ne!(with_async, manifest);

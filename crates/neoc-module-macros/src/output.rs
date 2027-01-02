@@ -11,6 +11,8 @@ use std::{
 use proc_macro2::Span;
 use syn::Error;
 
+use crate::export;
+
 /// What `neoc_build::setup()` sets.
 const FOLDER: &str = "NEOC_MODULE_FOLDER";
 const MARKER: &str = "NEOC_MODULE_MARKER";
@@ -19,6 +21,8 @@ const LIBRARY: &str = "NEOC_MODULE_LIBRARY";
 /// As in `neoc_module::files`, which needs this crate.
 const TYPES: &str = "native.luau";
 const LOCATION: &str = "native.library";
+/// What an exported crate has, and why scripts do not get the rest.
+const REPORT: &str = "native.md";
 
 /// What each marker begins with.
 const MARKERS: &str = ".build-";
@@ -68,6 +72,10 @@ fn write_files(folder: &Path, marker: &str, types: &str, library: &Path) -> io::
         .ok_or_else(|| io::Error::other(format!("the path {} is not UTF-8", library.display())))?;
     put(&folder.join(TYPES), types)?;
     put(&folder.join(LOCATION), location)?;
+    if let Some(export) = env::var_os(export::FOLDER) {
+        let report = fs::read_to_string(Path::new(&export).join(REPORT))?;
+        put(&folder.join(REPORT), &report)?;
+    }
     put(&folder.join(marker), "")
 }
 

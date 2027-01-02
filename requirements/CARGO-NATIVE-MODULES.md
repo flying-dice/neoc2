@@ -177,6 +177,8 @@ its `path`.
 
 `neoc-module` needs `features = ["async"]` for the `async fn`s of a crate. Without it, `native.md` lists them as left out.
 
+To export `tokio`, give it the features `rt`, `sync` and `time`, which planning turns on. Without them, the build stops and says so.
+
 Cargo tells no build script about a feature of a dependency that is only on the command line, as in `cargo build --features shop/sale`. Scripts do not get what that adds. Give the project a feature
 for it, as in `sale = ["shop/sale"]`, and build with `--features sale`.
 

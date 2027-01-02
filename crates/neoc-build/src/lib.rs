@@ -53,7 +53,7 @@ fn try_setup() -> Outcome {
     println!("cargo::rerun-if-changed=Cargo.toml");
     if let Some(crate_name) = &project.export {
         let export = export::write(crate_name, &out, folder::of_all_builds(&out, &target)?)?;
-        export::copy_report(&export, &folder)?;
+        cargo_reruns_for(&folder.join("native.md"))?;
         println!("cargo::rustc-env=NEOC_MODULE_EXPORT={}", utf8(&export)?);
         println!("cargo::rustc-env=NEOC_MODULE_EXPORTED={crate_name}");
     }

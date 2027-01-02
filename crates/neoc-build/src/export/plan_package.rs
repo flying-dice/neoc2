@@ -127,8 +127,10 @@ fn dependency(declared: &Value) -> Outcome<Value> {
         "default-features": declared["uses_default_features"],
         "optional": declared["optional"],
     });
-    // `*` stands for none too, as for a crate that is only on this computer. Cargo would take no `1.0.0-beta` for it.
-    if declared["req"] != "*" {
+    // `*` stands for none too, as for a crate that is only on this computer. Cargo would take no `1.0.0-beta` for it, but wants a version of
+    // what is in a registry.
+    let is_in_registry = declared["path"].is_null() && git_address(declared).is_none();
+    if declared["req"] != "*" || is_in_registry {
         dependency["version"] = declared["req"].clone();
     }
     // Only then: with it, the code would have the crate by the name of its package, also if its library has another one.
@@ -274,12 +276,20 @@ mod tests {
     }
 
     #[test]
-    fn a_crate_without_a_version_can_be_a_pre_release() {
-        let declared = json!({
-            "name": "pears", "req": "*", "features": [], "uses_default_features": true,
-            "optional": false, "source": null, "path": "/pears",
-        });
-        assert_eq!(dependency(&declared).unwrap().get("version"), None);
+    fn only_a_crate_of_a_registry_needs_a_version() {
+        let registry = "registry+https://github.com/rust-lang/crates.io-index";
+        for (source, path, version) in [
+            (None, Some("/pears"), None),
+            (Some("git+https://example.com/pears.git"), None, None),
+            (Some(registry), None, Some(json!("*"))),
+        ] {
+            let declared = json!({
+                "name": "pears", "req": "*", "features": [], "uses_default_features": true,
+                "optional": false, "source": source, "path": path,
+            });
+            let found = dependency(&declared).unwrap();
+            assert_eq!(found.get("version"), version.as_ref());
+        }
     }
 
     #[test]

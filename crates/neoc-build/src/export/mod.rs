@@ -50,6 +50,7 @@ pub fn write(crate_name: &str, out: &Path, built: &Path) -> Outcome<PathBuf> {
     }
     let package = out.join("neoc-plan");
     plan_package::write(&package, &project, crate_name)?;
+    project.check_features(&package, crate_name)?;
     generator.write_parts(&package, &folder, crate_name)?;
     fs::write(stamp, made_from)?;
     Ok(folder)
@@ -94,13 +95,6 @@ fn add_times(path: &Path, hasher: &mut DefaultHasher) -> Outcome {
             .try_for_each(|entry| add_times(entry, hasher));
     }
     (about.len(), about.modified()?).hash(hasher);
-    Ok(())
-}
-
-/// Puts the report beside the types.
-pub fn copy_report(export: &Path, module: &Path) -> Outcome {
-    fs::create_dir_all(module)?;
-    fs::copy(export.join("native.md"), module.join("native.md"))?;
     Ok(())
 }
 

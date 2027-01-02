@@ -67,10 +67,14 @@ impl Dependencies {
 
     /// Where the crate is that the code of the project has by this name. Crates of build scripts and tests do not count.
     pub fn folder_of(&self, crate_name: &str) -> Option<&Path> {
+        folder_of(self.package(self.id_of(crate_name)?)?)
+    }
+
+    fn id_of(&self, crate_name: &str) -> Option<&str> {
         let used = list(&self.node(self.id())?["deps"])
             .filter(|used| list(&used["dep_kinds"]).any(|kind| kind["kind"].is_null()))
-            .find(|used| used["name"] == crate_name)?;
-        folder_of(self.package(used["pkg"].as_str()?)?)
+            .find(|used| used["name"] == *crate_name.replace('-', "_"))?;
+        used["pkg"].as_str()
     }
 
     /// What the bindings come from and can change: the project's settings, and the crates that are on this computer only.
@@ -103,6 +107,26 @@ impl Dependencies {
         sources
     }
 
+    /// Cargo builds a crate once, with what all that use it ask for. So `luau-vm`, which only the plan has, can turn on more in the exported crate
+    /// than the project has, and the library would not compile.
+    pub fn check_features(&self, plan: &Path, crate_name: &str) -> Outcome {
+        let Some(id) = self.id_of(crate_name) else {
+            return Ok(());
+        };
+        let target = variable("TARGET")?;
+        let of_plan = metadata(plan, &["--filter-platform", &target])?;
+        let (planned, own) = (features(&of_plan, id), features(&self.metadata, id));
+        let more: Vec<_> = planned.difference(&own).copied().collect();
+        if more.is_empty() {
+            return Ok(());
+        }
+        Err(format!(
+            "give `{crate_name}` the features `{}` in Cargo.toml: to plan it turns them on, so scripts would get what this project does not have",
+            more.join("`, `")
+        )
+        .into())
+    }
+
     fn id(&self) -> &str {
         let manifest = self.folder.join("Cargo.toml");
         list(&self.metadata["packages"])
@@ -112,12 +136,23 @@ impl Dependencies {
     }
 
     fn node(&self, id: &str) -> Option<&Value> {
-        list(&self.metadata["resolve"]["nodes"]).find(|node| node["id"] == id)
+        node_in(&self.metadata, id)
     }
 
     fn package(&self, id: &str) -> Option<&Value> {
         list(&self.metadata["packages"]).find(|package| package["id"] == id)
     }
+}
+
+fn node_in<'a>(metadata: &'a Value, id: &str) -> Option<&'a Value> {
+    list(&metadata["resolve"]["nodes"]).find(|node| node["id"] == id)
+}
+
+/// Those that are on in a package.
+fn features<'a>(metadata: &'a Value, id: &str) -> BTreeSet<&'a str> {
+    let node = node_in(metadata, id).into_iter();
+    let features = node.flat_map(|node| list(&node["features"]));
+    features.filter_map(Value::as_str).collect()
 }
 
 fn metadata(folder: &Path, arguments: &[&str]) -> Outcome<Value> {

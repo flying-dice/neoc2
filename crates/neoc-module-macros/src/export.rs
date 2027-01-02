@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// What `neoc_build::setup()` sets for an exported crate.
-const FOLDER: &str = "NEOC_MODULE_EXPORT";
+pub const FOLDER: &str = "NEOC_MODULE_EXPORT";
 const CRATE: &str = "NEOC_MODULE_EXPORTED";
 
 /// As in `module_bindgen::places`, which says what each is for. What a library with additions does in the tests of `neoc-build` shows that
@@ -216,11 +216,20 @@ impl<'a> Writer<'a> {
             "table" => {
                 let names: Vec<_> = names.split_whitespace().collect();
                 let added = self.added_to(&names);
-                self.write_entries(&added);
+                let replaced: Vec<_> = added.iter().map(|entry| entry.name()).collect();
+                self.write_entries(&added, &replaced);
             }
             "methods" => {
                 let methods: Vec<_> = methods();
-                self.write_entries(&methods.iter().collect::<Vec<_>>());
+                // One without a `self` takes the place of a method too, as in the library.
+                let of_type = self
+                    .offered
+                    .types
+                    .iter()
+                    .filter(|one| one.of.in_luau == names);
+                let replaced = of_type.flat_map(|one| &one.functions);
+                let replaced: Vec<_> = replaced.map(|function| &*function.name).collect();
+                self.write_entries(&methods.iter().collect::<Vec<_>>(), &replaced);
             }
             "no-methods" => {
                 let methods: Vec<_> = methods();
@@ -256,8 +265,8 @@ impl<'a> Writer<'a> {
         entries.iter().filter(is_here).collect()
     }
 
-    /// What is in a table up to its end, and then what the author adds.
-    fn write_entries(&mut self, added: &[&Entry]) {
+    /// What is in a table up to its end without what is replaced, and then what the author adds.
+    fn write_entries(&mut self, added: &[&Entry], replaced: &[&str]) {
         while let Some(line) = self.lines.next() {
             let Some(place) = place(line) else {
                 self.write_line(line);
@@ -267,7 +276,7 @@ impl<'a> Writer<'a> {
                 break;
             }
             match place.strip_prefix("entry ") {
-                Some(name) if added.iter().any(|entry| entry.name() == name) => self.skip_entry(),
+                Some(name) if replaced.contains(&name) => self.skip_entry(),
                 Some(_) => {}
                 None => self.write_at(place),
             }
