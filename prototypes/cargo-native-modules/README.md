@@ -90,6 +90,21 @@ These come from the rules of `module-bindgen`, and matter most for whether an ex
 
 ### Bugs of the prototype
 
+`neoc-build` and the attribute of `neoc-module` have these closed, each with a test in `crates/neoc-build/tests/projects.rs`:
+
+- P1: `what_cannot_be_offered_is_an_error_at_its_place`
+- P2: `names_and_conditions_are_those_of_luau_and_of_rustc`
+- P3: `names_and_conditions_are_those_of_luau_and_of_rustc`
+- P4: `a_script_gets_every_kind_of_value`
+- P5: `a_build_without_a_change_does_nothing`
+- P6: `the_types_fit_the_library`
+- P7: `the_library_counts_what_it_holds`
+- P8: `an_error_has_the_code_of_its_kind_or_its_type`
+- P10: `a_module_is_found_wherever_cargo_builds`
+- P12: `a_module_is_found_wherever_cargo_builds`
+
+P9 is closed for what only the module uses, and is open for an exported crate. P11 and P13 are open. All of the table is still true for the prototype itself.
+
 | # | Seen | Should be |
 |---|---|---|
 | P1 | A `pub mod`, `pub const` or `pub struct` with an `impl` inside the attribute's module is left out without a word | Offered, or an error that names it. Nothing may be missing in silence |

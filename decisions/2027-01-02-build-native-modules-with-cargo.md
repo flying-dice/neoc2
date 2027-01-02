@@ -4,7 +4,7 @@ Date: 2027-01-02
 
 ## Status
 
-Proposed
+Accepted
 
 ## Context
 
@@ -26,12 +26,19 @@ A macro only sees the text that it is given. It cannot list what is in another c
 - **A build script prepares, and an attribute on a module offers its public functions.** The attribute writes the types while rustc expands it.
 - **`export` in `Cargo.toml` names a whole crate.** The build script runs the bindgen for it, out of sight, in a package of its own. What a crate offers is still rustc's answer.
 - **The same attribute adds to an exported crate**, with `impl` blocks for its types. What the author writes wins. So a gap in the bindgen is no dead end.
-- **The native interface does not change**, and neither does how `neoc` loads a module.
+- **The attribute is part of `neoc-module`**, as `#[neoc_module::module]`. An author has one crate less to know than with a `neoc-rs` around it.
+- **The attribute hands the functions to a derive.** rustc takes what has a `#[cfg]` that does not hold out of a derive's input, so nobody has to guess it.
+- **A text file says where the library is.** Cargo calls it `libshop.so`, in a folder that depends on the version of cargo. The attribute runs inside rustc, which was told
+  the path. It writes that into `native.library` next to `native.luau`, and `neoc` reads it. A link would need rights on Windows, and a copy would need a step after linking.
+  The file counts for nothing in `neoc_packages`: a package could name any library of the system with it.
+- **`neoc` compares the types with the library.** Both have one number, `neoc_module_types_v1` in the library. A build that fails has written the types already, but `neoc` does not take them
+  for an older library.
 
 [The target](../requirements/CARGO-NATIVE-MODULES.md) says how that looks to an author. [A prototype](../prototypes/cargo-native-modules/README.md) shows that it works, and its bugs.
 
 ## Consequences
 
+- A `neoc` from before this decision does not load a module from `target`. It loads the installed package, which has the library itself.
 - This adds a macro crate, which [typed functions](2026-12-23-make-typed-functions-with-traits.md) avoided. The traits still decide what a function can be. The attribute is there for names, documentation and types.
 - The attribute knows a type only by its name, so it refuses an alias. Asking the traits for the types would need the library to run.
 - An exported crate still needs the pinned Rust with `rustc-dev`, and a first build of minutes. A library without one needs only stable Rust.

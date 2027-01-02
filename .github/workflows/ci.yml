@@ -123,7 +123,7 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           # Neither is built from these. Everything that is not here counts, also what is new.
-          others='^((\.devcontainer|\.gitlab|bench|benchmarks|decisions|docker|docs|requirements|scripts|spotlight)/|crates/(luau-analyze|minimal-host|module-bindgen|native-release|neoc-cli|neoc-disk|neoc-install|orchard|orchard-native|orchard-picked-native)/|[^/]*\.md$|\.gitlab-ci\.yml$)'
+          others='^((\.devcontainer|\.gitlab|bench|benchmarks|decisions|docker|docs|examples|prototypes|requirements|scripts|spotlight)/|crates/(luau-analyze|minimal-host|module-bindgen|native-release|neoc-build|neoc-cli|neoc-disk|neoc-install|orchard|orchard-native|orchard-picked-native)/|[^/]*\.md$|\.gitlab-ci\.yml$)'
           needed=true
           if [[ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ]] &&
             files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$DEFAULT_BRANCH...$GITHUB_SHA" --jq '.files[] | .filename, (.previous_filename // empty)') &&

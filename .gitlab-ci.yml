@@ -41,6 +41,7 @@ barricade:
         - bench/*
         - bench/src/**/*
         - crates/**/*
+        - examples/**/*
         - requirements/features/**/*
         - rust-toolchain.toml
         - vendor/*

@@ -34,6 +34,7 @@ A full build can occupy more than 6 GB.
 | CLI integration test | `cargo test -p neoc-cli --test NAME` |
 | Binding generator reports | `cargo test -p module-bindgen --test reports` |
 | Generated bindings | `cargo test -p module-bindgen --test committed` |
+| Native modules that `cargo build` makes alone | `cargo test -p neoc-build --test projects` |
 | Installation of a generated native package | `cargo test -p neoc-install --test generated_package` |
 | `neoc package`, from a build to an installation | `cargo test -p neoc-install --test published_package --test publish_on_github` |
 | Release on GitHub by `neoc package publish`, offline | `cargo test -p neoc-install --lib on_github` |

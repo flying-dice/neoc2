@@ -3,7 +3,7 @@
 A Rust developer makes a library for `neoc` as they make any other: a cargo project, and `cargo build`. What comes out is a native module with its Luau types, which a script can load
 at once. It is the experience of [napi-rs](https://napi.rs/) for Node.js and [PyO3](https://pyo3.rs/) for Python.
 
-This is the target. [A prototype](../prototypes/cargo-native-modules/README.md) does most of it, and has the list of bugs. What is marked **not yet** is missing there.
+This is the target. Functions of one's own work, as in [an example](../examples/shop). What is marked **not yet** is missing. [A prototype](../prototypes/cargo-native-modules/README.md) exports whole crates, and has the list of bugs.
 
 ## What an author can count on
 
@@ -28,10 +28,10 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [build-dependencies]
-neoc-build = "0.1"
+neoc-build = { git = "https://github.com/flying-dice/neoc2" }
 
 [dependencies]
-neoc-rs = "0.1"
+neoc-module = { git = "https://github.com/flying-dice/neoc2" }
 ```
 
 `build.rs`:
@@ -45,7 +45,7 @@ fn main() {
 `src/lib.rs`:
 
 ```rust
-#[neoc_rs::module]
+#[neoc_module::module]
 mod shop {
     /// The first word of a text.
     pub fn first_word(text: &str) -> Option<&str> {
@@ -69,8 +69,10 @@ That writes:
 
 ```text
 target/debug/neoc/shop/native.luau
-target/debug/neoc/shop/native.so      (native.dylib on macOS, native.dll on Windows)
+target/debug/neoc/shop/native.library  (where cargo has put the library)
 ```
+
+An installed package has the library itself there, as `native.so`, `native.dylib` or `native.dll`.
 
 `native.luau` has the types, with the author's documentation:
 
@@ -102,12 +104,13 @@ neoc --allow shop main.luau
 |---|---|
 | `bool` | `boolean` |
 | `f64`, and whole numbers of up to 32 bits, `usize` and `isize` | `number` |
-| `u64`, `i64` | `u64`, `i64`: **not yet** |
+| `u64`, `i64` | `u64`, `i64`. An argument can also be a whole `number` |
 | `&str`, `String`, `&[u8]`, `Vec<u8>` | `string` |
-| `Cow<str>`, as a result | `string`, so far only with an exported crate |
-| `Vec<String>`, `Vec<&str>` | `{string}` |
+| `Cow<str>`, as a result | `string`, **not yet** |
+| `Vec<String>`, `Vec<&str>`, and of bytes | `{string}` |
 | `Option<T>` | `T?`, and a last argument can be left out |
-| `(A, B)`, as a result | two results |
+| `(A, B)`, as a result, up to 8 | two results |
+| `pub mod` in the module | a table with its functions |
 | `Result<T, E>` | `T`, or an error with a `code` and a `message` |
 | a type of the exported crate | an object with its methods |
 | a type of one's own | an object with its methods: **not yet** |
@@ -115,10 +118,13 @@ neoc --allow shop main.luau
 
 A panic is an error for the script, and does not end the program.
 
-Anything else is an error of the compiler at the type:
+The `code` of an error is the one that it has as a `neoc_module::ErrorCode`. Without that it is the name of its `kind()`, or else [of its type](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md).
+An error needs a message, so it implements `Display`.
+
+Anything else that is `pub` is an error of the compiler at its place. What only the library uses is private or `pub(crate)`:
 
 ```text
-error: scripts have no type for this, or it has a name of its own: write the type out
+error: scripts have no type for this. If it is another name for one that they have, write that one
  --> src/lib.rs:4:34
   |
 4 |         pub fn to_text(&self) -> std::time::Duration {
@@ -126,6 +132,8 @@ error: scripts have no type for this, or it has a name of its own: write the typ
 ```
 
 ## Export a whole crate
+
+**Not yet.** This works in the prototype only.
 
 An author need not write a function for each that exists already. This is all of `std`:
 
@@ -141,14 +149,14 @@ Another crate also is a dependency, with the features that the author wants:
 export = "uuid"
 
 [dependencies]
-neoc-rs = "0.1"
+neoc-module = { git = "https://github.com/flying-dice/neoc2" }
 uuid = { version = "1", features = ["v4"] }
 ```
 
 With nothing to add, `src/lib.rs` is one line:
 
 ```rust
-neoc_rs::export_crate!();
+neoc_module::export_crate!();
 ```
 
 The build script has [`module-bindgen`](MODULE-BINDGEN.md) plan the crate, which asks rustc what is in it. No macro could: it only sees the text that it is given. So an exported
@@ -170,7 +178,7 @@ Next to the other two files is `native.md` then: every public item, and for each
 What a crate cannot give to scripts as it is, the author writes in the same library. An `impl` of one of its types adds methods, and a function goes to the top:
 
 ```rust
-#[neoc_rs::module]
+#[neoc_module::module]
 mod extra {
     impl regex::Regex {
         /// The first match.
@@ -202,7 +210,7 @@ print(re:is_match("a@b"))         -- true, from the crate
 - **The author's function wins** over one of the crate with the same name, in the library and in the types.
 - `self.find(..)` in such a method is Rust's own `find`, not the method itself.
 - A type is named by its path from the crate, as in `regex::bytes::Regex`. A path that is not there is an error.
-- The module replaces the line `neoc_rs::export_crate!();`.
+- The module replaces the line `neoc_module::export_crate!();`.
 
 ## Build for other systems
 
@@ -222,7 +230,7 @@ rustup target add aarch64-unknown-linux-gnu
 cargo build --release --target aarch64-unknown-linux-gnu
 ```
 
-The module is in `target/aarch64-unknown-linux-gnu/release/neoc/shop/`. The types say what that system has, and not what the one has on which it is built.
+The types are written without running anything that was built. The module is in `target/aarch64-unknown-linux-gnu/release/neoc/shop/`. The types say what that system has, and not what the one has on which it is built.
 
 **Not yet:** one `native.luau` for several systems, as `module-bindgen --target A --target B` writes now. With one build for each system, something has to join them.
 
@@ -243,7 +251,6 @@ This is a step after the build. Nobody needs it to make or try a module.
 
 ## Open questions
 
-- **Names.** `neoc-rs` could be part of `neoc-module`, so that an author has one crate less to know.
 - **Where the bindgen comes from.** A build script has to get it somehow: as a dependency that links rustc, or built by the script once for each version of Rust. The prototype does the second, in this checkout.
 - **Does planning need Luau?** It builds `luau-vm`, and with it Luau's C++, which is most of the first build of an exported crate. Only the traits are asked.
 - **How much of `std`** should scripts see by default?
