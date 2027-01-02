@@ -36,3 +36,5 @@ The driver [links rustc](2026-12-24-ask-rustc-what-a-crate-offers.md), so it has
 - From crates.io, a dependency has no checkout around it. Publishing there needs the generator and `luau-vm` as crates of their own.
 - The bindings are for the system that is built for. One types file for a package with several systems is still to come.
 - The first build of a project needs the network, also if the project has its crates in a folder (`cargo vendor`): the generator has crates of its own.
+- The plan has `luau-vm` beside the crates of the project, so cargo turns on what that needs of `tokio` there. The feature `async` of `neoc-module` turns on the same, so
+  both have one `tokio`. A build of `luau-vm` of its own would not have this, but then types of `neoc-module` in a crate would be others than those that it knows.

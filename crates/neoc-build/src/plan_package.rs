@@ -84,16 +84,8 @@ fn manifest(project: &Project, crates: &Path) -> Outcome<Value> {
     let luau_vm = crates.join("luau-vm");
     dependencies.insert("luau-vm".into(), json!({ "path": text(&luau_vm)? }));
 
-    // Those of this build are the default ones, because the generator turns on no others.
-    let mut features = of_project["features"]
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
     let keys: Vec<_> = declared().map(key).collect();
-    for turned_on in features.values_mut().filter_map(Value::as_array_mut) {
-        turned_on.retain(|feature| is_of_code(feature.as_str().unwrap_or_default(), &keys));
-    }
-    features.insert("default".into(), json!(project.active_features()));
+    let turned_on = turned_on(&of_project["features"], &project.active_features(), &keys);
 
     let mut package = json!({
         "name": "neoc-build-plan",
@@ -107,7 +99,8 @@ fn manifest(project: &Project, crates: &Path) -> Outcome<Value> {
     Ok(json!({
         "package": package,
         "lib": { "path": "lib.rs" },
-        "features": features,
+        // The generator turns on no others.
+        "features": { "default": turned_on },
         "dependencies": dependencies,
         "target": for_systems,
         "patch": patches(project, crates)?,
@@ -125,12 +118,15 @@ fn key(declared: &Value) -> &str {
 /// A dependency as in `Cargo.toml`, from what cargo's metadata says of it.
 fn dependency(declared: &Value) -> Outcome<Value> {
     let mut dependency = json!({
-        "package": declared["name"],
         "version": declared["req"],
         "features": declared["features"],
         "default-features": declared["uses_default_features"],
         "optional": declared["optional"],
     });
+    // Only then: with it, the code would have the crate by the name of its package, also if its library has another one.
+    if !declared["rename"].is_null() {
+        dependency["package"] = declared["name"].clone();
+    }
     if let Some(path) = declared["path"].as_str() {
         dependency["path"] = path.into();
     } else if let Some(git) = git_address(declared) {
@@ -168,16 +164,21 @@ fn decoded(name: &str) -> Outcome<String> {
     Ok(String::from_utf8(bytes)?)
 }
 
-/// Whether a feature turns on something that the plan has too, and not a crate of the build script or the tests.
-fn is_of_code(feature: &str, keys: &[&str]) -> bool {
-    let of_crate = match feature.split_once('/') {
-        Some((name, _)) => name.trim_end_matches('?'),
-        None => match feature.strip_prefix("dep:") {
-            Some(name) => name,
-            None => return true,
-        },
+/// What the active features of the project turn on in crates, such as `dep:pears` and `pears/ripe`. Not what is for crates of the build
+/// script or the tests, which the plan does not have. Names of other features are left out, since those are active too.
+fn turned_on<'a>(features: &'a Value, active: &[&str], keys: &[&str]) -> Vec<&'a str> {
+    let of_active = active.iter().flat_map(|name| list(&features[name]));
+    let is_of_code = |feature: &&str| {
+        let name = match feature.split_once('/') {
+            Some((name, _)) => name.trim_end_matches('?'),
+            None => feature.strip_prefix("dep:").unwrap_or_default(),
+        };
+        keys.contains(&name)
     };
-    keys.contains(&of_crate)
+    of_active
+        .filter_map(Value::as_str)
+        .filter(is_of_code)
+        .collect()
 }
 
 /// Those of the workspace. Cargo's metadata does not have them.
@@ -242,7 +243,7 @@ fn text(path: &Path) -> Outcome<&str> {
 mod tests {
     use serde_json::json;
 
-    use super::{decoded, dependency, is_of_code};
+    use super::{decoded, dependency, turned_on};
 
     #[test]
     fn a_dependency_keeps_where_it_comes_from() {
@@ -256,7 +257,7 @@ mod tests {
             "git+https://example.com/pears.git?branch=feat%2Fgreen",
         ));
         let expected = json!({
-            "package": "pears", "version": "^1", "features": ["ripe"], "default-features": false, "optional": true,
+            "version": "^1", "features": ["ripe"], "default-features": false, "optional": true,
             "git": "https://example.com/pears.git", "branch": "feat/green",
         });
         assert_eq!(of_git.unwrap(), expected);
@@ -273,13 +274,13 @@ mod tests {
     }
 
     #[test]
-    fn only_what_the_code_uses_is_turned_on() {
-        let keys = ["pears", "my-figs"];
-        for feature in ["sale", "dep:pears", "pears/ripe", "my-figs?/ripe"] {
-            assert!(is_of_code(feature, &keys), "{feature}");
-        }
-        for feature in ["dep:cc", "cc/parallel", "cc?/parallel"] {
-            assert!(!is_of_code(feature, &keys), "{feature}");
-        }
+    fn only_what_this_build_has_in_its_code_is_turned_on() {
+        let features = json!({
+            "default": ["sale", "dep:pears"],
+            "sale": ["default", "pears/ripe", "my-figs?/ripe", "dep:cc", "cc/parallel"],
+            "other": ["my-figs/dried"],
+        });
+        let found = turned_on(&features, &["default", "sale"], &["pears", "my-figs"]);
+        assert_eq!(found, ["dep:pears", "pears/ripe", "my-figs?/ripe"]);
     }
 }

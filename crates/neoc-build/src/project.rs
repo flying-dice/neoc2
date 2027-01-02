@@ -52,13 +52,12 @@ impl Project {
         root.map_or(&self.folder, Path::new)
     }
 
-    /// Those that this build has, without `default`.
+    /// Those that this build has, also `default`.
     pub fn active_features(&self) -> Vec<&str> {
         let features = self.manifest()["features"].as_object();
         let names = features.into_iter().flat_map(|features| features.keys());
         names
             .map(String::as_str)
-            .filter(|name| *name != "default")
             .filter(|name| {
                 let name = name.to_uppercase().replace('-', "_");
                 env::var_os(format!("CARGO_FEATURE_{name}")).is_some()

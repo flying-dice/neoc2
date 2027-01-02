@@ -14,12 +14,18 @@ use tempfile::TempDir;
 
 const CRATES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 
-struct Project(TempDir);
+struct Project {
+    folder: TempDir,
+    rustflags: &'static str,
+}
 
 impl Project {
     /// Binds a crate. `dependencies` are lines of `Cargo.toml`.
     fn new(crate_name: &str, dependencies: &str) -> Self {
-        let project = Self(TempDir::new().unwrap());
+        let project = Self {
+            folder: TempDir::new().unwrap(),
+            rustflags: "",
+        };
         let neoc_build = format!("{CRATES}/neoc-build");
         project.write(
             "Cargo.toml",
@@ -47,7 +53,7 @@ impl Project {
     }
 
     fn path(&self, name: &str) -> PathBuf {
-        self.0.path().join(name)
+        self.folder.path().join(name)
     }
 
     fn write(&self, name: &str, text: &str) {
@@ -61,8 +67,9 @@ impl Project {
         cargo
             .arg("build")
             .args(arguments)
-            .current_dir(self.0.path());
+            .current_dir(self.folder.path());
         cargo.env("CARGO_TARGET_DIR", self.path("target"));
+        cargo.env("RUSTFLAGS", self.rustflags);
         cargo.output().unwrap()
     }
 
@@ -84,7 +91,7 @@ impl Project {
     /// Runs a script beside a folder `bound` with the library and its types, as an installed package has them.
     fn run(&self, script: &str) {
         // Another one each time: a library stays loaded, and must not change then.
-        let scripts = TempDir::new_in(self.0.path()).unwrap().keep();
+        let scripts = TempDir::new_in(self.folder.path()).unwrap().keep();
         let folder = scripts.as_path();
         fs::create_dir_all(folder.join("bound")).unwrap();
         fs::copy(
@@ -199,49 +206,61 @@ fn scripts_get_alloc() {
     project.run("assert(bound.vec.Vec.new():len() == 0)");
 }
 
-/// The crate is optional, is called another name, has its library beside `Cargo.toml`, and more features on another system. The project also
-/// uses a crate that links a library of C, beside another one that uses that too: cargo takes it only once.
+/// The crate is optional and on by default, its library has another name than its package and lies beside `Cargo.toml`, and it has more
+/// features on another system and more functions with a flag for rustc. The project also uses a crate that links a library of C, beside another
+/// one that uses that too: cargo takes it only once.
 #[test]
 fn scripts_get_what_this_build_of_the_project_has() {
     let other_system = if cfg!(windows) { "unix" } else { "windows" };
     let dependencies = format!(
-        "{}\nmarket = {{ path = 'shop', package = 'my-shop', default-features = false, optional = true }}\n\
-         rayon = '1'\nrayon-core = '1'\n\n\
-         [target.'cfg({other_system})'.dependencies]\nmarket = {{ path = 'shop', package = 'my-shop', features = ['elsewhere'] }}\n\n\
-         [features]\nstall = ['dep:market', 'market/sale']\n",
+        "{}\nmy-shop = {{ path = 'shop', default-features = false, optional = true }}\n\
+         threads = {{ version = '1', package = 'rayon' }}\nrayon-core = '1'\n\n\
+         [target.'cfg({other_system})'.dependencies]\nmy-shop = {{ path = 'shop', features = ['elsewhere'] }}\n\n\
+         [features]\ndefault = ['dep:my-shop', 'my-shop/sale']\n",
         neoc_module()
     );
-    let project = Project::new("market", &dependencies);
+    let mut project = Project::new("market", &dependencies);
+    project.rustflags = "--cfg=shelf";
     project.write(
         "shop/Cargo.toml",
-        "[package]\nname = 'my-shop'\nversion = '0.1.0'\nedition = '2024'\n\n[lib]\npath = 'lib.rs'\n\n\
+        "[package]\nname = 'my-shop'\nversion = '0.1.0'\nedition = '2024'\n\n[lib]\nname = 'market'\npath = 'lib.rs'\n\n\
          [features]\ndefault = ['full']\nfull = []\nsale = []\nelsewhere = []\n",
     );
     project.write(
         "shop/lib.rs",
         "#[cfg(feature = \"sale\")]\npub fn price() -> u32 { 3 }\n\
          #[cfg(feature = \"full\")]\npub fn full_price() -> u32 { 4 }\n\
-         #[cfg(feature = \"elsewhere\")]\npub fn far() -> u32 { 5 }\n",
+         #[cfg(feature = \"elsewhere\")]\npub fn far() -> u32 { 5 }\n\
+         #[cfg(shelf)]\npub fn shelves() -> u32 { 6 }\n",
     );
-    let output = project.build(&[]);
+    let output = project.build(&["--no-default-features"]);
     assert!(!output.status.success());
     let expected = "the project does not use a crate `market`: run `cargo add market`, or correct its name in build.rs. If it is optional, its feature is not on";
     assert!(stderr(&output).contains(expected), "{}", stderr(&output));
 
-    let stall = ["--features", "stall"];
-    project.build_well(&stall);
-    project
-        .run("assert(bound.price() == 3) assert(bound.full_price == nil) assert(bound.far == nil)");
+    project.build_well(&[]);
+    project.run(
+        "assert(bound.price() == 3) assert(bound.shelves() == 6) assert(bound.full_price == nil) assert(bound.far == nil)",
+    );
 
     project.write("shop/lib.rs", "pub fn weight(of: u32) -> u32 { of * 2 }\n");
-    project.build_well(&stall);
+    project.build_well(&[]);
     project.run("assert(bound.weight(4) == 8) assert(bound.price == nil)");
-    let output = project.build(&stall);
+    let output = project.build(&[]);
     assert!(
         !stderr(&output).contains("Compiling"),
         "nothing changed: {}",
         stderr(&output)
     );
+}
+
+/// `luau-vm`, which is only there to plan, uses `tokio` with more features than a project needs for it.
+#[test]
+fn scripts_get_tokio_as_the_project_has_it() {
+    let tokio = "tokio = { version = '1', default-features = false }";
+    let project = Project::new("tokio", &format!("{}\n{tokio}", neoc_module()));
+    project.build_well(&[]);
+    project.run("assert(bound.time)");
 }
 
 #[test]

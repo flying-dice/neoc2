@@ -11,11 +11,10 @@ use crate::{Outcome, variable};
 const MANIFEST: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../module-bindgen/Cargo.toml");
 
 /// What cargo tells build scripts, or somebody tells cargo about the project, and is wrong for another build.
-const OF_THE_PROJECT: [&str; 7] = [
+const OF_THE_PROJECT: [&str; 6] = [
     "CARGO_BUILD_BUILD_DIR",
     "CARGO_BUILD_TARGET",
     "CARGO_BUILD_TARGET_DIR",
-    "CARGO_ENCODED_RUSTFLAGS",
     "RUSTC_BOOTSTRAP",
     "RUSTC_WORKSPACE_WRAPPER",
     "RUSTC_WRAPPER",
@@ -32,6 +31,8 @@ impl Generator {
         build.args(["build", "--locked", "--bins", "--manifest-path", MANIFEST]);
         // `.cargo/config.toml` of this repository says which crates may use what is unstable. Cargo only reads it from here.
         build.current_dir(env!("CARGO_MANIFEST_DIR"));
+        // They are for the crates of the project, which the plan has with them.
+        build.env_remove("CARGO_ENCODED_RUSTFLAGS");
         build.env("CARGO_TARGET_DIR", target_folder);
         // Nobody debugs it there, and it would take a hundred megabytes.
         build.env("CARGO_PROFILE_DEV_DEBUG", "false");

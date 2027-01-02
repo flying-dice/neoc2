@@ -79,7 +79,8 @@ crate-type = ["cdylib"]
 
 [features]
 # For `block_on`, which what `module-bindgen --native` writes uses for each `async fn`.
-async = ["dep:tokio"]
+# `luau-vm` needs `sync` of tokio. It is here too, so that a plan of tokio has nothing that the module has not.
+async = ["dep:tokio", "tokio/sync"]
 
 [dependencies]
 heck = "0.5"
