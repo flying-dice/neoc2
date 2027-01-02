@@ -625,6 +625,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             code: error
                 .map(|error| self.code(error, written_error))
                 .transpose()?,
+            fails_silently: error.is_some_and(Ty::is_unit),
             is_generic: self
                 .tcx
                 .generics_of(self.id)
@@ -866,7 +867,11 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 let mut all = values.iter().zip(&**both);
                 all.try_for_each(|(value, returns)| self.native_objects(value, returns))
             }
-            Returns::Never | Returns::Text | Returns::Item | Returns::AsItIs(_) => Ok(()),
+            Returns::Never
+            | Returns::Text
+            | Returns::SharedText
+            | Returns::Item
+            | Returns::AsItIs(_) => Ok(()),
         }
     }
 
@@ -885,6 +890,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
         match returns {
             Returns::Never => Some(self.tcx.types.unit),
             Returns::Text => self.owned_type(value.builtin_deref(true)?),
+            Returns::SharedText => self.owned_type(self.in_shared_text(value)?),
             Returns::AsItIs(_) | Returns::Item => Some(value),
             Returns::Borrowed(inside) => self.native_type(value.builtin_deref(true)?, inside),
             Returns::Optional(inside) => {
@@ -1758,6 +1764,7 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
                 let (of, returns) = self.given(to, part_of(written, 0))?;
                 (of, Returns::Borrowed(Box::new(returns)))
             }
+            _ if self.in_shared_text(value).is_some() => (LuauType::Text, Returns::SharedText),
             _ if !self.implements(self.calls.value, value) => return None,
             ty::Ref(..) => (self.luau_type(value, written)?, Returns::Text),
             _ => (
@@ -1776,6 +1783,9 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
     /// The name of the error's type as a code. For every crate it is the same rule, so it makes no difference if
     /// one knows `luau-vm` and implements its `ErrorCode`.
     fn code(&self, error: Ty<'tcx>, written: Option<Ty<'tcx>>) -> Result<String, Stop<'tcx>> {
+        if error.is_unit() {
+            return Ok("error".to_owned());
+        }
         if !self.implements(self.calls.error, error) {
             let shown = self.short(error, written.unwrap_or(error));
             let reason = format!("it fails with `{shown}`, which is no `Error`");
@@ -1922,6 +1932,18 @@ impl<'a, 'tcx> Call<'a, 'tcx> {
             ty::Ref(_, to, Mutability::Not) => to.is_str() || self.is_bytes(to),
             _ => self.is_owned_text(of),
         }
+    }
+
+    /// The `str` or `[u8]` in a `Cow` of one.
+    fn in_shared_text(&self, of: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        let ty::Adt(shared, inside) = *of.kind() else {
+            return None;
+        };
+        let text = || inside.types().next();
+        self.tcx
+            .is_diagnostic_item(sym::Cow, shared.did())
+            .then(text)?
+            .filter(|&text| text.is_str() || self.is_bytes(text))
     }
 
     /// `String` or `Vec<u8>`.

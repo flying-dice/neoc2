@@ -90,6 +90,13 @@ These come from the rules of `module-bindgen`, and matter most for whether an ex
 | B8 | `base64.encode` is offered, and what replaces it is not | Nothing looks at `#[deprecated]` | Scripts get deprecated functions, such as `NaiveDate::from_ymd`, which panics for a wrong date |
 | B9 | 1,183 of the 1,846 lines "offered as" in `expected-std.md` are in `std::primitive` | Everything that can be offered is | `UnsafeCell`, `Layout` and hundreds of methods of numbers hide what scripts want |
 
+`module-bindgen` has these closed since, each with a test. Nothing above changes for the prototype itself.
+
+- B4: `A script gets a copy of a text that the function may or may not have changed` in feature 015, and `an_author_adds_to_the_crate` in `crates/neoc-build/tests/exports.rs`
+- B6: `A function that fails without an error says so` in feature 015, and `scripts_get_other_crates_and_more` in `exports.rs`
+- B8: `They have the documentation of the crate, with its examples as they are` in feature 014. The types say that a function is deprecated and what
+  to use instead. It stays there, since scripts may use it.
+
 ### Bugs of the prototype
 
 `neoc-build` and the attribute of `neoc-module` have these closed, each with a test in `crates/neoc-build/tests/projects.rs` or `exports.rs`:

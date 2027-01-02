@@ -31,6 +31,12 @@ Feature: Check scripts against a crate
             pub fn end() {}
         }
 
+        /// Says what it was.
+        #[deprecated(since = "1.2.0", note = "use `price`")]
+        pub fn old_price() -> u32 { 1 }
+        #[deprecated]
+        pub fn older_price() -> u32 { 1 }
+
         pub fn label(value: impl ToString) -> String { value.to_string() }
         pub fn is_open() -> bool { true }
         pub fn initial() -> char { 'p' }
@@ -55,6 +61,18 @@ Feature: Check scripts against a crate
         --- assert_eq!(shop::price("pear", 2), 80);
         --- ```
         price: (name: string, count: number) -> number,
+        """
+      And the types have the lines:
+        """
+        --- Says what it was.
+        ---
+        --- **Deprecated**: use `price`
+        old_price: () -> number,
+        """
+      And the types have the lines:
+        """
+        --- **Deprecated**
+        older_price: () -> number,
         """
       And the types have the lines:
         """

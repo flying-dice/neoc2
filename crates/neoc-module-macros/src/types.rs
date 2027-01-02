@@ -54,6 +54,8 @@ pub enum Held {
     /// With the lifetime, if it has a name.
     Borrowed(Option<Lifetime>),
     Static,
+    /// A `Cow`. A script gets a copy in any case, so its lifetime does not matter.
+    Shared,
 }
 
 pub struct Argument {
@@ -90,7 +92,7 @@ impl Argument {
             Kind::Optional(inside) if matches!(**inside, Kind::Object(_)) => {
                 refused("scripts cannot leave out an object: write a function without it")
             }
-            _ if kind.has_static() => refused(
+            _ if kind.has_only_results() => refused(
                 "the text of a script is only there during the call: take a `&str` or a `String`",
             ),
             _ => Ok(Self {
@@ -214,6 +216,14 @@ impl Kind {
                 held: Held::Owned,
             })));
         }
+        if name == "Cow" {
+            let is_bytes = matches!(inside, Type::Slice(slice) if is_named(&slice.elem, "u8"));
+            let text = (is_bytes || is_named(inside, "str")).then_some(Self::Text(Text {
+                is_bytes,
+                held: Held::Shared,
+            }));
+            return Ok(text);
+        }
         match (&*name, Self::read(inside, scope)) {
             ("Vec", Ok(Self::Text(text))) => Ok(Some(Self::List(text))),
             ("Option", Ok(Self::Nothing | Self::Optional(_))) => Err(not_inside(inside)),
@@ -264,9 +274,10 @@ impl Kind {
         }
     }
 
-    fn has_static(&self) -> bool {
+    /// Whether it has a text that no argument can be.
+    fn has_only_results(&self) -> bool {
         let mut texts = self.texts().into_iter();
-        texts.any(|text| matches!(text.held, Held::Static))
+        texts.any(|text| matches!(text.held, Held::Static | Held::Shared))
     }
 
     /// The lifetime of each text or object that is borrowed, if it has a name.
@@ -377,7 +388,7 @@ impl Kind {
     pub fn returned_from(&self, value: TokenStream, wrapper: Wrapper<'_>) -> TokenStream {
         self.converted(value, wrapper, &|text, is_in_list| match text.held {
             Held::Owned => false,
-            Held::Static => true,
+            Held::Static | Held::Shared => true,
             Held::Borrowed(_) => is_in_list,
         })
     }

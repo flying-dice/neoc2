@@ -15,6 +15,9 @@ pub struct Alternatives {
     pub otherwise: Vec<Binding>,
 }
 
+/// The message of an error that has none.
+const FAILED_SILENTLY: &str = "it failed, and does not say why";
+
 /// What calls the function: `luau-vm` in the program, or `neoc` with a native module.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Host {
@@ -83,6 +86,14 @@ impl Host {
         }
     }
 
+    /// For a function that fails with `()`.
+    fn coding_closure_without_error(self, code: &str) -> String {
+        let host = self.crate_name();
+        format!(
+            "|()| {host}::Coded::new(&*::std::boxed::Box::<dyn ::std::error::Error>::from({FAILED_SILENTLY:?}), {code:?})"
+        )
+    }
+
     /// What gives an `error` a code: the closure that takes it from the error's kind, and the one that takes it from its
     /// type.
     fn coding_closures(self, code: &str) -> [String; 2] {
@@ -122,6 +133,8 @@ pub struct Fitting<'a> {
     pub result_in_source: Returns,
     /// The name of the error's type as a code, if the function can fail.
     pub code: Option<String>,
+    /// Whether it fails with `()`, which says nothing.
+    pub fails_silently: bool,
     /// Whether its caller chooses types.
     pub is_generic: bool,
     pub is_async: bool,
@@ -287,6 +300,8 @@ pub enum Returns {
     Never,
     /// It can be a `&'static str`, but `luau-vm` only takes a text that was an argument.
     Text,
+    /// A `Cow` of a text, which the script gets a copy of.
+    SharedText,
     /// A value of this type, which the script holds from now on. The binding names the type, since nothing else in the call has to
     /// say what its parameters are.
     Object(InSource),
@@ -309,7 +324,12 @@ impl Returns {
             Self::Borrowed(inside) => inside.can_be_shorter(),
             // The first part never can: `Call::given` refuses such a pair.
             Self::Pair(both) => both[1].can_be_shorter(),
-            Self::Never | Self::Text | Self::Object(_) | Self::Item | Self::AsItIs(_) => false,
+            Self::Never
+            | Self::Text
+            | Self::SharedText
+            | Self::Object(_)
+            | Self::Item
+            | Self::AsItIs(_) => false,
         }
     }
 
@@ -364,7 +384,9 @@ impl Returns {
         match self {
             Self::AsItIs(of) => Some(of.clone()),
             Self::Item => Some(format!("{}::Item", host.crate_name())),
-            Self::Never | Self::Text | Self::Object(_) | Self::Borrowed(_) => None,
+            Self::Never | Self::Text | Self::SharedText | Self::Object(_) | Self::Borrowed(_) => {
+                None
+            }
             Self::Optional(inside) => {
                 let inside = inside.as_it_is(host)?;
                 Some(format!("::std::option::Option<{inside}>"))
@@ -383,7 +405,9 @@ impl Returns {
     fn is_as_it_is(&self) -> bool {
         match self {
             Self::AsItIs(_) | Self::Item => true,
-            Self::Never | Self::Text | Self::Object(_) | Self::Borrowed(_) => false,
+            Self::Never | Self::Text | Self::SharedText | Self::Object(_) | Self::Borrowed(_) => {
+                false
+            }
             Self::Optional(inside) => inside.is_as_it_is(),
             Self::Pair(both) => both.iter().all(Self::is_as_it_is),
         }
@@ -407,7 +431,7 @@ impl Returns {
     pub fn has_object(&self) -> bool {
         match self {
             Self::Object(_) => true,
-            Self::Never | Self::Text | Self::Item | Self::AsItIs(_) => false,
+            Self::Never | Self::Text | Self::SharedText | Self::Item | Self::AsItIs(_) => false,
             Self::Optional(inside) | Self::Borrowed(inside) => inside.has_object(),
             Self::Pair(both) => both.iter().any(Self::has_object),
         }
@@ -429,8 +453,14 @@ impl Returns {
                 format!("{{ let (one, other) = {value}; ({one}, {other}) }}")
             }
             Self::Borrowed(inside) => inside.converted(&format!("{CLONE}({value})"), host),
-            Self::Never | Self::Text | Self::Item | Self::AsItIs(_) => {
-                format!("{}({value})", self.converter(host))
+            Self::Never | Self::Text | Self::SharedText | Self::Item | Self::AsItIs(_) => {
+                let converter = self.converter(host);
+                // A closure needs parentheses for a call.
+                if matches!(self, Self::SharedText) {
+                    format!("{}(&*{value})", host.copy_of_text())
+                } else {
+                    format!("{converter}({value})")
+                }
             }
         }
     }
@@ -497,6 +527,7 @@ impl Returns {
         match self {
             Self::Never => "|never| -> () { never }".to_owned(),
             Self::Text => host.copy_of_text().to_owned(),
+            Self::SharedText => format!("|text| {}(&*text)", host.copy_of_text()),
             Self::Object(of) => match host {
                 Host::Embedded => Self::constructor(of, host),
                 Host::Native { .. } => format!("|object| {}", Self::object(of, "object", host)),
@@ -619,6 +650,9 @@ impl Fitting<'_> {
         };
         let fixed = CodeSource::Fixed(code.to_owned());
         let by_type = self.binding(Some(fixed), by_type, native_by_type);
+        if self.fails_silently {
+            return self.alternatives(by_type, None);
+        }
         let by_kind = self.binding(Some(kind), by_kind, native_by_kind);
         self.alternatives(by_kind, Some(by_type))
     }
@@ -638,8 +672,11 @@ impl Fitting<'_> {
                 returns.converter(host)
             )
         };
-        host.coding_closures(code)
-            .map(|coded| format!("{parameters} ::std::result::Result::map_err({call}, {coded})"))
+        let mut coding = host.coding_closures(code);
+        if self.fails_silently {
+            coding = coding.map(|_| host.coding_closure_without_error(code));
+        }
+        coding.map(|coded| format!("{parameters} ::std::result::Result::map_err({call}, {coded})"))
     }
 
     /// `native` is the source for a native module, which only counts if one can have the call.

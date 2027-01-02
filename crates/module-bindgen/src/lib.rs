@@ -311,6 +311,18 @@ fn documentation(tcx: TyCtxt<'_>, id: DefId) -> String {
     for fragment in &fragments {
         rustdoc::add_doc_fragment(&mut documentation, fragment);
     }
+    // One of Rust itself can say that it will be later.
+    if let Some(deprecated) = tcx.lookup_deprecation(id).filter(|one| one.is_in_effect()) {
+        let note = deprecated
+            .note
+            .map_or(String::new(), |note| format!(": {note}"));
+        // Each fragment ends its line.
+        documentation.truncate(documentation.trim_end().len());
+        if !documentation.is_empty() {
+            documentation.push_str("\n\n");
+        }
+        documentation.push_str(&format!("**Deprecated**{note}"));
+    }
     documentation
 }
 

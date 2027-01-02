@@ -169,6 +169,8 @@ A line of the report says one of these:
 - **offered as** a signature: a script can call the function. There is one signature for each choice of types that fits. If the function can fail, its
   error must implement `Error`. A script gets a code, and what the error displays as the message. The code comes from [the same
   rule](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md) for every crate, so to implement `luau-vm`'s `ErrorCode` changes nothing.
+  A function can also fail with `()`. That says nothing, so the code is `error` and the message is "it failed, and does not say why".
+  A deprecated function is offered like any other. Its documentation in the types ends with `**Deprecated**` and what the crate says to use instead.
   An `async fn` is offered with what it gives in the end: the script waits for that, and its other tasks go on meanwhile.
   If the function gives an `Option`, a script gets what is inside or, for `None`, a single `nil`. For a pair it gets the results of the first part
   and then those of the second: two for `(u32, bool)`, and three for `((u32, u32), bool)`. For an `Option` of a pair, two variables are both
@@ -177,7 +179,7 @@ A line of the report says one of these:
   an `Option` yet. A list can be `Vec<&str>` or `Vec<&[u8]>`, for a table of texts. For a `Vec<T>` where the caller chooses `T`, a script passes
   such a table or a `Vec` that it holds, which the function takes. Several such lists of one `T` are all tables or all a `Vec`.
   If the result or any other argument is a container with `T` in it, a script can only pass a `Vec` that it holds.
-  A text that the function borrows is copied for the script. If there is too little memory for that, the script gets an error.
+  A text that the function borrows is copied for the script, and so is one in a `Cow<str>` or `Cow<[u8]>`. If there is too little memory for that, the script gets an error.
   In the report of a native module, a line below it names each signature that only bindings have, and why.
 - **not available**, and one reason. There can be more. Some of them are for the author of the crate:
   - "a module or a type has the same path": a Luau table has one place for a function and a module. The function needs another path.

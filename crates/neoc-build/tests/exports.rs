@@ -137,6 +137,8 @@ fn an_author_adds_to_the_crate() {
         local ok, problem = pcall(own.Regex.ignoring_case, "(")
         assert(not ok and problem.code == "error")
         assert(own.Regex.gone == nil and own.RegexSet.lost == nil)
+        local a = own.Regex.new("a")
+        assert(a:replace("banana", "o") == "bonana" and a:replace("pick", "o") == "pick")
         -- There is one `is_match` of this type, and it takes no object.
         assert(not pcall(function() return own.inside():is_match("a") end))
     "##,
@@ -497,6 +499,7 @@ fn scripts_get_other_crates_and_more() {
     "#;
     project.check(script);
     project.run(script);
+    assert!(count(&project, " **Deprecated**: use `from_ymd_opt()` instead") > 0);
 
     let project = exporting(
         "with-uuid",
@@ -521,7 +524,11 @@ fn scripts_get_other_crates_and_more() {
     );
     project.build_well(&[]);
     let script = "local url = own.Url.parse('http://example.com/a')
-        assert(url:change_port(81) and url:as_str() == 'http://example.com:81/a')";
+        assert(url:change_port(81) and url:as_str() == 'http://example.com:81/a')
+        url:set_port(82)
+        assert(url:as_str() == 'http://example.com:82/a')
+        local ok, problem: any = pcall(url.set_scheme, url, 'not one')
+        assert(not ok and problem.code == 'error' and problem.message == 'it failed, and does not say why')";
     project.check(script);
     project.run(script);
 }

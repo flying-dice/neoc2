@@ -9,6 +9,7 @@ use support::{Project, WORKSPACE, library_of, run, run_file, succeed};
 
 const EVERY_KIND: &str = r#"
     //! All that a function can have.
+    use std::borrow::Cow;
 
     pub fn nothing() {}
     pub fn not(one: bool) -> bool { !one }
@@ -33,6 +34,11 @@ const EVERY_KIND: &str = r#"
     /// It is borrowed from the one that is not copied.
     pub fn part(prefix: String, text: &str) -> Option<&str> { text.strip_prefix(&*prefix) }
     pub fn version() -> &'static str { "1.0" }
+    pub fn tidy(text: &str) -> Cow<'_, str> { String::from_utf8_lossy(text.as_bytes()) }
+    pub fn lossy<'a>(text: &'a [u8], wanted: bool) -> Option<Cow<'a, str>> { wanted.then(|| String::from_utf8_lossy(text)) }
+    pub fn shared_bytes() -> Result<(std::borrow::Cow<'static, [u8]>, Vec<Cow<'static, str>>), String> {
+        Ok((vec![255].into(), vec!["a".into(), "b".to_owned().into()]))
+    }
     pub fn names() -> (Vec<&'static str>, Option<&'static str>) { (vec!["a", "b"], Some("c")) }
     pub fn split(text: &str) -> Option<(&str, u32)> { text.split_once(':').map(|(name, _)| (name, 1)) }
     pub fn some(there: bool) -> (Option<u64>, bool) { (there.then_some(7), there) }
@@ -63,6 +69,9 @@ return (nil :: any) :: {
     --- It is borrowed from the one that is not copied.
     part: (prefix: string, text: string) -> string?,
     version: () -> string,
+    tidy: (text: string) -> string,
+    lossy: (text: string, wanted: boolean) -> string?,
+    shared_bytes: () -> (string, {string}),
     names: () -> ({string}, string?),
     split: (text: string) -> (string?, number?),
     some: (there: boolean) -> (u64?, boolean),
@@ -96,6 +105,10 @@ fn a_script_gets_every_kind_of_value() {
         assert(own.bytes("\xff", "b", { "c", "\0" }) == "\xffbc\0" and own.rest("\xffab") == "ab")
         assert(own.part("re", "red") == "d" and own.part("x", "red") == nil)
         assert(own.version() == "1.0")
+        assert(own.tidy("a") == "a" and own.lossy("b", true) == "b" and own.lossy("b", false) == nil)
+        assert(own.lossy("\xff", true) == "\u{fffd}")
+        local byte, letters = own.shared_bytes()
+        assert(byte == "\xff" and table.concat(letters) == "ab")
         local names, last = own.names()
         assert(table.concat(names) == "ab" and last == "c")
         local name, count = own.split("pears:3")
@@ -242,6 +255,14 @@ const REFUSED: &[(&str, &str)] = &[
     (
         "pub fn f(one: &'static str) {}",
         "only there during the call",
+    ),
+    (
+        "pub fn f(one: std::borrow::Cow<'_, str>) {}",
+        "only there during the call",
+    ),
+    (
+        "pub fn f() -> std::borrow::Cow<'static, [u32]> { todo!() }",
+        "scripts have no type for this",
     ),
     (
         "pub fn f(one: (u32, u32)) {}",

@@ -108,7 +108,7 @@ Where `CARGO_TARGET_DIR` is set, as in the [dev container](../.devcontainer/READ
 | `f64`, and whole numbers of up to 32 bits, `usize` and `isize` | `number` |
 | `u64`, `i64` | `u64`, `i64`. An argument can also be a whole `number` |
 | `&str`, `String`, `&[u8]`, `Vec<u8>` | `string` |
-| `Cow<str>`, as a result | `string`, **not yet** |
+| `Cow<str>`, `Cow<[u8]>`, as a result | `string` |
 | `Vec<String>`, `Vec<&str>`, and of bytes | `{string}` |
 | `Option<T>` | `T?`, and a last argument can be left out |
 | `(A, B)`, as a result, up to 8 | two results |

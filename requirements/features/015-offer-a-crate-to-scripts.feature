@@ -20,6 +20,9 @@ Feature: Offer a crate to scripts
           fn cell(of: Option<impl Display>) -> String { of.map_or("-".to_owned(), |of| format!("{of} {}", std::any::type_name_of_val(&of))) }
           [cell(a), cell(b), cell(c), cell(d), cell(e), cell(f), cell(g), cell(h)].join(", ")
       }
+      pub fn tidy(text: &str) -> std::borrow::Cow<'_, str> { if text.contains(' ') { text.replace(' ', "").into() } else { text.into() } }
+      pub fn tidy_if(text: &str, wanted: bool) -> Option<std::borrow::Cow<'_, str>> { wanted.then(|| tidy(text)) }
+      pub fn tidy_bytes(text: &[u8]) -> Result<std::borrow::Cow<'static, [u8]>, ()> { if text.is_empty() { Err(()) } else { Ok(text.to_vec().into()) } }
       pub unsafe fn peek() {}
       pub mod sales {
           pub fn count() -> u64 { u64::MAX }
@@ -115,6 +118,35 @@ Feature: Offer a crate to scripts
       -, -, -, -, -, -, -, -
       1 f64, 2 &str, -, 4 f64, 5 &str, -, -, -
       1 &str, 2 f64, 3 &str, 4 f64, 5 &str, 6 f64, 7 &str, 8 &str
+      """
+
+  Scenario: A script gets a copy of a text that the function may or may not have changed
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      print(shop.tidy("a b"), shop.tidy("ab"))
+      print(shop.tidy_if("c d", true), shop.tidy_if("c d", false))
+      print(#shop.tidy_bytes("\0\255"))
+      """
+    Then it prints:
+      """
+      ab	ab
+      cd	nil
+      2
+      """
+
+  Scenario: A function that fails without an error says so
+    When the package runs a script `main.luau` containing:
+      """
+      local shop = require("@rust/shop")
+      local _, problem = pcall(shop.tidy_bytes, "")
+      print(problem.code)
+      print(problem.message)
+      """
+    Then it prints:
+      """
+      error
+      it failed, and does not say why
       """
 
   Scenario: An error of its functions names the line of the script
