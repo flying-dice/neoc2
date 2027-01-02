@@ -1,0 +1,80 @@
+//! `module-bindgen` of this repository, built for the rustc of the project, since it links that.
+
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+use crate::{Outcome, variable};
+
+const MANIFEST: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../module-bindgen/Cargo.toml");
+
+/// What cargo tells build scripts, or somebody tells cargo about the project, and is wrong for another build.
+const OF_THE_PROJECT: [&str; 7] = [
+    "CARGO_BUILD_BUILD_DIR",
+    "CARGO_BUILD_TARGET",
+    "CARGO_BUILD_TARGET_DIR",
+    "CARGO_ENCODED_RUSTFLAGS",
+    "RUSTC_BOOTSTRAP",
+    "RUSTC_WORKSPACE_WRAPPER",
+    "RUSTC_WRAPPER",
+];
+
+pub struct Generator {
+    /// The driver is beside it.
+    program: PathBuf,
+}
+
+impl Generator {
+    pub fn build(target_folder: &Path) -> Outcome<Self> {
+        let mut build = without_project(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+        build.args(["build", "--locked", "--bins", "--manifest-path", MANIFEST]);
+        // `.cargo/config.toml` of this repository says which crates may use what is unstable. Cargo only reads it from here.
+        build.current_dir(env!("CARGO_MANIFEST_DIR"));
+        build.env("CARGO_TARGET_DIR", target_folder);
+        // Nobody debugs it there, and it would take a hundred megabytes.
+        build.env("CARGO_PROFILE_DEV_DEBUG", "false");
+        run(build, "the generator does not compile")?;
+        let name = format!("module-bindgen{}", env::consts::EXE_SUFFIX);
+        Ok(Self {
+            program: target_folder.join("debug").join(name),
+        })
+    }
+
+    /// Writes `native.rs`, `native.luau` and `native.md` into `out`, of a crate that the package in `package` uses.
+    pub fn write_native_module(&self, package: &Path, out: &Path, crate_name: &str) -> Outcome {
+        let mut generate = without_project(&self.program);
+        generate.arg("--native").arg(out);
+        if variable("PROFILE")? == "release" {
+            generate.arg("--release");
+        }
+        let target = variable("TARGET")?;
+        if target != variable("HOST")? {
+            generate.args(["--target", &target]);
+        }
+        generate.arg(crate_name).current_dir(package);
+        generate.env("CARGO_TARGET_DIR", package.join("target"));
+        run(
+            generate,
+            &format!("there are no bindings of `{crate_name}`"),
+        )
+    }
+}
+
+fn without_project(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut command = Command::new(program);
+    for variable in OF_THE_PROJECT {
+        command.env_remove(variable);
+    }
+    command
+}
+
+/// Cargo shows what the program says only if the build script fails.
+fn run(mut command: Command, problem: &str) -> Outcome {
+    let output = command.output()?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(format!("{problem}:\n{}", String::from_utf8_lossy(&output.stderr)).into())
+}

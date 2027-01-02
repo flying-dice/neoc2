@@ -1,0 +1,15 @@
+[package]
+name = "neoc-build"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Every project that uses this compiles it, on stable Rust. What links rustc, `bind` builds itself.
+[dependencies]
+serde_json = "1"
+toml = { version = "1", default-features = false, features = ["display", "parse", "serde", "std"] }
+
+[dev-dependencies]
+luau-vm = { path = "../luau-vm" }
+neoc-disk = { path = "../neoc-disk" }
+tempfile = "3"
