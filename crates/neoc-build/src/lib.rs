@@ -25,6 +25,7 @@
 
 mod generator;
 mod plan_package;
+mod profile;
 mod project;
 mod toolchain;
 

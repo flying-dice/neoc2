@@ -11,8 +11,7 @@ use crate::{Outcome, variable};
 const MANIFEST: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../module-bindgen/Cargo.toml");
 
 /// What cargo tells build scripts, or somebody tells cargo about the project, and is wrong for another build.
-const OF_THE_PROJECT: [&str; 6] = [
-    "CARGO_BUILD_BUILD_DIR",
+const OF_THE_PROJECT: [&str; 5] = [
     "CARGO_BUILD_TARGET",
     "CARGO_BUILD_TARGET_DIR",
     "RUSTC_BOOTSTRAP",
@@ -33,7 +32,7 @@ impl Generator {
         build.current_dir(env!("CARGO_MANIFEST_DIR"));
         // They are for the crates of the project, which the plan has with them.
         build.env_remove("CARGO_ENCODED_RUSTFLAGS");
-        build.env("CARGO_TARGET_DIR", target_folder);
+        build_into(&mut build, target_folder);
         // Nobody debugs it there, and it would take a hundred megabytes.
         build.env("CARGO_PROFILE_DEV_DEBUG", "false");
         run(build, "the generator does not compile")?;
@@ -55,11 +54,19 @@ impl Generator {
             generate.args(["--target", &target]);
         }
         generate.arg(crate_name).current_dir(package);
-        generate.env("CARGO_TARGET_DIR", package.join("target"));
+        build_into(&mut generate, &package.join("target"));
         run(
             generate,
             &format!("there are no bindings of `{crate_name}`"),
         )
+    }
+}
+
+/// The settings of cargo can name both folders, and the variables count more. In those of the project, cargo would wait for the build that
+/// waits for it.
+fn build_into(cargo: &mut Command, folder: &Path) {
+    for variable in ["CARGO_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"] {
+        cargo.env(variable, folder);
     }
 }
 

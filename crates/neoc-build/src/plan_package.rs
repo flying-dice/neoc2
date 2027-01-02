@@ -1,4 +1,4 @@
-//! The package that the generator plans. It has the dependencies, features and patches of the project, so cargo chooses the same crates with the
+//! The package that the generator plans. It has the dependencies, features, patches and profile of the project, so cargo chooses the same crates with the
 //! same features for both. The project itself cannot be it, because its build waits for the bindings, and because it would need `luau-vm`.
 
 use std::{env, fs, io, path::Path};
@@ -6,7 +6,7 @@ use std::{env, fs, io, path::Path};
 use serde_json::{Map, Value, json};
 
 use crate::{
-    Outcome,
+    Outcome, profile,
     project::{Project, list},
     variable,
 };
@@ -87,6 +87,10 @@ fn manifest(project: &Project, crates: &Path) -> Outcome<Value> {
     let keys: Vec<_> = declared().map(key).collect();
     let turned_on = turned_on(&of_project["features"], &project.active_features(), &keys);
 
+    let workspace = fs::read_to_string(project.workspace().join("Cargo.toml"))?;
+    let workspace: toml::Table = workspace.parse()?;
+    let out = variable("OUT_DIR")?;
+    let is_release = variable("PROFILE")? == "release";
     let mut package = json!({
         "name": "neoc-build-plan",
         "version": "0.0.0",
@@ -103,7 +107,8 @@ fn manifest(project: &Project, crates: &Path) -> Outcome<Value> {
         "features": { "default": turned_on },
         "dependencies": dependencies,
         "target": for_systems,
-        "patch": patches(project, crates)?,
+        "patch": patches(&workspace, project, crates)?,
+        "profile": profile::of_build(&workspace, Path::new(&out), is_release),
         // It can lie inside of the project, and is none of its members.
         "workspace": {},
     }))
@@ -182,10 +187,8 @@ fn turned_on<'a>(features: &'a Value, active: &[&str], keys: &[&str]) -> Vec<&'a
 }
 
 /// Those of the workspace. Cargo's metadata does not have them.
-fn patches(project: &Project, crates: &Path) -> Outcome<Value> {
-    let manifest = fs::read_to_string(project.workspace().join("Cargo.toml"))?;
-    let manifest: toml::Table = manifest.parse()?;
-    let mut patches = match manifest.get("patch") {
+fn patches(workspace: &toml::Table, project: &Project, crates: &Path) -> Outcome<Value> {
+    let mut patches = match workspace.get("patch") {
         Some(patches) => serde_json::to_value(patches)?,
         None => json!({}),
     };

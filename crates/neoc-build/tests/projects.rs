@@ -17,6 +17,8 @@ const CRATES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 struct Project {
     folder: TempDir,
     rustflags: &'static str,
+    /// Of `target`, where cargo puts the library.
+    subfolder: &'static str,
 }
 
 impl Project {
@@ -25,6 +27,7 @@ impl Project {
         let project = Self {
             folder: TempDir::new().unwrap(),
             rustflags: "",
+            subfolder: "debug",
         };
         let neoc_build = format!("{CRATES}/neoc-build");
         project.write(
@@ -81,7 +84,7 @@ impl Project {
     /// What the last build that ran the build script has written.
     fn out(&self) -> PathBuf {
         let mut found = Vec::new();
-        find(&self.path("target/debug/build"), "bindings.rs", &mut found);
+        find(self.folder.path(), "bindings.rs", &mut found);
         let newest = found
             .into_iter()
             .max_by_key(|file| file.metadata().unwrap().modified().unwrap());
@@ -99,7 +102,10 @@ impl Project {
             folder.join("bound/native.luau"),
         )
         .unwrap();
-        let library = self.path(&format!("target/debug/{DLL_PREFIX}bound{DLL_SUFFIX}"));
+        let library = self.path(&format!(
+            "target/{}/{DLL_PREFIX}bound{DLL_SUFFIX}",
+            self.subfolder
+        ));
         let installed = folder.join("bound/native").with_extension(DLL_EXTENSION);
         fs::copy(library, installed).unwrap();
         let script = format!("local bound = require('./bound/native')\n{script}");
@@ -252,6 +258,29 @@ fn scripts_get_what_this_build_of_the_project_has() {
         "nothing changed: {}",
         stderr(&output)
     );
+}
+
+/// Cargo builds in a folder that it has for all projects, and with a profile of the project's own.
+#[test]
+fn scripts_get_what_the_settings_of_cargo_make_of_a_crate() {
+    let dependencies = format!(
+        "{}\nshop = {{ path = 'shop' }}\n\n[profile.dist]\ninherits = 'release'\ndebug-assertions = true\n",
+        neoc_module()
+    );
+    let mut project = Project::new("shop", &dependencies);
+    project.subfolder = "dist";
+    project.write(".cargo/config.toml", "[build]\nbuild-dir = 'shared'\n");
+    project.write(
+        "shop/Cargo.toml",
+        "[package]\nname = 'shop'\nversion = '0.1.0'\nedition = '2024'\n",
+    );
+    project.write(
+        "shop/src/lib.rs",
+        "#[cfg(debug_assertions)]\npub fn checked() -> u32 { 1 }\n\
+         #[cfg(not(debug_assertions))]\npub fn unchecked() -> u32 { 2 }\n",
+    );
+    project.build_well(&["--profile", "dist"]);
+    project.run("assert(bound.checked() == 1) assert(bound.unchecked == nil)");
 }
 
 /// `luau-vm`, which is only there to plan, uses `tokio` with more features than a project needs for it.
