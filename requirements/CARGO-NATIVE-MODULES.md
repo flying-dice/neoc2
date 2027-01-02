@@ -118,10 +118,10 @@ Where `CARGO_TARGET_DIR` is set, as in the [dev container](../.devcontainer/READ
 | a type of one's own | an object with its methods: **not yet** |
 | `async fn` | the script waits, and its other tasks go on: **not yet** |
 
-A panic is an error for the script, and does not end the program.
+A panic is an error for the script, and does not end the program. That needs `panic = "unwind"`, which is what cargo uses unless a profile says otherwise. With `"abort"`, the build fails and says so.
 
 The `code` of an error is the one that it has as a `neoc_module::ErrorCode`. Without that it is the name of its `kind()`, or else [of its type](../decisions/2026-12-23-take-the-code-of-an-error-from-its-kind.md).
-An error needs a message, so it implements `Display`.
+An error needs a message, so it implements `Display`. One that can be anything, such as a `String` or a `Box<dyn Error>`, has the code `error`.
 
 Anything else that is `pub` is an error of the compiler at its place. What only the library uses is private or `pub(crate)`.
 So is an `extern "C"` function, because a panic in one would end the program.

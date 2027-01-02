@@ -1,7 +1,9 @@
 //! Writes the types, and where the library is, into the folder that `neoc_build::setup()` names.
 
 use std::{
-    env, fs, io,
+    env,
+    ffi::OsStr,
+    fs, io,
     path::{Component, Path, PathBuf},
     time::{Duration, SystemTime},
 };
@@ -83,7 +85,8 @@ fn put(path: &Path, text: &str) -> io::Result<()> {
     fs::rename(new, path)
 }
 
-/// Relative if both are in one folder somewhere, so that `target` can be seen under another path, as in a container.
+/// Relative if both are in one folder somewhere, so that `target` can be seen under another path, as in a container. Then it has a `/` between
+/// its parts on Windows too, as the library can be for another system, and Windows takes both.
 fn path_from(folder: &Path, file: &Path) -> PathBuf {
     let shared = folder.components().zip(file.components());
     let shared = shared.take_while(|(one, other)| one == other).count();
@@ -95,7 +98,9 @@ fn path_from(folder: &Path, file: &Path) -> PathBuf {
         .components()
         .skip(shared)
         .map(|_| Component::ParentDir);
-    up.chain(file.components().skip(shared)).collect()
+    let parts = up.chain(file.components().skip(shared));
+    let parts: Vec<_> = parts.map(Component::as_os_str).collect();
+    parts.join(OsStr::new("/")).into()
 }
 
 /// What this rustc was told to do. Cargo says it nowhere else.
@@ -211,7 +216,8 @@ mod tests {
             "/a/target/debug/neoc/shop",
             "/a/target/debug/deps/libshop.so",
         );
-        assert_eq!(near, Path::new("../../deps/libshop.so"));
+        // As text, since a `Path` of Windows is the same with `\`.
+        assert_eq!(near.to_str(), Some("../../deps/libshop.so"));
         let far = from("/a/target", "/b/libshop.so");
         assert_eq!(far, Path::new("/b/libshop.so"));
     }

@@ -86,8 +86,8 @@ macro_rules! __coded {
         // Which of them it needs depends on the error.
         #[allow(unused_imports)]
         use $crate::of_error::{
-            HasKind as _, HasNoKind as _, IsBox as _, IsCoded as _, IsError as _, IsNoBox as _,
-            IsText as _, NoKind as _,
+            HasKind as _, HasNoKind as _, IsBox as _, IsCoded as _, IsNoBox as _, IsNotCoded as _,
+            NoKind as _,
         };
         let error = $error;
         let content = (&$crate::of_error::Error(&error)).content();
@@ -111,7 +111,6 @@ macro_rules! __coded {
 pub mod of_error {
     use std::{
         any::type_name,
-        error,
         fmt::{Debug, Display},
     };
 
@@ -195,32 +194,36 @@ pub mod of_error {
         }
     }
 
-    pub trait IsError {
+    pub trait IsNotCoded {
         fn code(&self) -> Code;
     }
 
-    impl<E: error::Error> IsError for &&Error<'_, E> {
+    impl<E> IsNotCoded for Error<'_, E> {
         fn code(&self) -> Code {
             Code::Otherwise(code_of_type(type_name::<E>()))
         }
     }
 
-    /// Such as a `String` or a `Box<dyn Error>`, whose name says nothing about the error.
-    pub trait IsText {
-        fn code(&self) -> Code;
-    }
-
-    impl<E> IsText for Error<'_, E> {
-        fn code(&self) -> Code {
-            Code::Otherwise("error".to_owned())
-        }
-    }
+    /// Types that hold any text or error, so that their names say nothing about it.
+    const HOLDERS: &[&str] = &[
+        "alloc::borrow::Cow",
+        "alloc::boxed::Box",
+        "alloc::rc::Rc",
+        "alloc::string::String",
+        "alloc::sync::Arc",
+    ];
 
     /// The last part of a path such as `core::num::ParseIntError`.
     fn code_of_type(path: &str) -> String {
         let path = path.trim_start_matches(['&', ' ']);
         let path = path.strip_prefix("mut ").unwrap_or(path);
         let path = path.split('<').next().unwrap_or(path);
+        // What has no path is of Rust itself, such as a `str`.
+        let says_nothing =
+            !path.contains("::") || path.starts_with("dyn ") || HOLDERS.contains(&path);
+        if says_nothing {
+            return "error".to_owned();
+        }
         let code = path.rsplit("::").next().unwrap_or(path).to_snake_case();
         // Nothing is left of `__`.
         if code.starts_with(char::is_alphabetic) {
@@ -272,7 +275,7 @@ pub mod of_error {
 
     #[cfg(test)]
     mod tests {
-        use std::{fmt, io, num::ParseFloatError};
+        use std::{borrow::Cow, error, fmt, io, num::ParseFloatError, sync::Arc};
 
         use super::*;
 
@@ -286,6 +289,15 @@ pub mod of_error {
         }
 
         impl error::Error for Spoiled {}
+
+        /// It is no `Error`.
+        struct Plain;
+
+        impl Display for Plain {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("it is plain")
+            }
+        }
 
         /// What has a code of its own, and a kind too.
         struct Ripe;
@@ -356,6 +368,19 @@ pub mod of_error {
                 ("spoiled", "it is spoiled")
             );
             assert_eq!(code(&crate::__coded!("sold out")), ("error", "sold out"));
+            let text = || "sold out".to_owned();
+            assert_eq!(code(&crate::__coded!(text())), ("error", "sold out"));
+            let either: Cow<'_, str> = text().into();
+            assert_eq!(code(&crate::__coded!(either)), ("error", "sold out"));
+            let shared: Arc<dyn error::Error> = Arc::new(Spoiled);
+            assert_eq!(code(&crate::__coded!(shared)), ("error", "it is spoiled"));
+            let lent: &dyn error::Error = &Spoiled;
+            assert_eq!(code(&crate::__coded!(lent)), ("error", "it is spoiled"));
+            assert_eq!(code(&crate::__coded!(7)), ("error", "7"));
+            assert_eq!(code(&crate::__coded!(Plain)), ("plain", "it is plain"));
+            assert_eq!(code(&crate::__coded!(&Plain)), ("plain", "it is plain"));
+            let boxed = Box::new(Plain);
+            assert_eq!(code(&crate::__coded!(boxed)), ("plain", "it is plain"));
             let boxed = |kind| Box::new(io::Error::new(kind, "no pears"));
             let coded = crate::__coded!(boxed(io::ErrorKind::NotFound));
             assert_eq!(code(&coded), ("not_found", "no pears"));
@@ -368,7 +393,7 @@ pub mod of_error {
             let boxed: Box<dyn error::Error + Send + Sync> = Box::new(Spoiled);
             assert_eq!(code(&crate::__coded!(boxed)), ("error", "it is spoiled"));
             let secret = Secret::<Silent>::of();
-            assert_eq!(code(&crate::__coded!(secret)), ("error", "it is secret"));
+            assert_eq!(code(&crate::__coded!(secret)), ("secret", "it is secret"));
             let secret = Secret(io::ErrorKind::NotFound);
             assert_eq!(code(&crate::__coded!(secret)), ("secret", "it is secret"));
         }

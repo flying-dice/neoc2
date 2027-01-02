@@ -564,6 +564,19 @@ fn a_project_that_is_not_complete_says_what_is_missing() {
     );
 }
 
+/// Or a panic would end the program.
+#[test]
+fn a_build_that_aborts_on_a_panic_is_refused() {
+    let project = Project::new("aborting", "pub fn f() {}");
+    let profile = "[profile.dev]\npanic = 'abort'";
+    project.write_manifest("crate-type = ['cdylib']", profile);
+    let text = project.build_badly();
+    assert!(
+        text.contains("neoc-module needs panic = \"unwind\""),
+        "{text}"
+    );
+}
+
 /// P8: as the bindgen gives them.
 #[test]
 fn an_error_has_the_code_of_its_kind_or_its_type() {
@@ -583,6 +596,11 @@ fn an_error_has_the_code_of_its_kind_or_its_type() {
         fn code(&self) -> &str { "sold_out" }
     }
     pub fn buy() -> Result<(), SoldOut> { Err(SoldOut) }
+    pub(crate) struct Spoiled;
+    impl fmt::Display for Spoiled {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("old pears") }
+    }
+    pub fn eat() -> Result<(), Spoiled> { Err(Spoiled) }
     pub fn buy_boxed() -> Result<(), Box<SoldOut>> { Err(Box::new(SoldOut)) }
     pub fn whole_boxed(text: &str) -> Result<u32, Box<ParseIntError>> { Ok(text.parse()?) }
     pub fn number_boxed(text: &str) -> Result<f64, Box<ParseFloatError>> { Ok(text.parse()?) }"#,
@@ -600,6 +618,7 @@ fn an_error_has_the_code_of_its_kind_or_its_type() {
         assert(code(own.number, "x") == "parse_float_error")
         assert(code(own.any, "x") == "error")
         assert(code(own.buy) == "sold_out")
+        assert(code(own.eat) == "spoiled")
         -- A box changes nothing.
         assert(code(own.buy_boxed) == "sold_out")
         assert(code(own.whole_boxed, "x") == "invalid_digit")
