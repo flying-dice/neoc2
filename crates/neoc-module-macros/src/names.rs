@@ -147,13 +147,20 @@ impl<'a> Scope<'a> {
     }
 }
 
-/// Whether the path leads to something of the library itself, as a `use` in the module or the path says.
-pub fn is_of_library(path: &Path, uses: &[&UseTree]) -> bool {
-    let is_own = |name: &str| matches!(name, "crate" | "self" | "super");
-    let first = path.segments[0].ident.to_string();
-    let named = uses.iter().flat_map(|tree| names_in(tree));
-    let mut named = named.filter(|(name, _)| name.as_ref() == Some(&first));
-    is_own(&first) || named.any(|(_, path)| is_own(&path[0]))
+/// Whether the path itself says that it leads to something of the library.
+pub fn is_own(path: &Path) -> bool {
+    is_word_for_own(&path.segments[0].ident.to_string())
+}
+
+/// Whether this `use` in the module makes the path lead to something of the library.
+pub fn leads_to_own(path: &Path, tree: &UseTree) -> bool {
+    let first = path.segments[0].ident.unraw().to_string();
+    let mut named = names_in(tree).into_iter();
+    named.any(|(name, path)| name.as_ref() == Some(&first) && is_word_for_own(&path[0]))
+}
+
+fn is_word_for_own(name: &str) -> bool {
+    matches!(name, "crate" | "self" | "super")
 }
 
 /// Each name that the `use` brings, with its path. `None` stands for all at the path.

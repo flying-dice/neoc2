@@ -11,6 +11,7 @@ use std::{
     collections::hash_map::DefaultHasher,
     env, fs,
     hash::{Hash, Hasher},
+    io,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -41,8 +42,10 @@ pub fn write(crate_name: &str, out: &Path, built: &Path) -> Outcome<PathBuf> {
     let folder = out.join("neoc-export");
     let stamp = folder.join(STAMP);
     let made_from = made_from(crate_name, &project, &generator, &sources)?;
-    if fs::read_to_string(&stamp).is_ok_and(|before| before == made_from) {
-        return Ok(folder);
+    let watched = Watched::read(&folder, &project)?;
+    let before = fs::read_to_string(&stamp).unwrap_or_default();
+    if before == format!("{made_from} {:x}", watched.state()?) {
+        return watched.tell_cargo().map(|()| folder);
     }
     fs::create_dir_all(&folder)?;
     if stamp.exists() {
@@ -52,8 +55,62 @@ pub fn write(crate_name: &str, out: &Path, built: &Path) -> Outcome<PathBuf> {
     plan_package::write(&package, &project, crate_name)?;
     project.check_features(&package, crate_name)?;
     generator.write_parts(&package, &folder, crate_name)?;
-    fs::write(stamp, made_from)?;
-    Ok(folder)
+    // Other crates can have other build scripts.
+    let watched = Watched::read(&folder, &project)?;
+    fs::write(stamp, format!("{made_from} {:x}", watched.state()?))?;
+    watched.tell_cargo().map(|()| folder)
+}
+
+/// What the build scripts of the crates depend on, as they say in the file `watched` of the generator. They can change what a crate has.
+#[derive(Default)]
+struct Watched {
+    variables: Vec<String>,
+    /// Only of crates on this computer, since others never change.
+    files: Vec<PathBuf>,
+}
+
+impl Watched {
+    fn read(folder: &Path, project: &Dependencies) -> Outcome<Self> {
+        let mut watched = Self::default();
+        let lines = match fs::read_to_string(folder.join("watched")) {
+            // Nothing is planned yet.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(watched),
+            lines => lines?,
+        };
+        for (package, said) in lines.lines().filter_map(|line| line.split_once('\t')) {
+            if let Some(name) = said.strip_prefix("rerun-if-env-changed=") {
+                watched.variables.push(name.to_owned());
+            } else if let Some(file) = said.strip_prefix("rerun-if-changed=")
+                && let Some(folder) = project.own_folder(package)
+            {
+                // Cargo would run the build script each time for one that is not there.
+                let file = folder.join(file);
+                watched.files.extend(file.exists().then_some(file));
+            }
+        }
+        Ok(watched)
+    }
+
+    fn state(&self) -> Outcome<u64> {
+        let mut hasher = DefaultHasher::new();
+        for name in &self.variables {
+            (name, env::var_os(name)).hash(&mut hasher);
+        }
+        for file in &self.files {
+            add_times(file, &mut hasher)?;
+        }
+        Ok(hasher.finish())
+    }
+
+    fn tell_cargo(&self) -> Outcome {
+        for name in &self.variables {
+            println!("cargo::rerun-if-env-changed={name}");
+        }
+        for file in &self.files {
+            cargo_reruns_for(file)?;
+        }
+        Ok(())
+    }
 }
 
 /// Another text after a change to any of these, for which cargo runs the build script again too.

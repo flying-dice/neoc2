@@ -34,15 +34,19 @@ struct Library<'a> {
     is_for_target: bool,
 }
 
-/// Has cargo build the package in this folder, for the system `target`, with `release` as for a release. With the
-/// arguments, rustc finds the crates that the package uses, under the names that it has for them.
+/// What a build of a package leaves.
+pub struct Built {
+    /// With these, rustc finds the crates that the package uses, under the names that it has for them.
+    pub rustc_arguments: Vec<String>,
+    /// What the build scripts of crates have asked cargo to watch: for each, the package id, a tab and the words for cargo, such as
+    /// `rerun-if-env-changed=CC`.
+    pub watched: Vec<String>,
+}
+
+/// Has cargo build the package in this folder, for the system `target`, with `release` as for a release.
 ///
-/// It also gives them if the build fails. Then rustc says which crate is missing, if a plan needs it.
-pub fn rustc_arguments(
-    folder: &Path,
-    target: &str,
-    release: bool,
-) -> Result<Vec<String>, Box<dyn Error>> {
+/// There is an answer also if the build fails. Then rustc says which crate is missing, if a plan needs it.
+pub fn build(folder: &Path, target: &str, release: bool) -> Result<Built, Box<dyn Error>> {
     let metadata = metadata(folder)?;
     let package = package(folder, &metadata)?["id"].as_str();
     let package = package.ok_or("cargo gives the package no id")?;
@@ -83,7 +87,32 @@ pub fn rustc_arguments(
     if target != SYSTEM {
         arguments.push(format!("--target={target}"));
     }
-    Ok(arguments)
+    Ok(Built {
+        rustc_arguments: arguments,
+        watched: watched(&messages)?,
+    })
+}
+
+/// Cargo's messages do not have this, so it comes from the file in which cargo keeps what a build script printed. That is part of its own
+/// folders, for the one version of Rust that this is for.
+fn watched(messages: &[u8]) -> Result<Vec<String>, Box<dyn Error>> {
+    let mut watched = BTreeSet::new();
+    for script in messages_about(messages, "build-script-executed") {
+        let (Some(package), Some(out)) =
+            (script["package_id"].as_str(), script["out_dir"].as_str())
+        else {
+            continue;
+        };
+        let file = Path::new(out).with_file_name("run").join("stdout");
+        let printed = fs::read(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+        for line in String::from_utf8_lossy(&printed).lines() {
+            let said = line.strip_prefix("cargo::").or(line.strip_prefix("cargo:"));
+            if let Some(said) = said.filter(|said| said.starts_with("rerun-if-")) {
+                watched.insert(format!("{package}\t{said}"));
+            }
+        }
+    }
+    Ok(watched.into_iter().collect())
 }
 
 /// Whether the rustc that cargo takes in this folder has a std for the system.
@@ -244,9 +273,13 @@ fn ask_rustc_of(folder: &Path, target: &str, question: &str) -> Result<String, B
 /// The messages about what cargo has built. What a macro prints is there too, and cargo does not mark it. So one
 /// that prints such messages about files in the build folder can deceive us.
 fn artifacts(messages: &[u8]) -> impl Iterator<Item = Value> {
+    messages_about(messages, "compiler-artifact")
+}
+
+fn messages_about<'a>(messages: &'a [u8], reason: &'a str) -> impl Iterator<Item = Value> + 'a {
     let lines = messages.split(|&byte| byte == b'\n');
     let messages = lines.filter_map(|line| serde_json::from_slice::<Value>(line).ok());
-    messages.filter(|message| message["reason"] == "compiler-artifact")
+    messages.filter(move |message| message["reason"] == reason)
 }
 
 /// What cargo prints for programs, if it succeeds.

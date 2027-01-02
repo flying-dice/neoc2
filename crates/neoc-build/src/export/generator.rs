@@ -53,7 +53,7 @@ impl Generator {
         Ok(self.program.metadata()?.modified()?)
     }
 
-    /// Writes `bindings.rs`, `native.parts` and `native.md` into `out`, of a crate that the package in `package` uses.
+    /// Writes `bindings.rs`, `native.parts`, `native.md` and `watched` into `out`, of a crate that the package in `package` uses.
     pub fn write_parts(&self, package: &Path, out: &Path, crate_name: &str) -> Outcome {
         let mut generate = without_project(&self.program);
         generate.arg("--parts").arg(out);

@@ -14,6 +14,7 @@ mod cargo;
 use std::{
     env,
     error::Error,
+    fs,
     io::Write,
     iter,
     path::{Path, PathBuf},
@@ -86,15 +87,23 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
     // so the system's folder for such files must have a name in Unicode.
     let mut files = Vec::new();
     let mut of_rustc = Vec::new();
+    let mut watched = Vec::new();
     for target in &targets {
         let mut file = NamedTempFile::new()?;
-        let lines = cargo::rustc_arguments(folder, target, release)?.join("\n");
-        file.write_all(lines.as_bytes())?;
+        let built = cargo::build(folder, target, release)?;
+        file.write_all(built.rustc_arguments.join("\n").as_bytes())?;
+        watched.extend(built.watched);
         if !files.is_empty() {
             of_rustc.push(cargo::NEXT_SYSTEM.to_owned());
         }
         of_rustc.push(format!("@{}", file.path().display()));
         files.push(file);
+    }
+    // The build script that uses the parts has to watch the same.
+    if let [option, folder] = &format[..]
+        && option == "--parts"
+    {
+        fs::write(Path::new(folder).join("watched"), watched.join("\n"))?;
     }
     // Only a native module leaves something out.
     if format.len() > 1 {

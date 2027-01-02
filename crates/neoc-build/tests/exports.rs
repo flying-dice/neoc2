@@ -80,6 +80,19 @@ const REGEX: &str = r##"
     #[cfg(any())]
     impl regex::RegexSet { pub fn lost(&self) {} }
 
+    #[cfg_attr(all(), cfg(any()))]
+    use crate::RegexBuilder;
+    #[cfg(not(any()))]
+    use regex::RegexBuilder;
+    impl RegexBuilder { pub fn of_digits() -> Self { RegexBuilder::new("[0-9]") } }
+
+    #[cfg(all())]
+    struct Season;
+    #[cfg(any())]
+    use regex::Regex as Season;
+    impl Season { pub(crate) fn name() -> &'static str { "summer" } }
+    pub fn season() -> &'static str { Season::name() }
+
     struct Inside;
     impl Inside { pub fn pattern(&self) -> &'static str { "a" } }
 
@@ -122,6 +135,7 @@ fn an_author_adds_to_the_crate() {
         local kept = same:maybe(true)
         assert(kept and own.same(kept, own.Regex.new(pattern)))
         assert(own.matches("a+", "caat"))
+        assert(own.RegexBuilder.of_digits():build():is_match("7") and own.season() == "summer")
         assert(own.inside():count("banana") == 3 and own.bytes.Regex.is_match())
         local bytes = own.bytes.all("n")
         assert(bytes and bytes:count("banana") == 2)
@@ -206,6 +220,49 @@ fn a_build_plans_again_only_after_a_change() {
 }
 
 /// The report is that of the library, which `cargo check` does not make.
+#[test]
+fn a_build_plans_again_after_a_change_of_what_a_crate_depends_on() {
+    let project = exporting("watching", "figs", "", "figs = { path = 'figs' }");
+    project.write("src/lib.rs", "neoc_module::export_crate!();\n");
+    project.write(
+        "figs/Cargo.toml",
+        "[package]\nname = 'figs'\nversion = '1.0.0'\nedition = '2024'\n",
+    );
+    project.write(
+        "figs/build.rs",
+        r#"fn main() {
+            println!("cargo::rerun-if-env-changed=NEOC_TEST_FIGS");
+            println!("cargo::rerun-if-changed=../season.txt");
+            println!("cargo::rustc-check-cfg=cfg(ripe, summer)");
+            if std::env::var_os("NEOC_TEST_FIGS").is_some() { println!("cargo::rustc-cfg=ripe"); }
+            if std::fs::read_to_string("../season.txt").unwrap() == "summer" { println!("cargo::rustc-cfg=summer"); }
+        }"#,
+    );
+    project.write(
+        "figs/src/lib.rs",
+        "#[cfg(ripe)] pub fn eat() {}\n#[cfg(not(ripe))] pub fn wait() {}\n#[cfg(summer)] pub fn dry() {}\n",
+    );
+    project.write("season.txt", "winter");
+    let build = |is_ripe: bool| {
+        let mut cargo = project.cargo(&["build"]);
+        if is_ripe {
+            cargo.env("NEOC_TEST_FIGS", "1");
+        }
+        succeed(cargo)
+    };
+    build(false);
+    project.run("assert(own.wait and (own :: any).eat == nil)");
+    let text = build(false);
+    assert!(!text.contains("Compiling"), "{text}");
+    build(true);
+    project.run("assert(own.eat and (own :: any).wait == nil and (own :: any).dry == nil)");
+    project.write("season.txt", "summer");
+    build(true);
+    project.run("assert(own.eat and own.dry)");
+    build(false);
+    project.run("assert(own.wait and own.dry and (own :: any).eat == nil)");
+}
+
 #[test]
 fn the_report_fits_the_library() {
     let project = exporting("reported", "pears", "", "pears = { path = 'pears' }");
@@ -464,6 +521,13 @@ fn scripts_get_alloc_and_tokio() {
         text.contains("give `tokio` the features") && text.contains("`time`"),
         "{text}"
     );
+    // Those of tests are not in the library.
+    let of_tests = format!(
+        "{manifest}\n[dev-dependencies]\ntokio = {{ version = '1', features = ['full'] }}\n"
+    );
+    project.write("Cargo.toml", &of_tests);
+    let text = project.build_badly();
+    assert!(text.contains("give `tokio` the features"), "{text}");
     let with_async = manifest.replace("neoc-module' }", "neoc-module', features = ['async'] }");
     let with_async = with_async.replace("neoc-module\" }", "neoc-module\", features = ['async'] }");
     assert_ne!(with_async, manifest);

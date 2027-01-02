@@ -12,7 +12,7 @@ use syn::{
     spanned::Spanned,
 };
 
-use crate::{export, names::is_of_library};
+use crate::{export, names};
 
 /// That the library has a global allocator of its own.
 pub const OWN_ALLOCATOR: &str = "own_allocator";
@@ -97,14 +97,23 @@ impl Found {
                 );
             }
         }
-        let is_for_export: Vec<_> = items
+        let owners: Vec<_> = items
             .iter()
-            .map(|item| matches!(item, Item::Impl(added) if is_for_export(added, items)))
+            .map(|item| match item {
+                Item::Impl(added) => owner(added, items),
+                _ => Owner::Library,
+            })
             .collect();
-        for (mut item, is_for_export) in mem::take(items).into_iter().zip(is_for_export) {
+        for (mut item, owner) in mem::take(items).into_iter().zip(owners) {
             if let Item::Impl(added) = &mut item
-                && is_for_export
+                && !matches!(owner, Owner::Library)
             {
+                if let Owner::LibraryIf(condition) = owner {
+                    let mut own = added.clone();
+                    own.attrs.push(syn::parse_quote!(#[cfg(#condition)]));
+                    items.push(Item::Impl(own));
+                    added.attrs.push(syn::parse_quote!(#[cfg(not(#condition))]));
+                }
                 items.push(self.add_impl(added, &inside));
             }
             self.add_item(&mut item, &inside)?;
@@ -277,35 +286,73 @@ impl Found {
     }
 }
 
-/// Whether it can only be for a type of another crate. rustc says what is wrong with one for a type that no library can add to.
-fn is_for_export(item: &ItemImpl, all: &[Item]) -> bool {
-    let Type::Path(of) = &*item.self_ty else {
-        return false;
-    };
-    if item.trait_.is_some() || of.qself.is_some() {
-        return false;
-    }
-    !of.path.get_ident().is_some_and(|name| defines(all, name)) && {
-        let uses = all.iter().filter_map(|item| match item {
-            Item::Use(item) => Some(&item.tree),
-            _ => None,
-        });
-        !is_of_library(&of.path, &uses.collect::<Vec<&UseTree>>())
-    }
+/// Whose type an `impl` is for.
+enum Owner {
+    Library,
+    Export,
+    /// It is the library's where this holds for a `cfg`, and else one of the exported crate.
+    LibraryIf(TokenStream),
 }
 
-/// Whether the name is that of a type that is among these.
-fn defines(items: &[Item], name: &Ident) -> bool {
-    items.iter().any(|item| {
-        let other = match item {
-            Item::Struct(item) => &item.ident,
-            Item::Enum(item) => &item.ident,
-            Item::Union(item) => &item.ident,
-            Item::Type(item) => &item.ident,
-            _ => return false,
+/// What is not for the library's own can only be for a type of another crate. rustc says what is wrong with an `impl` for a type that no
+/// library can add to.
+fn owner(item: &ItemImpl, all: &[Item]) -> Owner {
+    let Type::Path(of) = &*item.self_ty else {
+        return Owner::Library;
+    };
+    if item.trait_.is_some() || of.qself.is_some() || names::is_own(&of.path) {
+        return Owner::Library;
+    }
+    let mut when = Vec::new();
+    for item in all {
+        let attributes = match item {
+            Item::Use(item) if names::leads_to_own(&of.path, &item.tree) => &item.attrs,
+            item => match defined(item) {
+                Some((name, attributes)) if of.path.get_ident() == Some(name) => attributes,
+                _ => continue,
+            },
         };
-        other == name
+        let conditions: Vec<_> = attributes
+            .iter()
+            .filter_map(|one| needs(&one.meta))
+            .collect();
+        if conditions.is_empty() {
+            return Owner::Library;
+        }
+        when.push(quote!(all(#(#conditions),*)));
+    }
+    if when.is_empty() {
+        return Owner::Export;
+    }
+    Owner::LibraryIf(quote!(any(#(#when),*)))
+}
+
+/// The name and the attributes of a type that this defines.
+fn defined(item: &Item) -> Option<(&Ident, &[Attribute])> {
+    Some(match item {
+        Item::Struct(item) => (&item.ident, &item.attrs),
+        Item::Enum(item) => (&item.ident, &item.attrs),
+        Item::Union(item) => (&item.ident, &item.attrs),
+        Item::Type(item) => (&item.ident, &item.attrs),
+        _ => return None,
     })
+}
+
+/// What must hold for an item with this attribute to be there, as in a `cfg`.
+fn needs(meta: &Meta) -> Option<TokenStream> {
+    let Meta::List(list) = meta else { return None };
+    if list.path.is_ident("cfg") {
+        return Some(list.tokens.clone());
+    }
+    if !list.path.is_ident("cfg_attr") {
+        return None;
+    }
+    let parts = Punctuated::<Meta, Token![,]>::parse_terminated;
+    let parts = list.parse_args_with(parts).ok()?;
+    let mut parts = parts.iter();
+    let condition = parts.next()?;
+    let needed: Vec<_> = parts.filter_map(needs).collect();
+    (!needed.is_empty()).then(|| quote!(any(not(#condition), all(#(#needed),*))))
 }
 
 /// A function of a trait without a body only has names for its arguments.

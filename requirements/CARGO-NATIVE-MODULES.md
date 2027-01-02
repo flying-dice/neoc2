@@ -172,12 +172,12 @@ components = ["rustc-dev", "llvm-tools"]
 
 A library without an exported crate needs neither.
 
-The first build of a project also builds the bindgen, in `target/neoc-build`, which takes about a minute. Later builds only plan again if the settings of the project change, or a crate that it has by
-its `path`.
+The first build of a project also builds the bindgen, in `target/neoc-build`, which takes about a minute. Later builds only plan again if the settings of the project change, a crate that it has by
+its `path`, or an environment variable that the build script of a crate reads.
 
 `neoc-module` needs `features = ["async"]` for the `async fn`s of a crate. Without it, `native.md` lists them as left out.
 
-To export `tokio`, give it the features `rt`, `sync` and `time`, which planning turns on. Without them, the build stops and says so.
+To export `tokio`, give it the features `rt`, `sync` and `time` in `dependencies`, which planning turns on. Without them, the build stops and says so.
 
 Cargo tells no build script about a feature of a dependency that is only on the command line, as in `cargo build --features shop/sale`. Scripts do not get what that adds. Give the project a feature
 for it, as in `sale = ["shop/sale"]`, and build with `--features sale`.
